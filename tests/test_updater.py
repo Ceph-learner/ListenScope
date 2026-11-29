@@ -6,15 +6,20 @@ All network tests use a local ThreadingHTTPServer on 127.0.0.1 — zero external
 from __future__ import annotations
 
 from dataclasses import replace
+from email.message import Message
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
+import os
 from pathlib import Path
 import re
 import socket
 import threading
 import time
 from typing import Any
+import urllib.request
+import urllib.response
 
 import pytest
 from PySide6 import QtWidgets
@@ -22,6 +27,8 @@ from PySide6 import QtWidgets
 from core.i18n import set_current_language, translate_text, translate_widget_tree
 from core.settings_store import load_settings, save_settings
 from core.updater import (
+    ALLOWED_CHECKSUM_HOSTS,
+    ALLOWED_GITHUB_HOSTS,
     CHECKSUM_ASSET_NAME,
     INSTALLER_ASSET_NAME,
     PORTABLE_ASSET_NAME,
@@ -32,6 +39,9 @@ from core.updater import (
     UpdateChecksumFetchError,
     UpdateDownloadCancelled,
     UpdateSecurityError,
+    _build_opener,
+    _fetch_checksums_direct,
+    build_allowed_hosts,
     check_for_updates,
     check_for_updates_async,
     compute_file_sha256,
@@ -723,3 +733,135 @@ def test_update_dialog_ui_and_i18n(tmp_path: Path) -> None:
         assert dlg.user_action == "skip"
     finally:
         set_current_language("zh")
+
+
+# ---------------------------------------------------------------------------
+# 7. GitHub release-assets.githubusercontent.com redirect allowlist (Issue #97)
+# ---------------------------------------------------------------------------
+
+
+def _mock_https_response(url: str, body: bytes, *, status: int = 200) -> urllib.response.addinfourl:
+    hdrs = Message()
+    hdrs["Content-Length"] = str(len(body))
+    hdrs["Content-Type"] = "application/octet-stream"
+    return urllib.response.addinfourl(io.BytesIO(body), hdrs, url, code=status)
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=UpdateChecksumFetchError,
+    reason="Issue #97: release-assets.githubusercontent.com not yet in ALLOWED_CHECKSUM_HOSTS",
+)
+def test_release_assets_redirect_allowed_for_checksum_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
+    target_url = "https://release-assets.githubusercontent.com/github-production-release-asset/1/SHA256SUMS.txt"
+    expected_sums = f"{'a' * 64}  {PORTABLE_ASSET_NAME}\n"
+    https_requests: list[str] = []
+
+    def _fake_https_open(_handler: Any, req: urllib.request.Request) -> urllib.response.addinfourl:
+        https_requests.append(req.full_url)
+        assert req.full_url == target_url
+        return _mock_https_response(req.full_url, expected_sums.encode("utf-8"))
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", _fake_https_open)
+
+    with _LocalReleaseServer() as srv:
+        srv.routes["/dl/SHA256SUMS.txt"] = {"redirect": target_url}
+        fetched = _fetch_checksums_direct(
+            f"{srv.base_url}/dl/SHA256SUMS.txt",
+            current_version="1.1.0-rc.2",
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+
+    assert fetched == expected_sums
+    assert https_requests == [target_url]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=UpdateSecurityError,
+    reason="Issue #97: release-assets.githubusercontent.com not yet in ALLOWED_GITHUB_HOSTS / ALLOWED_CHECKSUM_HOSTS",
+)
+def test_release_assets_redirect_allowed_for_asset_download_and_u1_preserved(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sums_target = "https://release-assets.githubusercontent.com/github-production-release-asset/1/SHA256SUMS.txt"
+    asset_target = f"https://release-assets.githubusercontent.com/github-production-release-asset/1/{PORTABLE_ASSET_NAME}"
+
+    validate_update_url(asset_target)
+    validate_update_url(sums_target, base_allowed_hosts=ALLOWED_CHECKSUM_HOSTS)
+
+    payload = b"ListenScope release-assets redirect payload " * 256
+    good_sha = hashlib.sha256(payload).hexdigest()
+    sums_bytes = f"{good_sha}  {PORTABLE_ASSET_NAME}\n".encode("utf-8")
+    https_requests: list[str] = []
+
+    def _fake_https_open(_handler: Any, req: urllib.request.Request) -> urllib.response.addinfourl:
+        https_requests.append(req.full_url)
+        if req.full_url == sums_target:
+            return _mock_https_response(req.full_url, sums_bytes)
+        if req.full_url == asset_target:
+            return _mock_https_response(req.full_url, payload)
+        raise AssertionError(f"Unexpected HTTPS request URL: {req.full_url!r}")
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", _fake_https_open)
+
+    with _LocalReleaseServer() as srv:
+        srv.routes["/dl/SHA256SUMS.txt"] = {"redirect": sums_target}
+        srv.routes["/dl/pkg.zip"] = {"redirect": asset_target}
+        rel = _make_release(srv.base_url)
+
+        final_path = download_and_verify_update(
+            rel,
+            dest_dir=tmp_path,
+            install_kind="portable",
+            current_version="1.1.0-rc.2",
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+
+    assert final_path == tmp_path / PORTABLE_ASSET_NAME
+    assert final_path.read_bytes() == payload
+    assert compute_file_sha256(final_path) == good_sha
+    assert https_requests == [sums_target, asset_target]
+
+    # U1 & scheme/host security invariants remain strictly enforced
+    with pytest.raises(UpdateSecurityError):
+        validate_update_url("http://release-assets.githubusercontent.com/github-production-release-asset/1/pkg.zip")
+    with pytest.raises(UpdateSecurityError):
+        validate_update_url(
+            "http://release-assets.githubusercontent.com/github-production-release-asset/1/SHA256SUMS.txt",
+            base_allowed_hosts=ALLOWED_CHECKSUM_HOSTS,
+        )
+    with pytest.raises(UpdateSecurityError):
+        validate_update_url("https://evil.example.org/payload.exe")
+    with pytest.raises(UpdateSecurityError):
+        validate_update_url("https://evil.example.org/SHA256SUMS.txt", base_allowed_hosts=ALLOWED_CHECKSUM_HOSTS)
+
+    checksum_hosts_direct = build_allowed_hosts(mirror_prefix="", base_allowed_hosts=ALLOWED_CHECKSUM_HOSTS)
+    checksum_hosts_with_mirror = build_allowed_hosts(
+        mirror_prefix="https://mirror.example.com/",
+        base_allowed_hosts=ALLOWED_CHECKSUM_HOSTS,
+    )
+    assert checksum_hosts_direct == ALLOWED_CHECKSUM_HOSTS
+    assert "mirror.example.com" not in checksum_hosts_direct
+    assert "api.github.com" not in checksum_hosts_direct
+    assert "api.github.com" not in checksum_hosts_with_mirror
+    assert checksum_hosts_with_mirror - checksum_hosts_direct == frozenset({"mirror.example.com"})
+
+    with _LocalReleaseServer() as srv:
+        srv.routes["/dl/SHA256SUMS.txt"] = {
+            "redirect": "https://mirror.example.com/github.com/Ceph-learner/ListenScope/SHA256SUMS.txt"
+        }
+        rel_mirror_redirect = _make_release(srv.base_url)
+        with pytest.raises(UpdateChecksumFetchError):
+            download_and_verify_update(
+                rel_mirror_redirect,
+                dest_dir=tmp_path / "mirror_check",
+                install_kind="portable",
+                current_version="1.1.0-rc.2",
+                mirror_prefix="https://mirror.example.com/",
+                timeout_sec=2.0,
+                extra_allowed_hosts=_LOCAL_HOST,
+            )
