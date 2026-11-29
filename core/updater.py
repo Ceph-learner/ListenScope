@@ -2,7 +2,8 @@
 
 Security & privacy invariants (Issue #37 R2-6):
 - Network requests are strictly restricted to api.github.com, github.com,
-  objects.githubusercontent.com, and an optional user-configured mirror host.
+  objects.githubusercontent.com, release-assets.githubusercontent.com, and an
+  optional user-configured mirror host.
 - All requests are read-only GETs; no user data or telemetry is uploaded.
 - Network calls run in background threads with a default 5-second timeout;
   offline / network failures are logged silently without interrupting the user.
@@ -77,6 +78,7 @@ ALLOWED_GITHUB_HOSTS: frozenset[str] = frozenset(
         "api.github.com",
         "github.com",
         "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
     }
 )
 
@@ -85,6 +87,7 @@ ALLOWED_CHECKSUM_HOSTS: frozenset[str] = frozenset(
     {
         "github.com",
         "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
     }
 )
 
@@ -498,7 +501,7 @@ def _fetch_checksums_direct(
     timeout_sec: float = DEFAULT_TIMEOUT_SEC,
     extra_allowed_hosts: frozenset[str] = frozenset(),
 ) -> str:
-    """Fetch SHA256SUMS.txt ONLY from github.com / objects.githubusercontent.com — never via mirror (U1)."""
+    """Fetch SHA256SUMS.txt ONLY from github.com / objects.githubusercontent.com / release-assets.githubusercontent.com — never via mirror (U1)."""
     try:
         validate_update_url(
             url,

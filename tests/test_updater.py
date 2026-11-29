@@ -744,14 +744,11 @@ def _mock_https_response(url: str, body: bytes, *, status: int = 200) -> urllib.
     hdrs = Message()
     hdrs["Content-Length"] = str(len(body))
     hdrs["Content-Type"] = "application/octet-stream"
-    return urllib.response.addinfourl(io.BytesIO(body), hdrs, url, code=status)
+    resp = urllib.response.addinfourl(io.BytesIO(body), hdrs, url, code=status)
+    resp.msg = "OK"  # type: ignore[attr-defined]
+    return resp
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=UpdateChecksumFetchError,
-    reason="Issue #97: release-assets.githubusercontent.com not yet in ALLOWED_CHECKSUM_HOSTS",
-)
 def test_release_assets_redirect_allowed_for_checksum_fetch(monkeypatch: pytest.MonkeyPatch) -> None:
     target_url = "https://release-assets.githubusercontent.com/github-production-release-asset/1/SHA256SUMS.txt"
     expected_sums = f"{'a' * 64}  {PORTABLE_ASSET_NAME}\n"
@@ -777,11 +774,6 @@ def test_release_assets_redirect_allowed_for_checksum_fetch(monkeypatch: pytest.
     assert https_requests == [target_url]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=UpdateSecurityError,
-    reason="Issue #97: release-assets.githubusercontent.com not yet in ALLOWED_GITHUB_HOSTS / ALLOWED_CHECKSUM_HOSTS",
-)
 def test_release_assets_redirect_allowed_for_asset_download_and_u1_preserved(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -865,3 +857,40 @@ def test_release_assets_redirect_allowed_for_asset_download_and_u1_preserved(
                 timeout_sec=2.0,
                 extra_allowed_hosts=_LOCAL_HOST,
             )
+
+
+@pytest.mark.skipif(
+    os.environ.get("LISTENSCOPE_RUN_LIVE_GITHUB_TEST") != "1",
+    reason="Set LISTENSCOPE_RUN_LIVE_GITHUB_TEST=1 to run live GitHub redirect verification",
+)
+def test_live_github_rc2_checksum_and_asset_redirect_allowed() -> None:
+    from urllib.parse import urlparse
+
+    sums_url = "https://github.com/Ceph-learner/ListenScope/releases/download/v1.1.0-rc.2/SHA256SUMS.txt"
+    sums_text = _fetch_checksums_direct(sums_url, current_version="1.1.0-rc.1", timeout_sec=15.0)
+    parsed = parse_sha256sums(sums_text)
+    for asset_name in (INSTALLER_ASSET_NAME, PORTABLE_ASSET_NAME):
+        digest = parsed.get(asset_name, "")
+        assert re.fullmatch(r"[0-9a-f]{64}", digest), f"Missing/invalid sha256 for {asset_name}: {digest!r}"
+
+    asset_url = f"https://github.com/Ceph-learner/ListenScope/releases/download/v1.1.0-rc.2/{PORTABLE_ASSET_NAME}"
+    opener = _build_opener()
+    req = urllib.request.Request(
+        asset_url,
+        headers={
+            "User-Agent": "ListenScope/1.1.0-rc.1",
+            "Accept": "*/*",
+            "Range": "bytes=0-1023",
+        },
+        method="GET",
+    )
+    with opener.open(req, timeout=15.0) as resp:
+        status = getattr(resp, "status", None)
+        final_url = resp.geturl()
+        head_bytes = resp.read(1024)
+
+    final_host = (urlparse(final_url).hostname or "").lower()
+    assert status in (200, 206), f"Unexpected HTTP status {status} for {final_url}"
+    assert final_host in ALLOWED_GITHUB_HOSTS, f"Redirected to unexpected host {final_host!r} ({final_url})"
+    assert final_host in ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
+    assert head_bytes.startswith(b"PK"), f"Expected ZIP PK header, got {head_bytes[:8]!r}"
