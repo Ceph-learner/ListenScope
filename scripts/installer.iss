@@ -10,10 +10,10 @@
 
 #define MyAppName "ListenScope"
 #ifndef MyAppVersion
-#define MyAppVersion "1.1.0-rc.2"
+#define MyAppVersion "1.1.0-rc.3"
 #endif
 #ifndef MyAppNumericVersion
-#define MyAppNumericVersion "1.1.0.2"
+#define MyAppNumericVersion "1.1.0.3"
 #endif
 #define MyAppPublisher "ListenScope Project"
 #define MyAppExeName "ListenScope.exe"
