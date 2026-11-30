@@ -69,7 +69,6 @@ def _make_snapshot(*, pitch=None, chord=None, key=None, tempo=None):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="Issue #101: chroma widget renders '主音高: None' on polyphonic fallback")
 def test_polyphonic_fallback_displays_localized_notice_without_none() -> None:
     """Polyphonic pitch fallback (note_name=None, is_polyphonic=True) must never render literal 'None'."""
     from core.i18n import set_current_language
@@ -109,7 +108,6 @@ def test_polyphonic_fallback_displays_localized_notice_without_none() -> None:
         cw.close()
 
 
-@pytest.mark.xfail(strict=True, reason="Issue #101: chroma widget leaks None/NaN/Chinese on pitch and estimate edge fields")
 def test_chroma_widget_sanitizes_none_and_nonfinite_fields_and_bass_i18n() -> None:
     """Audit all ChromaAndHarmonyWidget formatters for None/NaN safety and 4-language pitch tags."""
     from core.i18n import set_current_language
@@ -248,6 +246,15 @@ def test_normal_single_pitch_and_silent_display_preserved() -> None:
         set_current_language("en")
         cw.update_analysis(snap_a4)
         assert cw.pitch_lbl.text() == "Pitch: A4 (MIDI 69 · 440.0 Hz, +1.5 cents)"
+
+        cw._transpose_semitones = 2
+        for lang, concert_tok in (("zh", "实音 A4"), ("en", "Concert A4"), ("ko", "실음 A4"), ("ja", "実音 A4")):
+            set_current_language(lang)
+            cw.update_analysis(snap_a4)
+            t_txt = cw.pitch_lbl.text()
+            assert "B4" in t_txt and concert_tok in t_txt, f"[{lang}] Unexpected transposed text: {t_txt!r}"
+            assert not _contains_zh_leak(t_txt, lang), f"[{lang}] Chinese leak in transposed label: {t_txt!r}"
+        cw._transpose_semitones = 0
 
         set_current_language("zh")
         cw.update_analysis(
