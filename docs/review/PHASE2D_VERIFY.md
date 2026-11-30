@@ -116,3 +116,18 @@
   1. 构建时注入的环境变量或打包生成的版本元数据（例如 `LISTENSCOPE_BUILD_VERSION` / `LISTENSCOPE_GIT_SHA` / 打包内置 `_build_info.py`）；
   2. 源码运行时从 `git describe --tags --exact-match` / `git rev-parse --short HEAD` 读取；
   3. 无 git 信息时安全回退到 `<base_version>-dev`。
+
+---
+
+## 补充复测：11-23 `v1.0.1` 遗留主音高空白问题（2026-11-30，`main` @ `65552fd`）
+
+- **结论**：当前 `main`（`65552fd`）对已知基频、谐波结构清晰的音频可准确检出主音高，**未复现**「主音高持续显示 `—` / `等待有效音高`」的缺陷；11-23 `v1.0.1` 实测现象发生在 Phase 2B（YIN `estimate_from_pcm`）与 Phase 2D（W12 低通低音回退及「多声部」提示）合入之前，旧版 `estimate_from_magnitude` 的谐波峰突出度门控（`prominence < 0.15`，即 `peak/median < 3.25`）与 `end_abs == prev_abs` 未更新静音门控在复杂/弱基频混音段落易返回空频率。不新开 Issue。
+- **当前 `main` 返回空频率条件核实**：
+  1. `analysis/worker.py`：`pcm` 为空、`rms_db < -60.0 dBFS`（`core/config.py:135`）或 `end_abs == _last_analyzed_frame`（环缓冲无新帧）→ `is_silent=True`（显示 `—` / `等待有效音高`）。
+  2. `analysis/pitch.py`：`mono.size < 2400`（50 ms @ 48 kHz）或非有限值；或 `40–3000 Hz` 谱平坦度门控 `tonality < 0.2`（`SFM > 0.2667`）→ 返回 `Unknown`（显示 `—` / `等待有效音高`）。
+  3. `analysis/yin.py`：`e0 <= 1e-12`、CMNDF 无 `< 0.18` 局部极小且全局极小 `> 0.42`、或最终置信度 `1 - cmndf[tau] < 0.50`；未命中或 `(conf < 0.78 and freq < 220 Hz)` 时进入 W12 175 Hz 低通 + 8× 降采样低音回退（要求 `bass_rms >= 0.20 * seg_rms`），仍无单音则返回 `is_polyphonic=True`（频谱页显示 `多声部 / 多声部音频，无单一主音`）。
+- **验证范围（Linux/offscreen 管线复测，非 Windows 11 实机 WASAPI 回采）**：通过注入 mock 20 ms float32 流经 `WasapiSystemLoopbackBackend → CaptureQueue → FixedRingBuffer → AnalysisWorker → SpectrumAnalysisWidget / ChromaAndHarmonyWidget` 实测：
+  - 220 Hz 纯正弦 / 1–5 次谐波音（`-20.0 dBFS` 与 `-36.8 dBFS`，48 kHz）：检出 `220.00 Hz`（`A3`，误差 `+0.00 Hz` / `+0.0 cents`，`conf=1.000`）。
+  - 440 Hz 纯正弦 / 1–5 次谐波音（`-20.0 dBFS` 与 `-36.8 dBFS`，48 kHz 及 44.1 kHz → 48 kHz `StreamingResampler`）：检出 `440.02 Hz`（`A4`，误差 `+0.02 Hz` / `+0.1 cents`，`conf=1.000`）。
+  - C 大三和弦 + C2（`65.41 Hz`）低音（`-36.8 dBFS`）：检出 `65.55 Hz`（`C2`，误差 `+0.14 Hz` / `+3.9 cents`，`conf=0.994`）；无低音 `Cm9` 铺底和弦返回 `is_polyphonic=True`（频谱页显示 `多声部 / 多声部音频，无单一主音`）。
+- **待目标机抽检与顺带记录的边界现象**：Windows 11 实机系统 WASAPI Loopback 播放已知 220/440 Hz WAV 仍待目标机抽检确认；另在复测中顺带观察到两处独立边界行为供后续按需处理：（1）多声部回退返回 `note_name=None` 时，`ui/chroma_widget.py:1300` 直接拼接 `f"主音高: {pt.note_name}"` 会显示 `主音高: None`；（2）极高宽带混响/噪声底混音（如 `streaming_wash`，`SFM ≈ 0.35–0.40`）会在进入 YIN 与 W12 多声部回退前被 `tonality < 0.2` 拦截并显示 `等待有效音高`。
