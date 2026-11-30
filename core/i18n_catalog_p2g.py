@@ -1330,6 +1330,11 @@ P2H_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "[폴백] 시스템 WASAPI Loopback (다른 앱 소리가 섞일 수 있음; 긴 장치 이름은 끝에 '…'으로 생략됨)",
         "ja": "[フォールバック] システム WASAPI Loopback（他アプリの音声が混入する場合あり；長いデバイス名は末尾を「…」で省略）",
     },
+    "主音高: 多声部音频，无单一主音": {
+        "en": "Pitch: Polyphonic audio, no single fundamental",
+        "ko": "기본 음고: 다성부 오디오, 단일 주음 없음",
+        "ja": "基本ピッチ: ポリフォニック音声（単一主音なし）",
+    },
 }
 
 P2H_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
@@ -1430,6 +1435,22 @@ P2I_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
             "en": r"Playback device change detected; reconnected to: \1",
             "ko": r"재생 장치 변경 감지됨, 재연결 대상: \1",
             "ja": r"再生デバイスの切替を検出し、再接続しました: \1",
+        },
+    ),
+    (
+        _re.compile(r"\[低音区\]"),
+        {
+            "en": "[Bass]",
+            "ko": "[저음역]",
+            "ja": "[低音域]",
+        },
+    ),
+    (
+        _re.compile(r"(?<=[(| ])实音\s+"),
+        {
+            "en": "Concert ",
+            "ko": "실음 ",
+            "ja": "実音 ",
         },
     ),
 )

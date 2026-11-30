@@ -58,6 +58,25 @@ TRANSPOSE_PRESETS: list[tuple[str, int]] = [
 from analysis.chords import format_key_display as _format_key_display
 
 
+def _safe_finite_float(val: object, default: float = 0.0) -> float:
+    """Convert numeric estimate field to finite float, falling back cleanly on None/NaN/Inf."""
+    if val is None:
+        return default
+    try:
+        out = float(val)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    return out if math.isfinite(out) else default
+
+
+def _safe_text(val: object, default: str) -> str:
+    """Normalize optional label strings so None or blank values never render as 'None'."""
+    if val is None:
+        return default
+    text = str(val).strip()
+    return text if text else default
+
+
 class TuningCentsBar(QtWidgets.QWidget):
     """Lightweight horizontal -50c..+50c pitch-accuracy needle indicator with smooth glide animation."""
 
@@ -1225,79 +1244,106 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         semi = self._transpose_semitones
         ch = snap.chord
         ky = snap.key
-        degree = "-" if ch.is_silent else chord_scale_degree(ch.primary, ky.primary)
+        ch_primary = _safe_text(getattr(ch, "primary", None), "Unknown")
+        ch_secondary = _safe_text(getattr(ch, "secondary", None), "-")
+        ch_stability = _safe_text(
+            getattr(ch, "stability", None),
+            "Silent" if getattr(ch, "is_silent", False) else "Unknown",
+        )
+        ch_corr = _safe_finite_float(getattr(ch, "correlation", 0.0), 0.0)
+        ch_margin = _safe_finite_float(getattr(ch, "margin", 0.0), 0.0)
+
+        ky_primary = _safe_text(getattr(ky, "primary", None), "Unknown")
+        ky_secondary = _safe_text(getattr(ky, "secondary", None), "-")
+        ky_stability = _safe_text(getattr(ky, "stability", None), "Insufficient")
+        ky_corr = _safe_finite_float(getattr(ky, "correlation", 0.0), 0.0)
+        ky_margin = _safe_finite_float(getattr(ky, "margin", 0.0), 0.0)
+        ky_sig_note = _safe_text(getattr(ky, "key_signature_note", None), "-")
+
+        degree = "-" if ch.is_silent else _safe_text(chord_scale_degree(ch_primary, ky_primary), "-")
         if semi == 0 or ch.is_silent:
-            disp_chord = ch.primary
-            disp_sec = ch.secondary
+            disp_chord = ch_primary
+            disp_sec = ch_secondary
             self._set_cached_text(self.chord_primary_lbl, disp_chord)
         else:
-            disp_chord = transpose_chord_symbol(ch.primary, semi)
-            disp_sec = transpose_chord_symbol(ch.secondary, semi)
+            disp_chord = _safe_text(transpose_chord_symbol(ch_primary, semi), ch_primary)
+            disp_sec = _safe_text(transpose_chord_symbol(ch_secondary, semi), ch_secondary)
             self._set_cached_text(
                 self.chord_primary_lbl,
-                f"{disp_chord} (实音 {ch.primary})" if disp_chord != ch.primary else disp_chord,
+                f"{disp_chord} (实音 {ch_primary})" if disp_chord != ch_primary else disp_chord,
             )
         self._set_cached_text(self.chord_echo_lbl, "")
-        chord_pips = 0 if ch.is_silent else {"High": 5, "Medium": 3, "Low": 2}.get(ch.stability, 1)
+        chord_pips = 0 if ch.is_silent else {"High": 5, "Medium": 3, "Low": 2}.get(ch_stability, 1)
         self._chord_dots.set_state(chord_pips)
 
-        tones = "-" if ch.is_silent else spell_chord_tones(disp_chord)
+        tones = "-" if ch.is_silent else _safe_text(spell_chord_tones(disp_chord), "-")
         self._set_cached_text(self.chord_tones_lbl, f"构成音: {tones}")
         self._set_cached_text(self.chord_secondary_lbl, f"第二候选: {disp_sec}")
-        self._set_cached_text(self.chord_stability_lbl, f"{ch.stability}")
-        self.chord_stability_lbl.setToolTip(f"相关度 {ch.correlation:.2f} · 差值 {ch.margin:.2f} ({ch.stability})")
-        self._chord_dots.setToolTip(f"相关度 {ch.correlation:.2f} · 差值 {ch.margin:.2f} ({ch.stability})")
+        self._set_cached_text(self.chord_stability_lbl, f"{ch_stability}")
+        self.chord_stability_lbl.setToolTip(f"相关度 {ch_corr:.2f} · 差值 {ch_margin:.2f} ({ch_stability})")
+        self._chord_dots.setToolTip(f"相关度 {ch_corr:.2f} · 差值 {ch_margin:.2f} ({ch_stability})")
 
         self._set_cached_text(self.chord_degree_lbl, f"相对级数: {degree}")
         key_pips = (
             0
-            if ky.primary in ("", "Unknown", "Insufficient")
-            else {"High": 5, "Medium": 3, "Low": 2}.get(ky.stability, 1)
+            if ky_primary in ("", "Unknown", "Insufficient")
+            else {"High": 5, "Medium": 3, "Low": 2}.get(ky_stability, 1)
         )
         self._key_dots.set_state(key_pips)
         if semi == 0:
-            self._set_cached_text(self.key_primary_lbl, _format_key_display(ky.primary))
-            self._set_cached_text(self.key_secondary_lbl, f"第二候选: {_format_key_display(ky.secondary)}")
+            self._set_cached_text(self.key_primary_lbl, _format_key_display(ky_primary))
+            self._set_cached_text(self.key_secondary_lbl, f"第二候选: {_format_key_display(ky_secondary)}")
         else:
-            disp_key = _format_key_display(transpose_key_label(ky.primary, semi))
-            disp_key_sec = _format_key_display(transpose_key_label(ky.secondary, semi))
+            disp_key = _format_key_display(transpose_key_label(ky_primary, semi))
+            disp_key_sec = _format_key_display(transpose_key_label(ky_secondary, semi))
             self._set_cached_text(
                 self.key_primary_lbl,
-                f"{disp_key} (实音 {ky.primary})" if disp_key != _format_key_display(ky.primary) else disp_key,
+                f"{disp_key} (实音 {ky_primary})" if disp_key != _format_key_display(ky_primary) else disp_key,
             )
             self._set_cached_text(self.key_secondary_lbl, f"第二候选: {disp_key_sec}")
         mod_tag = " [可能转调]" if ky.modulation_hint else ""
         set_widget_tone(self.key_relation_lbl, "warn" if ky.modulation_hint else "info")
-        rel_note = (ky.relation_note or "").strip()
-        rel_txt = f"{ky.stability}{mod_tag}" if not rel_note else f"{ky.stability}{mod_tag} · {rel_note}"
+        rel_note = _safe_text(getattr(ky, "relation_note", ""), "")
+        rel_txt = f"{ky_stability}{mod_tag}" if not rel_note else f"{ky_stability}{mod_tag} · {rel_note}"
         self._set_cached_text(
             self.key_relation_lbl,
             rel_txt,
         )
-        self.key_relation_lbl.setToolTip(f"相关度 {ky.correlation:.2f} · 差值 {ky.margin:.2f} ({ky.stability})")
-        self._key_dots.setToolTip(f"相关度 {ky.correlation:.2f} · 差值 {ky.margin:.2f} ({ky.stability})")
-        self._set_cached_text(self.key_sig_note_lbl, ky.key_signature_note)
+        self.key_relation_lbl.setToolTip(f"相关度 {ky_corr:.2f} · 差值 {ky_margin:.2f} ({ky_stability})")
+        self._key_dots.setToolTip(f"相关度 {ky_corr:.2f} · 差值 {ky_margin:.2f} ({ky_stability})")
+        self._set_cached_text(self.key_sig_note_lbl, ky_sig_note)
 
-        pt = snap.pitch
-        if pt.frequency_hz is not None and math.isfinite(float(pt.frequency_hz)) and float(pt.frequency_hz) > 0:
-            concert_midi = max(0, min(127, int(round(69.0 + 12.0 * math.log2(float(pt.frequency_hz) / 440.0)))))
-            disp_note = transpose_note_name(pt.note_name, semi) if semi != 0 else pt.note_name
+        pt = getattr(snap, "pitch", None)
+        freq_raw = getattr(pt, "frequency_hz", None) if pt is not None else None
+        freq_hz = _safe_finite_float(freq_raw, -1.0)
+        if freq_hz > 0.0:
+            concert_midi = max(0, min(127, int(round(69.0 + 12.0 * math.log2(freq_hz / 440.0)))))
+            fallback_note = f"{PITCH_CLASSES[concert_midi % 12]}{(concert_midi // 12) - 1}"
+            raw_note = _safe_text(getattr(pt, "note_name", None), fallback_note)
+            disp_note = transpose_note_name(raw_note, semi) if semi != 0 else raw_note
+            disp_note = _safe_text(disp_note, raw_note)
             disp_midi = max(0, min(127, concert_midi + semi))
-            bass_tag = " [低音区]" if float(pt.frequency_hz) < 185.0 else ""
+            cents_val = _safe_finite_float(getattr(pt, "cents_offset", 0.0), 0.0)
+            is_bass_band = getattr(pt, "source_band", "full") == "bass"
+            bass_tag = " [低音区]" if (freq_hz < 185.0 or is_bass_band) else ""
             if semi != 0:
                 pitch_txt = (
-                    f"主音高: {disp_note} (MIDI {disp_midi} | 实音 {pt.note_name} MIDI {concert_midi} · "
-                    f"{pt.frequency_hz:.1f} Hz, {pt.cents_offset:+.1f} cents){bass_tag}"
+                    f"主音高: {disp_note} (MIDI {disp_midi} | 实音 {raw_note} MIDI {concert_midi} · "
+                    f"{freq_hz:.1f} Hz, {cents_val:+.1f} cents){bass_tag}"
                 )
             else:
                 pitch_txt = (
                     f"主音高: {disp_note} (MIDI {concert_midi} · "
-                    f"{pt.frequency_hz:.1f} Hz, {pt.cents_offset:+.1f} cents){bass_tag}"
+                    f"{freq_hz:.1f} Hz, {cents_val:+.1f} cents){bass_tag}"
                 )
             self._set_cached_text(self.pitch_lbl, pitch_txt)
-            self.tuning_bar.set_pitch(pt.frequency_hz, pt.cents_offset)
+            self.tuning_bar.set_pitch(freq_hz, cents_val)
         else:
-            self._set_cached_text(self.pitch_lbl, f"主音高: {pt.note_name}")
+            if pt is not None and getattr(pt, "is_polyphonic", False):
+                self._set_cached_text(self.pitch_lbl, "主音高: 多声部音频，无单一主音")
+            else:
+                fallback_label = _safe_text(getattr(pt, "note_name", None), "-")
+                self._set_cached_text(self.pitch_lbl, f"主音高: {fallback_label}")
             self.tuning_bar.set_pitch(None, 0.0)
 
     def update_analysis(self, snap: AnalysisSnapshot, chroma_history: np.ndarray | None = None) -> None:
@@ -1314,11 +1360,14 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         if new_chord or previous_key != snap.key.primary:
             self._render_recent_progression()
 
-        tp = snap.tempo
-        bpm_pips = 0 if tp.bpm is None else {"High": 4, "Medium": 3, "Low": 2}.get(tp.stability, 1)
+        tp = getattr(snap, "tempo", None)
+        tp_stability = _safe_text(getattr(tp, "stability", None), "Unknown")
+        tp_conf = _safe_finite_float(getattr(tp, "confidence_score", 0.0), 0.0)
+        bpm_raw = _safe_finite_float(getattr(tp, "bpm", None), -1.0)
+        bpm_pips = 0 if bpm_raw <= 0.0 else {"High": 4, "Medium": 3, "Low": 2}.get(tp_stability, 1)
         self._bpm_dots.set_state(bpm_pips)
-        if tp.bpm is not None:
-            self._raw_detected_bpm = float(tp.bpm)
+        if bpm_raw > 0.0:
+            self._raw_detected_bpm = bpm_raw
             disp_bpm = round(max(30.0, min(240.0, self._raw_detected_bpm * self._tempo_multiplier)), 1)
             self._latest_detected_bpm = disp_bpm
             if not self.adopt_bpm_btn.isEnabled():
@@ -1330,8 +1379,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             if self.adopt_bpm_btn.isEnabled():
                 self.adopt_bpm_btn.setEnabled(False)
             self._set_cached_text(self.bpm_lbl, "BPM: Unknown")
-        alt_txt = f" | 候选: {tp.alt_bpm:.1f}" if getattr(tp, "alt_bpm", None) is not None else ""
-        self._set_cached_text(self.bpm_stab_lbl, f"节拍稳定度: {tp.stability} (自相关峰: {tp.confidence_score:.2f}){alt_txt}")
+        alt_val = _safe_finite_float(getattr(tp, "alt_bpm", None), -1.0)
+        alt_txt = f" | 候选: {alt_val:.1f}" if alt_val > 0.0 else ""
+        self._set_cached_text(self.bpm_stab_lbl, f"节拍稳定度: {tp_stability} (自相关峰: {tp_conf:.2f}){alt_txt}")
 
         if snap.chroma_12 and len(snap.chroma_12) == 12:
             self._chroma_ballistics.set_target(snap.chroma_12)
