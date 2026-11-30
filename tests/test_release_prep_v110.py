@@ -56,24 +56,25 @@ def _extract_run_blocks(workflow_text: str) -> list[str]:
 
 
 def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
-    """All version sources, HUD footer, issue template, and READMEs are aligned to 1.1.0-rc.3."""
+    """All version sources, HUD footer, issue template, and READMEs are aligned to stable 1.1.0."""
     pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))
-    assert pyproj["project"]["version"] == "1.1.0-rc.3"
+    assert pyproj["project"]["version"] == "1.1.0"
 
     iss_txt = (REPO_ROOT / "scripts" / "installer.iss").read_text("utf-8")
-    assert '#define MyAppVersion "1.1.0-rc.3"' in iss_txt
-    assert '#define MyAppNumericVersion "1.1.0.3"' in iss_txt
+    assert '#define MyAppVersion "1.1.0"' in iss_txt
+    assert '#define MyAppNumericVersion "1.1.0.100"' in iss_txt
     assert "VersionInfoVersion={#MyAppNumericVersion}" in iss_txt
     assert "AppId={{D92B6E14-9F1A-4D7E-A78A-3F6F49B8C201}" in iss_txt
     assert not re.search(r"(?<!\d\.)1\.0\.1\b", iss_txt)
 
     from core import version as ver_mod
 
-    assert ver_mod._FALLBACK_BASE_VERSION == "1.1.0-rc.3"
+    assert ver_mod._FALLBACK_BASE_VERSION == "1.1.0"
     ver_mod.get_base_version.cache_clear()
     ver_mod.get_app_version_display.cache_clear()
-    assert ver_mod.get_base_version() == "1.1.0-rc.3"
-    assert ver_mod.get_app_version_display().startswith("1.1.0-rc.3")
+    assert ver_mod.get_base_version() == "1.1.0"
+    assert "-rc" not in ver_mod.get_base_version()
+    assert ver_mod.get_app_version_display().startswith("1.1.0")
 
     bug_yml = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text("utf-8")
     assert "v1.1.0" in bug_yml
@@ -84,7 +85,8 @@ def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
 
     footer = AcidBarcodeFooter()
     try:
-        assert "v1.1.0-rc.3" in footer.status_lbl.text()
+        assert "v1.1.0" in footer.status_lbl.text()
+        assert "-rc" not in footer.status_lbl.text()
     finally:
         footer.close()
 
@@ -94,14 +96,14 @@ def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
 
 
 def test_frozen_build_info_displays_exact_rc1_without_dev_or_sha(monkeypatch) -> None:
-    """Packaged _build_info must surface exact '1.1.0-rc.3' with zero '-dev' or '+sha'."""
+    """Packaged _build_info must surface exact '1.1.0' with zero '-dev', '-rc', or '+sha'."""
     import sys
     from types import ModuleType
     from core import version as ver_mod
 
     fake_bi = ModuleType("core._build_info")
-    fake_bi.BASE_VERSION = "1.1.0-rc.3"
-    fake_bi.BUILD_VERSION = "1.1.0-rc.3"
+    fake_bi.BASE_VERSION = "1.1.0"
+    fake_bi.BUILD_VERSION = "1.1.0"
     fake_bi.GIT_SHA = "deadbee"
 
     monkeypatch.delenv("LISTENSCOPE_BUILD_VERSION", raising=False)
@@ -112,23 +114,26 @@ def test_frozen_build_info_displays_exact_rc1_without_dev_or_sha(monkeypatch) ->
     ver_mod.get_app_version_display.cache_clear()
     try:
         disp = ver_mod.get_app_version_display()
-        assert disp == "1.1.0-rc.3"
-        assert "-dev" not in disp and "+" not in disp
+        assert disp == "1.1.0"
+        assert "-dev" not in disp and "+" not in disp and "-rc" not in disp
     finally:
         ver_mod.get_base_version.cache_clear()
         ver_mod.get_app_version_display.cache_clear()
 
 
 def test_rc_semver_comparison_and_prerelease_opt_out(monkeypatch) -> None:
-    """Verify RC version ordering and exclusion of prereleases when include_prerelease=False."""
+    """Verify RC/stable SemVer ordering, non-downgrade on stable 1.1.0, and prerelease opt-out."""
     import json
     from unittest.mock import MagicMock
     from core.updater import check_for_updates, is_newer_version
 
     assert is_newer_version("v1.1.0-rc.2", "1.1.0-rc.1") is True
     assert is_newer_version("v1.1.0", "1.1.0-rc.2") is True
+    assert is_newer_version("v1.1.0", "1.1.0-rc.3") is True
     assert is_newer_version("v1.1.0-rc.10", "1.1.0-rc.2") is True
     assert is_newer_version("v1.1.0-rc.1", "1.1.0") is False
+    assert is_newer_version("v1.1.0-rc.3", "1.1.0") is False
+    assert is_newer_version("v1.1.0", "1.1.0") is False
 
     rc_entry = {
         "tag_name": "v1.1.0-rc.1",
@@ -146,6 +151,16 @@ def test_rc_semver_comparison_and_prerelease_opt_out(monkeypatch) -> None:
         "body": "Stable release",
         "published_at": "2026-10-01T00:00:00Z",
         "html_url": "https://github.com/Ceph-learner/ListenScope/releases/tag/v1.0.1",
+        "prerelease": False,
+        "draft": False,
+        "assets": [],
+    }
+    stable_v110_entry = {
+        "tag_name": "v1.1.0",
+        "name": "ListenScope v1.1.0 (Windows x64 Core)",
+        "body": "Stable v1.1.0 release",
+        "published_at": "2026-11-30T00:00:00Z",
+        "html_url": "https://github.com/Ceph-learner/ListenScope/releases/tag/v1.1.0",
         "prerelease": False,
         "draft": False,
         "assets": [],
@@ -187,6 +202,24 @@ def test_rc_semver_comparison_and_prerelease_opt_out(monkeypatch) -> None:
     assert res_with_pre.release.tag_name == "v1.1.0-rc.1"
     assert seen_urls[-1].endswith("/releases?per_page=10")
 
+    class _StableAndPreOpener:
+        def open(self, req, timeout=5.0):
+            resp = MagicMock()
+            payload = [rc_entry, stable_v110_entry, stable_entry] if "per_page=" in req.full_url else stable_v110_entry
+            resp.read.return_value = json.dumps(payload).encode("utf-8")
+            resp.__enter__.return_value = resp
+            resp.__exit__.return_value = False
+            return resp
+
+    monkeypatch.setattr("core.updater._build_opener", lambda **_kw: _StableAndPreOpener())
+    res_stable_same = check_for_updates("1.1.0", include_prerelease=True)
+    assert res_stable_same.status == "up_to_date"
+    assert res_stable_same.release is not None and res_stable_same.release.tag_name == "v1.1.0"
+
+    res_rc3_to_stable = check_for_updates("1.1.0-rc.3", include_prerelease=False)
+    assert res_rc3_to_stable.status == "update_available"
+    assert res_rc3_to_stable.release is not None and res_rc3_to_stable.release.tag_name == "v1.1.0"
+
 
 def test_r4_2_release_workflow_hardened_and_supports_dry_run() -> None:
     """release-windows.yml pins SHA+v7, avoids ${{}} in run:, supports dry_run, prereleases, and numeric iss version."""
@@ -221,6 +254,7 @@ def test_r4_2_release_workflow_hardened_and_supports_dry_run() -> None:
     assert 'BUILD_VERSION = "$env:APP_VERSION"' in yml
     assert "ListenScope startup version=" in yml
     assert "/DMyAppNumericVersion=" in yml
+    assert '$numericVersion = "$($Matches[1]).100"' in yml
 
     spec_txt = (REPO_ROOT / "packaging" / "listenscope_core.spec").read_text("utf-8")
     assert "core._build_info" in spec_txt
@@ -259,14 +293,15 @@ def test_r4_user_docs_and_changelog_content_and_formal_tone() -> None:
     """CHANGELOG and USER_GUIDE/FAQ docs cover required v1.1.0 topics with zero AI-dev or draft wording."""
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text("utf-8")
     assert "## [Unreleased]" in changelog
-    assert "## [1.1.0] - Pending Release" in changelog
-    assert changelog.index("## [Unreleased]") < changelog.index("## [1.1.0] - Pending Release")
+    assert "## [1.1.0] - 2026-11-30" in changelog
+    assert "Pending Release" not in changelog
+    assert changelog.index("## [Unreleased]") < changelog.index("## [1.1.0] - 2026-11-30")
     assert "随 #" not in changelog
     assert "随 #66" not in changelog
     assert "随 #67" not in changelog
     for section in ("### 新功能", "### 改进", "### 修复", "### 已知限制"):
         assert section in changelog
-    for item in ("#91", "应用内在线更新", "系统环回默认播放设备自动跟随", "四级渐进折叠", "[兜底]", "temperley1999", "SMF Type-0", "SHA256SUMS.txt", "Snap Layouts"):
+    for item in ("#91", "#94", "#97", "#101", "应用内在线更新", "系统环回默认播放设备自动跟随", "四级渐进折叠", "[兜底]", "temperley1999", "SMF Type-0", "SHA256SUMS.txt", "Snap Layouts"):
         assert item in changelog
 
     ug_zh = (REPO_ROOT / "docs" / "USER_GUIDE.md").read_text("utf-8")
