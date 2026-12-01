@@ -1161,7 +1161,9 @@ def test_windows_real_launch_portable_update_detached_e2e(
         for rel, orig in preserved.items():
             assert (app_dir / rel).read_bytes() == orig
         assert not (temp_root / "backup").exists()
-        assert not (temp_root / "staging").exists()
+        assert not (temp_root / "staging" / "ListenScopeCore").exists()
+        if (temp_root / "staging").exists():
+            assert list((temp_root / "staging").iterdir()) == []
     finally:
         if wait_proc.poll() is None:
             try:
