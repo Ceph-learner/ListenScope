@@ -93,6 +93,11 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         self.status_lbl.setVisible(False)
         root.addWidget(self.status_lbl)
 
+        self.apply_hint_lbl = QtWidgets.QLabel("")
+        self.apply_hint_lbl.setWordWrap(True)
+        self.apply_hint_lbl.setVisible(False)
+        root.addWidget(self.apply_hint_lbl)
+
         btn_row = QtWidgets.QHBoxLayout()
         btn_row.setSpacing(8)
         self.skip_btn = QtWidgets.QPushButton("跳过此版本")
@@ -116,7 +121,7 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         btn_row.addWidget(self.update_btn)
 
         apply_zh = (
-            "立即安装更新并退出"
+            "立即安装更新并重启"
             if self.install_kind == "installer"
             else "立即应用更新并重启"
         )
@@ -164,6 +169,7 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
         self.status_lbl.setVisible(True)
+        self.apply_hint_lbl.setVisible(False)
         set_i18n_text(self.status_lbl, "正在下载并校验更新包…")
 
         cancel_ev = self._cancel_event
@@ -222,13 +228,21 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         self.update_btn.setVisible(False)
         self.skip_btn.setVisible(False)
         apply_zh = (
-            "立即安装更新并退出"
+            "立即安装更新并重启"
             if self.install_kind == "installer"
             else "立即应用更新并重启"
         )
         set_i18n_text(self.apply_btn, apply_zh)
         self.apply_btn.setVisible(True)
         set_i18n_text(self.status_lbl, f"下载完成并通过 SHA256 校验，已保存至: {file_path}")
+        if self.install_kind == "installer":
+            set_i18n_text(
+                self.apply_hint_lbl,
+                "安装完成后将自动重启 ListenScope；如未自动启动，请手动重新打开。",
+            )
+            self.apply_hint_lbl.setVisible(True)
+        else:
+            self.apply_hint_lbl.setVisible(False)
 
     @QtCore.Slot(str)
     def _on_download_failed(self, msg: str) -> None:
@@ -236,6 +250,7 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         self.later_btn.setVisible(True)
         self.update_btn.setEnabled(True)
         self.skip_btn.setEnabled(True)
+        self.apply_hint_lbl.setVisible(False)
         set_i18n_text(self.status_lbl, msg)
 
     @QtCore.Slot()
@@ -244,6 +259,7 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
         self.later_btn.setVisible(True)
         self.update_btn.setEnabled(True)
         self.skip_btn.setEnabled(True)
+        self.apply_hint_lbl.setVisible(False)
         set_i18n_text(self.status_lbl, "已取消下载（支持下次断点续传）。")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:  # type: ignore[override]
