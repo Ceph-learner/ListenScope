@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-01
+
+### 修复
+- **便携版在线更新静默失效修复（#105、#106）**：在 Windows 冻结构建（以及非冻结 Windows 运行模式）通过 `launch_portable_update()` 启动更新脚本时显式传入 `CREATE_NO_WINDOW`，跳过 `launch_detached()` 默认附加 `DETACHED_PROCESS` 的分支，解决更新辅助 PowerShell 脚本启动后立即退出（退出码 0）且未执行等待退出→备份→替换→保留用户路径→清理→重启全流程的问题。
+- **安装版在线更新自动重启与四语提示补齐（#105、#106）**：`launch_installer_update()` 传入 `/LAUNCHAPP` 并配合 `scripts/installer.iss` 条件自启（`ShouldRelaunchAfterSilentUpdate`，同时保证 `/VERYSILENT` 无人值守与 CI 冒烟安装不误拉起界面），在安装版更新确认完成后自动拉起新版本，并同步更新更新对话框按钮（「立即安装更新并重启」）与安装后重启提示及其简体中文 / English / 한국어 / 日本語四语本地化。
+
 ## [1.1.0] - 2026-11-30
 
 ### 新功能
