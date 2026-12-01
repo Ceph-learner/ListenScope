@@ -988,3 +988,275 @@ def test_windows_powershell_portable_updater_success_and_rollback(tmp_path: Path
     assert not (app_fail / "_internal/zz_locked.dll").exists()
     for rel, orig in preserved_fail.items():
         assert (app_fail / rel).read_bytes() == orig
+
+
+# ---------------------------------------------------------------------------
+# 7. Issue #105: CREATE_NO_WINDOW portable updater & installer auto-relaunch
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Issue #105: launch_portable_update omits CREATE_NO_WINDOW and triggers DETACHED_PROCESS",
+)
+def test_launch_portable_update_frozen_win32_passes_create_no_window_without_detached(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import core.paths as paths_mod
+
+    CREATE_NO_WINDOW = 0x08000000
+    CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+    CREATE_NEW_PROCESS_GROUP = 0x00000200
+    DETACHED_PROCESS = 0x00000008
+
+    app_dir = tmp_path / "portable_app"
+    _seed_portable_app_dir(app_dir)
+    zip_path = _create_portable_zip(tmp_path / "update.zip", {"ListenScope.exe": b"V2"})
+    staging_parent = tmp_path / "staging_root"
+
+    monkeypatch.setattr(updater_mod.sys, "platform", "win32")
+    monkeypatch.setattr(paths_mod.sys, "platform", "win32")
+
+    popen_calls: list[tuple[Any, dict[str, Any]]] = []
+
+    class _FakePopen:
+        def __init__(self, cmd: Any, **kw: Any) -> None:
+            popen_calls.append((cmd, dict(kw)))
+
+    monkeypatch.setattr(paths_mod.subprocess, "Popen", _FakePopen)
+
+    # 1) Frozen Windows branch (powershell.exe)
+    monkeypatch.setattr(updater_mod.sys, "frozen", True, raising=False)
+    frozen_calls: list[tuple[Any, dict[str, Any]]] = []
+    launch_portable_update(
+        zip_path,
+        app_dir,
+        pid=4321,
+        relaunch_cmd=[],
+        staging_parent=staging_parent,
+        launch_fn=lambda cmd, **kw: (frozen_calls.append((cmd, kw)), "frozen-proc")[1],
+    )
+    f_cmd, f_kw = frozen_calls[0]
+    assert int(f_kw.get("creationflags", 0) or 0) & CREATE_NO_WINDOW
+    paths_mod.launch_detached(f_cmd, **f_kw)
+    _, p_kw = popen_calls[-1]
+    p_flags = int(p_kw.get("creationflags", 0) or 0)
+    assert (p_flags & CREATE_NO_WINDOW) == CREATE_NO_WINDOW
+    assert (p_flags & CREATE_BREAKAWAY_FROM_JOB) == CREATE_BREAKAWAY_FROM_JOB
+    assert (p_flags & CREATE_NEW_PROCESS_GROUP) == CREATE_NEW_PROCESS_GROUP
+    assert (p_flags & DETACHED_PROCESS) == 0
+
+    # 2) Non-frozen Windows branch (python -m core.updater --apply-portable)
+    monkeypatch.setattr(updater_mod.sys, "frozen", False, raising=False)
+    src_calls: list[tuple[Any, dict[str, Any]]] = []
+    launch_portable_update(
+        zip_path,
+        app_dir,
+        pid=1234,
+        relaunch_cmd=[sys.executable, "main.py"],
+        staging_parent=staging_parent,
+        launch_fn=lambda cmd, **kw: (src_calls.append((cmd, kw)), "src-proc")[1],
+    )
+    s_cmd, s_kw = src_calls[0]
+    assert int(s_kw.get("creationflags", 0) or 0) & CREATE_NO_WINDOW
+    paths_mod.launch_detached(s_cmd, **s_kw)
+    _, sp_kw = popen_calls[-1]
+    sp_flags = int(sp_kw.get("creationflags", 0) or 0)
+    assert (sp_flags & CREATE_NO_WINDOW) == CREATE_NO_WINDOW
+    assert (sp_flags & CREATE_BREAKAWAY_FROM_JOB) == CREATE_BREAKAWAY_FROM_JOB
+    assert (sp_flags & CREATE_NEW_PROCESS_GROUP) == CREATE_NEW_PROCESS_GROUP
+    assert (sp_flags & DETACHED_PROCESS) == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows real PowerShell detached updater E2E")
+@pytest.mark.xfail(strict=True, reason="Issue #105: real PowerShell helper fails under DETACHED_PROCESS")
+def test_windows_real_launch_portable_update_detached_e2e(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import time
+
+    app_dir = tmp_path / "portable app"
+    preserved = _seed_portable_app_dir(app_dir)
+    marker_file = tmp_path / "relaunch_marker.txt"
+    probe_bat = (
+        f'@echo off\r\n>"{marker_file}" echo relaunched\r\n>>"{marker_file}" echo %CD%\r\nexit /b 0\r\n'
+    ).encode("ascii")
+
+    zip_entries: dict[str, bytes] = {
+        "ListenScope.exe": b"REAL_WIN_NEW_EXE",
+        "_internal/lib.dll": b"REAL_WIN_NEW_DLL",
+        "runtime/new_helper.txt": b"REAL_WIN_NEW_RUNTIME",
+        "tools/new_tool.txt": b"REAL_WIN_NEW_TOOL",
+        "relaunch_probe.cmd": probe_bat,
+        "settings.json": b"CLOBBER",
+        "exports/track.mid": b"CLOBBER",
+        "workspace_outputs/job/out.wav": b"CLOBBER",
+        "runtime/ai/python.exe": b"CLOBBER",
+        "m/python.exe": b"CLOBBER",
+        ".venv-core/pyvenv.cfg": b"CLOBBER",
+        ".venv-ai/pyvenv.cfg": b"CLOBBER",
+        "tools/ffmpeg/bin/ffmpeg.exe": b"CLOBBER",
+        "logs/app.log": b"CLOBBER",
+    }
+    zip_path = _create_portable_zip(tmp_path / "win_e2e.zip", zip_entries, prefix="ListenScopeCore/")
+
+    wait_proc = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        stdin=subprocess.PIPE,
+    )
+    ps_proc = None
+    try:
+        monkeypatch.setattr(updater_mod.sys, "frozen", True, raising=False)
+        temp_root, ps_proc = launch_portable_update(
+            zip_path,
+            app_dir,
+            pid=wait_proc.pid,
+            relaunch_cmd=[str(app_dir / "relaunch_probe.cmd")],
+            staging_parent=tmp_path / "stage_parent",
+        )
+        time.sleep(0.4)
+        assert wait_proc.poll() is None
+        assert (app_dir / "ListenScope.exe").read_bytes() == b"OLD_EXE_V1"
+        assert not marker_file.exists()
+
+        if wait_proc.stdin is not None:
+            wait_proc.stdin.close()
+        wait_proc.wait(timeout=10)
+
+        assert ps_proc is not None
+        ps_rc = ps_proc.wait(timeout=30)
+        assert ps_rc == 0
+
+        lines: list[str] = []
+        deadline = time.monotonic() + 15.0
+        while time.monotonic() < deadline:
+            if marker_file.exists():
+                raw_lines = [ln.strip() for ln in marker_file.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+                if len(raw_lines) >= 2:
+                    lines = raw_lines
+                    break
+            time.sleep(0.1)
+
+        assert len(lines) >= 2, f"Expected 2 marker lines, got {lines!r}"
+        assert lines[0] == "relaunched"
+        assert Path(lines[1]).resolve() == app_dir.resolve()
+
+        assert (app_dir / "ListenScope.exe").read_bytes() == b"REAL_WIN_NEW_EXE"
+        assert (app_dir / "_internal/lib.dll").read_bytes() == b"REAL_WIN_NEW_DLL"
+        assert (app_dir / "runtime/new_helper.txt").read_bytes() == b"REAL_WIN_NEW_RUNTIME"
+        assert (app_dir / "tools/new_tool.txt").read_bytes() == b"REAL_WIN_NEW_TOOL"
+        assert not (app_dir / "runtime/old_helper.txt").exists()
+        assert not (app_dir / "tools/old_tool.txt").exists()
+        for rel, orig in preserved.items():
+            assert (app_dir / rel).read_bytes() == orig
+        assert not (temp_root / "backup").exists()
+        assert not (temp_root / "staging").exists()
+    finally:
+        if wait_proc.poll() is None:
+            try:
+                if wait_proc.stdin is not None:
+                    wait_proc.stdin.close()
+            except Exception:
+                pass
+            try:
+                wait_proc.kill()
+                wait_proc.wait(timeout=5)
+            except Exception:
+                pass
+        if ps_proc is not None and ps_proc.poll() is None:
+            try:
+                ps_proc.kill()
+                ps_proc.wait(timeout=5)
+            except Exception:
+                pass
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Issue #105: installer auto-relaunch and dialog post-install hint missing",
+)
+def test_installer_update_auto_relaunch_and_4lang_hint(tmp_path: Path) -> None:
+    _ensure_qapp()
+
+    installer = tmp_path / "ListenScope-Setup-Windows-x64.exe"
+    installer.write_bytes(b"MZ")
+    launched: list[tuple[Any, dict[str, Any]]] = []
+    launch_installer_update(
+        installer,
+        launch_fn=lambda cmd, **kw: launched.append((cmd, kw)),
+        release_mutex_fn=lambda: True,
+    )
+    assert launched == [
+        (
+            [str(installer), "/SILENT", "/NORESTART", "/LAUNCHAPP"],
+            {"cwd": str(tmp_path), "allow_job_relax": True},
+        )
+    ]
+
+    iss_text = (REPO_ROOT / "scripts" / "installer.iss").read_text(encoding="utf-8")
+    assert 'Filename: "{app}\\{#MyAppExeName}"; Description: "立即启动 ListenScope"; Flags: nowait postinstall skipifsilent' in iss_text
+    assert 'Filename: "{app}\\{#MyAppExeName}"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchAfterSilentUpdate' in iss_text
+    assert "function HasCmdLineSwitch" in iss_text
+    assert "function ShouldRelaunchAfterSilentUpdate" in iss_text
+    assert "/LAUNCHAPP" in iss_text
+    assert "/VERYSILENT" in iss_text
+    assert "/NORELAUNCH" in iss_text
+
+    rel = ReleaseInfo(
+        tag_name="v2.1.0",
+        version="2.1.0",
+        name="ListenScope v2.1.0",
+        body="### Changes\n- Auto relaunch",
+        published_at="2026-12-01T00:00:00Z",
+        html_url="https://github.com/Ceph-learner/ListenScope/releases/tag/v2.1.0",
+        prerelease=False,
+        assets=(ReleaseAsset(name=INSTALLER_ASSET_NAME, download_url="https://github.com/x"),),
+    )
+    cjk_re = re.compile(r"[\u4e00-\u9fff]")
+
+    try:
+        # Installer kind: visible hint & restart button label across all 4 languages
+        pkg_inst = tmp_path / "pkg-installer.exe"
+        pkg_inst.write_bytes(b"MZ")
+        for lang in ("zh", "en", "ja", "ko"):
+            set_current_language(lang)
+            dlg = UpdateAvailableDialog(
+                rel,
+                current_version="1.1.0",
+                dest_dir=tmp_path,
+                install_kind="installer",
+            )
+            dlg._on_download_finished(str(pkg_inst))
+            translate_widget_tree(dlg, lang)
+            assert hasattr(dlg, "apply_hint_lbl")
+            assert dlg.apply_hint_lbl.isVisibleTo(dlg)
+            btn_txt = dlg.apply_btn.text()
+            hint_txt = dlg.apply_hint_lbl.text()
+            if lang == "zh":
+                assert btn_txt == "立即安装更新并重启"
+                assert "安装完成后将自动重启 ListenScope；如未自动启动，请手动重新打开。" in hint_txt
+            elif lang in ("en", "ko"):
+                assert not cjk_re.search(btn_txt), f"{lang} apply_btn leaked CJK: {btn_txt!r}"
+                assert not cjk_re.search(hint_txt), f"{lang} apply_hint_lbl leaked CJK: {hint_txt!r}"
+                assert btn_txt != "立即安装更新并重启"
+                assert "ListenScope" in hint_txt
+            else:
+                assert any(0x3040 <= ord(ch) <= 0x30FF for ch in btn_txt), f"ja apply_btn missing kana: {btn_txt!r}"
+                assert any(0x3040 <= ord(ch) <= 0x30FF for ch in hint_txt), f"ja apply_hint_lbl missing kana: {hint_txt!r}"
+            dlg.close()
+
+        # Portable kind: apply_hint_lbl remains hidden
+        set_current_language("zh")
+        pkg_port = tmp_path / "pkg-portable.zip"
+        pkg_port.write_bytes(b"PK")
+        dlg_port = UpdateAvailableDialog(
+            rel,
+            current_version="1.1.0",
+            dest_dir=tmp_path,
+            install_kind="portable",
+        )
+        dlg_port._on_download_finished(str(pkg_port))
+        assert not dlg_port.apply_hint_lbl.isVisibleTo(dlg_port)
+        dlg_port.close()
+    finally:
+        set_current_language("zh")
