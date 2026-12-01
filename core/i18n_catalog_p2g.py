@@ -650,6 +650,16 @@ P2G_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "지금 업데이트 설치 후 종료",
         "ja": "今すぐ更新をインストールして終了",
     },
+    "立即安装更新并重启": {
+        "en": "Install Update & Restart",
+        "ko": "지금 업데이트 설치 후 다시 시작",
+        "ja": "今すぐ更新をインストールして再起動",
+    },
+    "安装完成后将自动重启 ListenScope；如未自动启动，请手动重新打开。": {
+        "en": "ListenScope will restart automatically after installation; if it does not open, please relaunch it manually.",
+        "ko": "설치가 완료되면 ListenScope가 자동으로 다시 시작됩니다. 자동으로 열리지 않으면 수동으로 다시 실행하세요.",
+        "ja": "インストール完了後に ListenScope が自動的に再起動します。起動しない場合は手動で開き直してください。",
+    },
     "立即应用更新并重启": {
         "en": "Apply Update & Restart",
         "ko": "지금 업데이트 적용 후 다시 시작",

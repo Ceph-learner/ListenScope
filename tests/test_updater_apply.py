@@ -19,6 +19,7 @@ import core.updater as updater_mod
 from core.i18n import set_current_language, translate_text, translate_widget_tree
 from core.updater import (
     APP_MUTEX_NAME,
+    INSTALLER_ASSET_NAME,
     PORTABLE_PRESERVED_PATHS,
     ReleaseAsset,
     ReleaseInfo,
@@ -359,7 +360,11 @@ def test_launch_portable_update_extracts_first_and_selects_launcher(
         "-File",
         str(ps1_file),
     ]
-    assert wkw == {"cwd": str(win_root), "allow_job_relax": True}
+    assert wkw == {
+        "cwd": str(win_root),
+        "allow_job_relax": True,
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -484,7 +489,7 @@ def test_launch_installer_update_releases_mutex_first_and_passes_silent_flags(tm
     assert events[1] == (
         "launch",
         (
-            [str(installer), "/SILENT", "/NORESTART"],
+            [str(installer), "/SILENT", "/NORESTART", "/LAUNCHAPP"],
             {"cwd": str(tmp_path), "allow_job_relax": True},
         ),
     )
@@ -845,10 +850,21 @@ def test_update_dialog_apply_button_and_4lang_i18n(tmp_path: Path) -> None:
                 translate_widget_tree(dlg, lang)
                 if lang in ("en", "ko"):
                     assert not cjk_re.search(dlg.apply_btn.text()), f"{lang} apply_btn leaked CJK: {dlg.apply_btn.text()}"
+                    if install_kind == "installer":
+                        assert not cjk_re.search(dlg.apply_hint_lbl.text()), (
+                            f"{lang} apply_hint_lbl leaked CJK: {dlg.apply_hint_lbl.text()}"
+                        )
                 elif lang == "ja":
                     assert any(ord(ch) > 0x3040 for ch in dlg.apply_btn.text())
+                    if install_kind == "installer":
+                        assert any(ord(ch) > 0x3040 for ch in dlg.apply_hint_lbl.text())
+                if install_kind == "installer":
+                    assert dlg.apply_hint_lbl.isVisibleTo(dlg)
+                else:
+                    assert not dlg.apply_hint_lbl.isVisibleTo(dlg)
                 if lang == "zh" and install_kind == "installer":
-                    assert dlg.apply_btn.text() == "立即安装更新并退出"
+                    assert dlg.apply_btn.text() == "立即安装更新并重启"
+                    assert "安装完成后将自动重启 ListenScope" in dlg.apply_hint_lbl.text()
                 if lang == "zh" and install_kind == "portable":
                     assert dlg.apply_btn.text() == "立即应用更新并重启"
                 dlg.apply_btn.click()
@@ -995,10 +1011,6 @@ def test_windows_powershell_portable_updater_success_and_rollback(tmp_path: Path
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Issue #105: launch_portable_update omits CREATE_NO_WINDOW and triggers DETACHED_PROCESS",
-)
 def test_launch_portable_update_frozen_win32_passes_create_no_window_without_detached(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1069,7 +1081,6 @@ def test_launch_portable_update_frozen_win32_passes_create_no_window_without_det
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows real PowerShell detached updater E2E")
-@pytest.mark.xfail(strict=True, reason="Issue #105: real PowerShell helper fails under DETACHED_PROCESS")
 def test_windows_real_launch_portable_update_detached_e2e(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -1171,10 +1182,6 @@ def test_windows_real_launch_portable_update_detached_e2e(
                 pass
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Issue #105: installer auto-relaunch and dialog post-install hint missing",
-)
 def test_installer_update_auto_relaunch_and_4lang_hint(tmp_path: Path) -> None:
     _ensure_qapp()
 
