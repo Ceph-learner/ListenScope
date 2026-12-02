@@ -540,6 +540,8 @@ class ListenScopeController:
         w.capture_toggle_requested.connect(self._on_capture_toggle)
         w.ab_select_recent_requested.connect(self._on_ab_select_recent)
         w.ab_set_range_sec_requested.connect(self._on_ab_set_range)
+        w.ab_nudge_requested.connect(self._on_ab_nudge)
+        w._ab_nudge_handled_by_controller = True
         w.ab_snap_requested.connect(self._on_ab_snap)
         w.ab_play_requested.connect(self._on_ab_play)
         w.history_view_changed.connect(self._refresh_history_overview)
@@ -848,9 +850,85 @@ class ListenScopeController:
     def _on_ab_select_recent(self, seconds: float) -> None:
         try:
             self.ab_player.select_recent_seconds(seconds)
+            self._sync_ab_ui_from_locked_frames(clear_dirty=True)
             self.window.show_banner_message(f"已选定最近 {seconds:.1f}s 历史片段。播放前{AB_PAUSE_PLAYER_HINT}")
         except Exception as exc:
             self.window.show_banner_message(f"选择片段提示: {exc}")
+
+    def _sync_ab_ui_from_locked_frames(self, *, clear_dirty: bool = False) -> None:
+        oldest, newest, generation = self.ring_buffer.frame_state()
+        if self.ab_player.range_generation != generation:
+            return
+        a, b = self.ab_player.loop_range
+        if b <= a:
+            return
+        sr = float(max(1, self.ring_buffer.sample_rate))
+        if b <= oldest:
+            self.window.set_ab_selection_state(
+                has_selection=False,
+                duration_sec=0.0,
+                has_audio=(newest - oldest >= int(0.5 * sr)),
+            )
+            return
+        a_eff = max(oldest, min(a, newest))
+        b_eff = max(a_eff, min(b, newest))
+        if b_eff <= a_eff:
+            return
+        start_ago = (newest - a_eff) / sr
+        end_ago = (newest - b_eff) / sr
+        self.window.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=clear_dirty)
+
+    def _on_ab_nudge(self, which: str, delta_song_sec: float) -> None:
+        oldest, newest, generation = self.ring_buffer.frame_state()
+        sr = self.ring_buffer.sample_rate
+        if newest - oldest < int(0.2 * sr):
+            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足 0.2s，请先捕获或导入音频。")
+            return
+
+        cur_a, cur_b = self.ab_player.loop_range
+        if (
+            not self.window._ab_spins_dirty
+            and self.ab_player.range_generation == generation
+            and cur_b > cur_a
+        ):
+            if cur_b <= oldest:
+                self.window.set_ab_selection_state(has_selection=False, duration_sec=0.0, has_audio=True)
+                self.window.show_banner_message("⚠️ 当前 A/B 选区已滚出最近 120s 环形缓冲，请重新调整 A/B 区间。")
+                return
+            a = max(oldest, min(cur_a, newest))
+            b = max(a, min(cur_b, newest))
+        else:
+            start_ago = max(0.5, min(120.0, float(self.window.start_ago_spin.value())))
+            end_ago = max(0.0, min(start_ago - 0.5, float(self.window.end_ago_spin.value())))
+            a = max(oldest, newest - int(round(start_ago * sr)))
+            b = min(newest, newest - int(round(end_ago * sr)))
+            if b <= a:
+                b = min(newest, max(oldest + int(0.5 * sr), a + int(round(0.5 * sr))))
+                a = max(oldest, b - int(round(0.5 * sr)))
+
+        min_span = int(round(0.5 * sr))
+        delta_frames = int(round(float(delta_song_sec) * sr))
+        if which == "a":
+            new_b = b
+            span_floor = min(min_span, max(1, new_b - oldest))
+            new_a = max(oldest, min(new_b - span_floor, a + delta_frames))
+        else:
+            new_a = a
+            span_floor = min(min_span, max(1, newest - new_a))
+            new_b = max(new_a + span_floor, min(newest, b + delta_frames))
+
+        self.ab_player.set_ab_range(new_a, new_b)
+        actual_start_ago = (newest - new_a) / float(sr)
+        actual_end_ago = (newest - new_b) / float(sr)
+        self.window.sync_ab_display_from_ago(actual_start_ago, actual_end_ago, clear_dirty=True)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (new_b - new_a) / float(sr)),
+            has_audio=True,
+        )
+        self.window.show_banner_message(
+            f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(new_b - new_a) / float(sr):.1f}s）。"
+        )
 
     def _on_ab_set_range(self, start_ago_sec: float, end_ago_sec: float) -> None:
         sr = self.ring_buffer.sample_rate
@@ -878,6 +956,7 @@ class ListenScopeController:
         actual_start_ago = (newest - a) / float(sr)
         actual_end_ago = (newest - b) / float(sr)
         self.ab_player.set_ab_range(a, b)
+        self._sync_ab_ui_from_locked_frames(clear_dirty=True)
         self.window.show_banner_message(
             f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(b - a) / float(sr):.1f}s）。"
         )
@@ -1166,9 +1245,12 @@ class ListenScopeController:
         end_ago = max(0.0, (newest - b) / sr)
         if start_ago - end_ago < 0.5:
             start_ago = min(120.0, end_ago + 0.5)
-        self.window.start_ago_spin.setValue(round(start_ago, 2))
-        self.window.end_ago_spin.setValue(round(end_ago, 2))
-        self.window._set_ab_region_from_ago(start_ago, end_ago)
+        self.window.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=True)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (b - a) / sr),
+            has_audio=True,
+        )
         self.window.show_banner_message(
             f"✅ 已跳转书签「{bm.label}」(倒退 {start_ago:.1f}s ~ {end_ago:.1f}s，共 {(b - a) / sr:.1f}s)。"
         )
@@ -1473,9 +1555,12 @@ class ListenScopeController:
                     if avail >= 0.5:
                         sel = min(30.0, avail)
                         self.ab_player.select_recent_seconds(sel)
-                        self.window.start_ago_spin.setValue(round(sel, 2))
-                        self.window.end_ago_spin.setValue(0.0)
-                        self.window._set_ab_region_from_ago(sel, 0.0)
+                        self.window.sync_ab_display_from_ago(round(sel, 2), 0.0, clear_dirty=True)
+                    self.window.set_ab_selection_state(
+                        has_selection=False,
+                        duration_sec=0.0,
+                        has_audio=(avail >= 0.5),
+                    )
                     from core.i18n import set_i18n_text
                     set_i18n_text(
                         self.window.history_coverage_lbl,
@@ -1534,9 +1619,12 @@ class ListenScopeController:
             if avail >= 0.5:
                 sel = min(30.0, avail)
                 self.ab_player.select_recent_seconds(sel)
-                self.window.start_ago_spin.setValue(round(sel, 2))
-                self.window.end_ago_spin.setValue(0.0)
-                self.window._set_ab_region_from_ago(sel, 0.0)
+                self.window.sync_ab_display_from_ago(round(sel, 2), 0.0, clear_dirty=True)
+            self.window.set_ab_selection_state(
+                has_selection=False,
+                duration_sec=0.0,
+                has_audio=(avail >= 0.5),
+            )
             from core.i18n import set_i18n_text
             set_i18n_text(
                 self.window.history_coverage_lbl,
@@ -2504,12 +2592,16 @@ class ListenScopeController:
                 )
                 self.window.update_capture_stats(cstats, self.ring_buffer.available_seconds)
             else:
-                cov_txt = f"已缓冲: {self.ring_buffer.available_seconds:.1f} / 120.0 s"
+                avail_s = self.ring_buffer.available_seconds
+                cov_txt = f"已缓冲: {avail_s:.1f} / 120.0 s"
                 if self.window.history_coverage_lbl.property("_ls_orig_text") != cov_txt:
                     from core.i18n import set_i18n_text
                     set_i18n_text(self.window.history_coverage_lbl, cov_txt)
+                self.window._has_buffered_audio = bool(avail_s >= 0.5)
+                self.window.sync_mixer_empty_context()
 
             self._refresh_history_overview()
+            self._sync_ab_ui_from_locked_frames(clear_dirty=False)
             self._sync_ab_bookmarks()
 
             rsnap = self._latest_rsnap
