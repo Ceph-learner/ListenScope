@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import time
@@ -160,45 +161,54 @@ def test_p3_5_idle_hides_zero_progress_and_separates_selected_vs_recent30_and_4l
         app.processEvents()
 
 
+def _png_size(path: Path) -> tuple[int, int]:
+    with open(path, "rb") as f:
+        hdr = f.read(24)
+    return struct.unpack(">II", hdr[16:24])
+
+
 def test_p3_5_narrow_1093x566_at_125_scale_both_flows_visible_and_actionable(
     tmp_path: Path,
 ) -> None:
-    """Subprocess run under QT_SCALE_FACTOR=1.25 at 1093x566 walking chorus->2-stem & wav->MIDI."""
+    """Subprocess verify logical 1093x566@1.25 (1366x708 phys), minSize 874x520@1.25 (1093x650 phys), and 1093x566@1.0 exact."""
     shot_dir = os.environ.get("LISTENSCOPE_P3_5_SCREENSHOT_DIR", "").strip()
     wav_path = tmp_path / "bass_chorus.wav"
     _write_wav(wav_path, duration_sec=0.8, freq_hz=110.0)
 
-    env = dict(os.environ)
-    env["QT_QPA_PLATFORM"] = "offscreen"
-    env["QT_SCALE_FACTOR"] = "1.25"
-
-    script = f"""
-import os, time, wave
+    def _run_case(scale_factor: str, req_w: int, req_h: int, mode: str) -> None:
+        env = dict(os.environ)
+        env["QT_QPA_PLATFORM"] = "offscreen"
+        env["QT_SCALE_FACTOR"] = scale_factor
+        script = f"""
+import os, struct, time, wave
 from pathlib import Path
 import numpy as np
 from PySide6 import QtCore, QtWidgets
 import main as main_mod
 from core.appearance import Appearance
 
+def _png_dim(p: Path):
+    with open(p, "rb") as f:
+        return struct.unpack(">II", f.read(24)[16:24])
+
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 ctrl = main_mod.ListenScopeController(
     use_mock_ai_for_demo=True,
     ai_python_executable="",
     midi_python_executable="",
-    work_dir=Path({str(tmp_path / "work_125")!r}),
-    settings_path=Path({str(tmp_path / "settings_125.json")!r}),
+    work_dir=Path({str(tmp_path / f"work_{mode}")!r}),
+    settings_path=Path({str(tmp_path / f"settings_{mode}.json")!r}),
 )
 try:
     ctrl._timer.stop()
     win = ctrl.window
     mw = win.mixer_widget
     win.apply_appearance(Appearance(theme_mode="light", language="zh"))
-    win.resize(1093, 566)
+    win.resize({req_w}, {req_h})
     win.tabs.setCurrentWidget(mw)
     win.show()
     app.processEvents()
 
-    # Check both Start Capture & Open Single-Stem WAV visible & completely inside mixer viewport
     assert mw.job_progress.isVisible() is False
     vp = mw._track_scroll.viewport()
     for b in (mw._empty_start_capture_btn, mw._empty_quick_2stem_btn, mw._empty_open_midi_btn):
@@ -211,9 +221,18 @@ try:
     assert goto_br.x() <= mw.width() + 2, f"goto_drums_btn clipped on right edge: {{goto_br.x()}} > {{mw.width()}}"
 
     shot_dir = {shot_dir!r}
+    mode = {mode!r}
     if shot_dir:
         Path(shot_dir).mkdir(parents=True, exist_ok=True)
-        win.grab().save(str(Path(shot_dir) / "p3_5_no_audio_125.png"))
+        pix = win.grab()
+        fname = f"p3_5_no_audio_logical{{win.width()}}x{{win.height()}}_{mode}_phys{{pix.width()}}x{{pix.height()}}.png"
+        out_p = Path(shot_dir) / fname
+        pix.save(str(out_p))
+        assert _png_dim(out_p) == (pix.width(), pix.height())
+        if mode == "scale100":
+            assert (pix.width(), pix.height()) == (1093, 566)
+        else:
+            assert (pix.width(), pix.height()) == (1366, 708)
 
     # Path 1: Buffer audio + select 12.4s chorus -> "分离所选 12.4 秒" -> 2-Stem completes
     sr = ctrl.ring_buffer.sample_rate
@@ -228,8 +247,12 @@ try:
 
     assert mw._empty_quick_2stem_btn.text() == "分离所选 12.4 秒"
     assert mw._empty_recent_30_btn.isVisibleTo(mw)
-    if shot_dir:
-        win.grab().save(str(Path(shot_dir) / "p3_5_selected_chorus_125.png"))
+    if shot_dir and mode == "scale125":
+        pix = win.grab()
+        fname = f"p3_5_selected_chorus_logical{{win.width()}}x{{win.height()}}_{mode}_phys{{pix.width()}}x{{pix.height()}}.png"
+        out_p = Path(shot_dir) / fname
+        pix.save(str(out_p))
+        assert _png_dim(out_p) == (1366, 708)
 
     mw._empty_quick_2stem_btn.click()
     app.processEvents()
@@ -267,41 +290,80 @@ try:
     assert ctrl._latest_midi_result is not None
     assert mw._last_midi_stem_name == "bass"
 
-    # Assert zero vertical overlap across the 4 stem control rows at 1093x566 @ 1.25x
-    def _rect_in_mw(w: QtWidgets.QWidget) -> QtCore.QRect:
-        tl = w.mapTo(mw, QtCore.QPoint(0, 0))
-        return QtCore.QRect(tl, w.size())
+    def _check_loaded_geometry(tag: str) -> None:
+        app.processEvents()
+        def _rect_in_mw(w: QtWidgets.QWidget) -> QtCore.QRect:
+            tl = w.mapTo(mw, QtCore.QPoint(0, 0))
+            return QtCore.QRect(tl, w.size())
+        r_play = _rect_in_mw(mw.play_btn)
+        r_boost = _rect_in_mw(mw.bass_monitor_boost_chk)
+        r_speed = _rect_in_mw(mw.speed_combo)
+        r_seek = _rect_in_mw(mw.seek_slider)
+        assert r_play.bottom() <= r_boost.top() + 1, f"[{{tag}}] ctrl_bar overlaps monitor_bar: {{r_play}} vs {{r_boost}}"
+        assert r_boost.bottom() <= r_speed.top() + 1, f"[{{tag}}] monitor_bar overlaps practice_bar: {{r_boost}} vs {{r_speed}}"
+        assert r_speed.bottom() <= r_seek.top() + 1, f"[{{tag}}] practice_bar overlaps scrub_bar: {{r_speed}} vs {{r_seek}}"
+        bass_row = mw._rows["bass"]
+        vp_loaded = mw._track_scroll.viewport()
+        for w_row in (bass_row.wave_plot, bass_row.analyze_btn, bass_row.midi_btn):
+            assert w_row.isVisibleTo(vp_loaded), f"[{{tag}}] Row control hidden: {{w_row}}"
+            br_row = w_row.mapTo(vp_loaded, QtCore.QPoint(w_row.width(), w_row.height()))
+            assert br_row.y() <= vp_loaded.height() + 2, f"[{{tag}}] Row control clipped vertically: {{br_row}}"
+        save_br = mw.save_midi_btn.mapTo(mw, QtCore.QPoint(mw.save_midi_btn.width(), 0))
+        assert save_br.x() <= mw.width() + 2, f"[{{tag}}] save_midi_btn clipped: {{save_br.x()}} > {{mw.width()}}"
 
-    r_play = _rect_in_mw(mw.play_btn)
-    r_boost = _rect_in_mw(mw.bass_monitor_boost_chk)
-    r_speed = _rect_in_mw(mw.speed_combo)
-    r_seek = _rect_in_mw(mw.seek_slider)
-    assert r_play.bottom() <= r_boost.top() + 1, f"ctrl_bar overlaps monitor_bar: {{r_play}} vs {{r_boost}}"
-    assert r_boost.bottom() <= r_speed.top() + 1, f"monitor_bar overlaps practice_bar: {{r_boost}} vs {{r_speed}}"
-    assert r_speed.bottom() <= r_seek.top() + 1, f"practice_bar overlaps scrub_bar: {{r_speed}} vs {{r_seek}}"
-
-    bass_row = mw._rows["bass"]
-    vp_loaded = mw._track_scroll.viewport()
-    for w_row in (bass_row.wave_plot, bass_row.analyze_btn, bass_row.midi_btn):
-        assert w_row.isVisibleTo(vp_loaded), f"Row control hidden: {{w_row}}"
-        br_row = w_row.mapTo(vp_loaded, QtCore.QPoint(w_row.width(), w_row.height()))
-        assert br_row.y() <= vp_loaded.height() + 2, f"Row control clipped vertically: {{br_row}}"
-    save_br = mw.save_midi_btn.mapTo(mw, QtCore.QPoint(mw.save_midi_btn.width(), 0))
-    assert save_br.x() <= mw.width() + 2, f"save_midi_btn clipped on right edge: {{save_br.x()}} > {{mw.width()}}"
-
+    _check_loaded_geometry(mode)
     if shot_dir:
-        win.grab().save(str(Path(shot_dir) / "p3_5_midi_from_wav_125.png"))
+        pix = win.grab()
+        fname = f"p3_5_midi_from_wav_logical{{win.width()}}x{{win.height()}}_{mode}_phys{{pix.width()}}x{{pix.height()}}.png"
+        out_p = Path(shot_dir) / fname
+        pix.save(str(out_p))
+        assert _png_dim(out_p) == (pix.width(), pix.height())
+
+    if mode == "scale125":
+        # Resize to minimum usable height (874x453 requested -> clamped by setMinimumSize(760, 520) -> 874x520 logical = 1093x650 phys)
+        win.resize(874, 453)
+        app.processEvents()
+        assert (win.width(), win.height()) == (874, 520)
+        _check_loaded_geometry("min_874x520_scale125")
+        if shot_dir:
+            pix = win.grab()
+            fname = f"p3_5_midi_from_wav_logical{{win.width()}}x{{win.height()}}_{mode}_phys{{pix.width()}}x{{pix.height()}}.png"
+            out_p = Path(shot_dir) / fname
+            pix.save(str(out_p))
+            assert _png_dim(out_p) == (1093, 650)
 finally:
     ctrl.window.close()
     ctrl.shutdown()
     app.processEvents()
 """
-    proc = subprocess.run(
-        [sys.executable, "-c", script],
-        cwd=str(REPO_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
-    assert proc.returncode == 0, f"1.25x 1093x566 flow failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        assert proc.returncode == 0, f"{mode} ({req_w}x{req_h}) failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+    _run_case("1.25", 1093, 566, "scale125")
+    _run_case("1.0", 1093, 566, "scale100")
+
+    if shot_dir:
+        # Remove any stale misnamed screenshots if regenerating into artifacts dir
+        for old_name in ("p3_5_no_audio_125.png", "p3_5_selected_chorus_125.png", "p3_5_midi_from_wav_125.png"):
+            p_old = Path(shot_dir) / old_name
+            if p_old.exists():
+                p_old.unlink()
+        expected = {
+            "p3_5_no_audio_logical1093x566_scale125_phys1366x708.png": (1366, 708),
+            "p3_5_selected_chorus_logical1093x566_scale125_phys1366x708.png": (1366, 708),
+            "p3_5_midi_from_wav_logical1093x566_scale125_phys1366x708.png": (1366, 708),
+            "p3_5_midi_from_wav_logical874x520_scale125_phys1093x650.png": (1093, 650),
+            "p3_5_no_audio_logical1093x566_scale100_phys1093x566.png": (1093, 566),
+            "p3_5_midi_from_wav_logical1093x566_scale100_phys1093x566.png": (1093, 566),
+        }
+        for name, dims in expected.items():
+            p = Path(shot_dir) / name
+            assert p.exists(), f"Missing screenshot {p}"
+            assert _png_size(p) == dims

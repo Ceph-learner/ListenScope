@@ -680,6 +680,11 @@ P2G_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "위의 '최근 30초 분리'를 클릭하거나 아래 120초 버퍼에서 A/B 구간을 선택하세요. 분리된 보컬/반주/베이스/드럼 파형과 M/S 솔로·MIDI 변환 버튼이 여기에 표시됩니다.",
         "ja": "上の「直近30秒を分離」をクリックするか、下の120秒履歴バッファでA/B区間を選択して分離してください。分離後の各トラック波形・M/S・MIDI変換ボタンがここに表示されます。",
     },
+    "⚠️ 当前 A/B 选区已滚出最近 120s 环形缓冲，请重新调整 A/B 区间。": {
+        "en": "⚠️ The current A/B selection has scrolled out of the 120s ring buffer. Please re-adjust the A/B range.",
+        "ko": "⚠️ 현재 A/B 선택 구간이 최근 120초 버퍼 범위를 벗어났습니다. A/B 구간을 다시 조정하세요.",
+        "ja": "⚠️ 現在の A/B 選択範囲は直近 120 秒バッファから押し出されました。A/B 区間を再調整してください。",
+    },
 }
 
 import re as _re

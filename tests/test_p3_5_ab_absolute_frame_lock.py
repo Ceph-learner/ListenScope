@@ -72,7 +72,6 @@ def _run_2stem_and_get_input_wav(app: QtWidgets.QApplication, ctrl) -> Path:
     return input_wav
 
 
-@pytest.mark.xfail(strict=True, reason="Live capture currently shifts nudged A/B selection by newly captured frames")
 def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(tmp_path: Path) -> None:
     import main as main_mod
 
@@ -143,6 +142,95 @@ def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(tmp_
         sep_tail = _dominant_freq_hz(sep_pcm[-seg_len - int(0.05 * sep_sr) : -int(0.05 * sep_sr), 0], sep_sr)
         assert sep_head == pytest.approx(160.0 + 30.0 * 7.0, abs=15.0)
         assert sep_tail == pytest.approx(160.0 + 30.0 * 20.0, abs=15.0)
+    finally:
+        ctrl.window.close()
+        ctrl.shutdown()
+        app.processEvents()
+
+
+def test_append_a_all_nudge_directions_and_shortcuts_preserve_locked_frames(tmp_path: Path) -> None:
+    import main as main_mod
+    from PySide6 import QtCore
+
+    app = _ensure_qapp()
+    ctrl = main_mod.ListenScopeController(
+        use_mock_ai_for_demo=True,
+        ai_python_executable="",
+        midi_python_executable="",
+        work_dir=tmp_path / "work2",
+        settings_path=tmp_path / "settings2.json",
+    )
+    try:
+        ctrl._timer.stop()
+        win = ctrl.window
+        sr = ctrl.ring_buffer.sample_rate
+        stream = _make_tagged_stream(45, sr)
+
+        # Write 24.0s and select frames [6.0s, 18.0s] (ago 18.0s .. 6.0s)
+        cur = 24 * sr
+        ctrl.ring_buffer.write(stream[:cur])
+        _pump_ticks(app, ctrl)
+
+        win.start_ago_spin.setValue(18.0)
+        win.end_ago_spin.setValue(6.0)
+        win.apply_ab_btn.click()
+        _pump_ticks(app, ctrl)
+        base_a = 6 * sr
+        base_b = 18 * sr
+        assert ctrl.ab_player.loop_range == (base_a, base_b)
+
+        # Advance live capture by 3.0s -> trigger B -1s -> only B moves to 17.0s
+        nxt = cur + 3 * sr
+        ctrl.ring_buffer.write(stream[cur:nxt])
+        cur = nxt
+        _pump_ticks(app, ctrl)
+        win.ab_b_back_btn.click()
+        _pump_ticks(app, ctrl)
+        assert ctrl.ab_player.loop_range == (base_a, 17 * sr)
+
+        # Advance live capture by 4.0s -> trigger A +1s -> only A moves to 7.0s
+        nxt = cur + 4 * sr
+        ctrl.ring_buffer.write(stream[cur:nxt])
+        cur = nxt
+        _pump_ticks(app, ctrl)
+        win.ab_a_fwd_btn.click()
+        _pump_ticks(app, ctrl)
+        assert ctrl.ab_player.loop_range == (7 * sr, 17 * sr)
+
+        # Advance live capture by 3.0s -> trigger B +1s -> only B moves to 18.0s
+        nxt = cur + 3 * sr
+        ctrl.ring_buffer.write(stream[cur:nxt])
+        cur = nxt
+        _pump_ticks(app, ctrl)
+        win.ab_b_fwd_btn.click()
+        _pump_ticks(app, ctrl)
+        assert ctrl.ab_player.loop_range == (7 * sr, 18 * sr)
+
+        # Advance live capture by 2.0s -> keyboard nudge "[" (A -0.5s) & "]" (B +0.5s)
+        nxt = cur + 2 * sr
+        ctrl.ring_buffer.write(stream[cur:nxt])
+        cur = nxt
+        _pump_ticks(app, ctrl)
+        sc_map = {sc.key().toString(): sc for sc in win._practice_shortcuts}
+        sc_map["["].activated.emit()
+        _pump_ticks(app, ctrl)
+        assert ctrl.ab_player.loop_range == (int(round(6.5 * sr)), 18 * sr)
+        sc_map["]"].activated.emit()
+        _pump_ticks(app, ctrl)
+        assert ctrl.ab_player.loop_range == (int(round(6.5 * sr)), int(round(18.5 * sr)))
+
+        # Verify actual exported WAV head/tail correspond to seconds 6 and 18
+        out_wav = tmp_path / "multi_nudge.wav"
+        ctrl._on_export_ab_wav(str(out_wav))
+        ctrl.wait_pending_io()
+        app.processEvents()
+        pcm, wav_sr = _read_wav_f32(out_wav)
+        assert pcm.shape[0] / float(wav_sr) == pytest.approx(12.0, abs=0.05)
+        seg_len = int(0.25 * wav_sr)
+        head_freq = _dominant_freq_hz(pcm[int(0.05 * wav_sr) : int(0.05 * wav_sr) + seg_len, 0], wav_sr)
+        tail_freq = _dominant_freq_hz(pcm[-seg_len - int(0.05 * wav_sr) : -int(0.05 * wav_sr), 0], wav_sr)
+        assert head_freq == pytest.approx(160.0 + 30.0 * 6.0, abs=15.0)
+        assert tail_freq == pytest.approx(160.0 + 30.0 * 18.0, abs=15.0)
     finally:
         ctrl.window.close()
         ctrl.shutdown()

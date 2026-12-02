@@ -240,7 +240,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         root.addWidget(self._header)
 
         # AI Job status & segmented battery progress bar
-        job_box = QtWidgets.QGroupBox("AI SEPARATION // 分轨任务队列")
+        self._job_box = job_box = QtWidgets.QGroupBox("AI SEPARATION // 分轨任务队列")
         job_box.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         job_l = QtWidgets.QHBoxLayout(job_box)
         job_l.setContentsMargins(8, 3, 8, 3)
@@ -1400,6 +1400,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         set_i18n_text(self.job_status_lbl, f"{stage_txt}：{msg_txt}{suffix}")
         if running:
             self.oom_banner.setVisible(False)
+        self._sync_compact_layout()
 
     def handle_ai_result(self, res: AIJobResult) -> None:
         self.cancel_btn.setEnabled(False)
@@ -1426,6 +1427,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             raw_err = res.error or "已停止"
             err_txt = translate_text(raw_err, get_current_language())
             set_i18n_text(self.job_status_lbl, f"[{res.state.value}] {err_txt}")
+        self._sync_compact_layout()
 
     def clear_results(self) -> None:
         self.load_stem_paths({})
@@ -1790,6 +1792,14 @@ class StemMixerWidget(QtWidgets.QWidget):
             self._empty_tracks_hdr.setVisible(not compact)
         if hasattr(self, "_header"):
             self._header.setVisible(not (bool(self._rows) and self.height() < 380))
+        if hasattr(self, "_job_box"):
+            hide_job = (
+                bool(self._rows)
+                and self.height() < 285
+                and not self.job_progress.isVisible()
+                and not self.oom_banner.isVisible()
+            )
+            self._job_box.setVisible(not hide_job)
         if (
             not self._rows
             and hasattr(self, "_workspace_splitter")
