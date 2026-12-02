@@ -41,12 +41,12 @@ def _block_basic_pitch(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(builtins, "__import__", _guarded_import)
 
 
-@pytest.mark.xfail(strict=True, reason="Fallback MIDI transcription silently truncates audio at 120s without warning")
 def test_append_b_fallback_warns_explicitly_when_truncating_over_120s(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from analysis.midi_transcription import transcribe_stem_to_midi
+    from core.i18n import translate_text
 
     wav_path = tmp_path / "long_bass.wav"
     out_mid = tmp_path / "long_bass.mid"
@@ -69,3 +69,33 @@ def test_append_b_fallback_warns_explicitly_when_truncating_over_120s(
     assert "仅转录前" in warn
     assert "120" in warn
     assert "132" in warn
+
+    for lang in ("en", "ko", "ja"):
+        tr = translate_text(warn, lang)
+        assert tr != warn
+        assert "120.0" in tr and "132.0" in tr
+        if lang in ("en", "ko"):
+            assert not any("\u4e00" <= ch <= "\u9fff" for ch in tr), f"[{lang}] Chinese leak: {tr!r}"
+
+
+def test_append_b_fallback_short_audio_has_no_truncation_warning(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from analysis.midi_transcription import transcribe_stem_to_midi
+
+    wav_path = tmp_path / "short_bass.wav"
+    out_mid = tmp_path / "short_bass.mid"
+    _write_two_note_wav(wav_path, total_sec=12.0, sr=22050)
+    _block_basic_pitch(monkeypatch)
+
+    res = transcribe_stem_to_midi(
+        wav_path,
+        out_mid,
+        stem_name="bass",
+        allow_cpu_pitch_fallback=True,
+    )
+
+    assert res.backend_used == "cpu_monophonic_fallback_test"
+    assert len(res.notes) == 1
+    assert "仅转录前" not in (res.warning or "")
