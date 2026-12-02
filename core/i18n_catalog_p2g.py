@@ -665,6 +665,11 @@ P2G_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "지금 업데이트 적용 후 다시 시작",
         "ja": "今すぐ更新を適用して再起動",
     },
+    "处理中…": {
+        "en": "Busy…",
+        "ko": "처리 중…",
+        "ja": "処理中…",
+    },
     "分离最近 30 秒": {
         "en": "Separate Last 30s",
         "ko": "최근 30초 분리",
@@ -897,6 +902,30 @@ P2G_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
             "en": "Failed to apply update; please install manually or restart and retry: ",
             "ko": "업데이트 적용에 실패했습니다. 수동으로 설치하거나 다시 시작한 후 재시도하세요: ",
             "ja": "更新の適用に失敗しました。手動でインストールするか再起動後に再試行してください: ",
+        },
+    ),
+    (
+        _re.compile(r"^正在处理\s+(.+?)\s+轨，已排队等待转录\s+(.+?)\s+轨，请稍候…$"),
+        {
+            "en": r"Processing stem \1; queued \2 for MIDI transcription, please wait…",
+            "ko": r"\1 트랙 처리 중입니다. \2 트랙 MIDI 변환이 대기열에 추가되었습니다. 잠시 기다려 주세요…",
+            "ja": r"\1 トラックを処理中です。\2 の MIDI 文字起こしを待機しています…",
+        },
+    ),
+    (
+        _re.compile(r"^正在处理\s+(.+?)\s+轨，请稍候$"),
+        {
+            "en": r"Processing stem \1, please wait",
+            "ko": r"\1 트랙 처리 중입니다. 잠시 기다려 주세요",
+            "ja": r"\1 トラックを処理中です。お待ちください",
+        },
+    ),
+    (
+        _re.compile(r"^⏳\s*正在处理\s+(.+?)\s+轨，已排队等待转录\s+(.+?)\s+轨，请稍候…$"),
+        {
+            "en": r"⏳ Processing stem \1; queued \2 for MIDI transcription, please wait…",
+            "ko": r"⏳ \1 트랙 처리 중입니다. \2 트랙 MIDI 변환이 대기열에 추가되었습니다. 잠시 기다려 주세요…",
+            "ja": r"⏳ \1 トラックを処理中です。\2 の MIDI 文字起こしを待機しています…",
         },
     ),
     (

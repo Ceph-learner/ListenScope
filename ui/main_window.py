@@ -577,6 +577,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._last_verified_ai_probe: Optional[dict[str, Any]] = None
         self._closing_handler = None
         self._last_capture_banner: Optional[str] = None
+        self._dismissed_capture_banner: Optional[str] = None
         self._syncing_ab_region = False
         self._ab_spins_dirty: bool = False
         self._dragging_ab_region: bool = False
@@ -1261,6 +1262,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.center_on_screen()
         self._apply_windows_taskbar_and_rounding()
         self._sync_frame_clock()
+        self._has_explicit_layout = True
+        self._apply_responsive_layout()
 
     def hideEvent(self, event: QtGui.QHideEvent) -> None:  # type: ignore[override]
         if hasattr(self, "_frame_clock"):
@@ -1479,11 +1482,6 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             new_bottom = max(geom.top() + min_h - 1, geom.bottom() + delta.y())
             geom.setBottom(new_bottom)
         self.setGeometry(geom)
-
-    def showEvent(self, event: QtGui.QShowEvent) -> None:  # type: ignore[override]
-        super().showEvent(event)
-        self._has_explicit_layout = True
-        self._apply_responsive_layout()
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
         super().resizeEvent(event)
@@ -1950,6 +1948,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 self._update_rounded_mask()
             if hasattr(self, "_sync_frame_clock"):
                 self._sync_frame_clock()
+            if self.isVisible() and not self.isMinimized():
+                if hasattr(self, "_apply_windows_taskbar_and_rounding"):
+                    self._apply_windows_taskbar_and_rounding()
+                if hasattr(self, "_apply_responsive_layout"):
+                    self._apply_responsive_layout()
 
     def restore_saved_geometry(self, b64_geometry: str) -> None:
         raw = (b64_geometry or "").strip()
@@ -3180,11 +3183,15 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.capture_btn.blockSignals(False)
         if not active:
             self._last_capture_banner = None
+            self._dismissed_capture_banner = None
             self._last_capture_stats = None
             self._render_capture_status_label()
 
     def dismiss_banner(self) -> None:
-        self._last_capture_banner = None
+        if hasattr(self, "_banner_auto_timer"):
+            self._banner_auto_timer.stop()
+        if self._last_capture_banner is not None:
+            self._dismissed_capture_banner = self._last_capture_banner
         if self._notice_bar.isVisible():
             self._notice_bar.setVisible(False)
         if self.notice_banner.isVisible():
@@ -3268,10 +3275,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 buffer_sec=ring_available_sec,
             )
 
-        if banner_msg != self._last_capture_banner:
+        if not banner_msg:
+            self._last_capture_banner = None
+            self._dismissed_capture_banner = None
+        elif banner_msg != self._last_capture_banner and banner_msg != self._dismissed_capture_banner:
             self._last_capture_banner = banner_msg
-            if banner_msg:
-                self.show_banner_message(banner_msg, tone=banner_tone)
+            self._dismissed_capture_banner = None
+            self.show_banner_message(banner_msg, tone=banner_tone)
 
     def update_resource_snapshot(
         self,

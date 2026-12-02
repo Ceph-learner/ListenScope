@@ -149,6 +149,17 @@ class _StemTrackRow(QtWidgets.QFrame):
         row.addWidget(analyze_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(midi_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
 
+    def set_midi_busy(self, busy: bool, *, active_stem: str = "", status_text: str = "") -> None:
+        is_busy = bool(busy)
+        self.midi_btn.setEnabled(not is_busy)
+        if is_busy:
+            set_i18n_text(self.midi_btn, "处理中…")
+            if status_text:
+                self.midi_btn.setToolTip(status_text)
+        else:
+            set_i18n_text(self.midi_btn, "转 MIDI")
+            self.midi_btn.setToolTip("")
+
     def apply_theme(
         self,
         appearance: Appearance,
@@ -223,6 +234,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._last_deep_report: Optional[StemDeepAnalysisReport] = None
         self._last_single_stem_dir: str = ""
         self._last_midi_stem_name: str = ""
+        self._midi_busy: bool = False
+        self._midi_busy_stem: str = ""
         self._cached_time_txt: str = ""
         self._cached_hud_txt: str = ""
         self._rhythm_active_col: int = -1
@@ -1281,10 +1294,64 @@ class StemMixerWidget(QtWidgets.QWidget):
         if file_path:
             self.save_midi_requested.emit(file_path)
 
+    @property
+    def is_midi_busy(self) -> bool:
+        return bool(self._midi_busy)
+
+    def set_midi_busy(self, busy: bool, stem_name: str = "", *, queued_stem: str = "") -> None:
+        is_busy = bool(busy)
+        self._midi_busy = is_busy
+        self._midi_busy_stem = stem_name if is_busy else ""
+        lang = get_current_language()
+        if is_busy:
+            if queued_stem:
+                raw_status = f"正在处理 {stem_name} 轨，已排队等待转录 {queued_stem} 轨，请稍候…"
+            else:
+                raw_status = f"正在处理 {stem_name} 轨，请稍候"
+            status_tr = translate_text(raw_status, lang)
+            for row in self._rows.values():
+                row.set_midi_busy(True, active_stem=stem_name, status_text=status_tr)
+            self.pr_stem_combo.setEnabled(False)
+            self.midi_stem_combo.setEnabled(False)
+            self.pr_transcribe_btn.setEnabled(False)
+            self.midi_transcribe_btn.setEnabled(False)
+            self.deep_analyze_btn.setEnabled(False)
+            self.open_stem_midi_btn.setEnabled(False)
+            self._empty_open_midi_btn.setEnabled(False)
+            self.save_midi_btn.setEnabled(False)
+            self.pr_stem_hint_lbl.setText(status_tr)
+            self.pr_stem_hint_lbl.setProperty("_ls_orig_text", raw_status)
+            self.pr_stem_hint_lbl.setVisible(True)
+            if queued_stem:
+                set_widget_tone(self.midi_info_lbl, "info")
+                self.midi_info_lbl.setProperty("_ls_orig_text", raw_status)
+                self.midi_info_lbl.setText(status_tr)
+            return
+
+        for row in self._rows.values():
+            row.set_midi_busy(False)
+        has_rows = bool(self._rows)
+        has_stems = bool(self._stem_paths)
+        self.pr_stem_combo.setEnabled(has_stems)
+        self.midi_stem_combo.setEnabled(has_stems)
+        self.pr_transcribe_btn.setEnabled(has_stems)
+        self.midi_transcribe_btn.setEnabled(has_stems)
+        self.deep_analyze_btn.setEnabled(has_rows)
+        self.open_stem_midi_btn.setEnabled(True)
+        self._empty_open_midi_btn.setEnabled(True)
+        if has_stems:
+            self.pr_stem_hint_lbl.setVisible(False)
+        else:
+            set_i18n_text(
+                self.pr_stem_hint_lbl,
+                "先完成 AI 分轨，或前往「MIDI 音符」点击「打开单轨 WAV」直接转录",
+            )
+            self.pr_stem_hint_lbl.setVisible(True)
+
     def set_midi_transcribing(self, stem_name: str, midi_python: str = "") -> None:
         self.analysis_tabs.setCurrentIndex(2)
         self._last_midi_stem_name = stem_name or "listenscope_stem"
-        self.save_midi_btn.setEnabled(False)
+        self.set_midi_busy(True, self._last_midi_stem_name)
         set_widget_tone(self.midi_info_lbl, "info")
         if midi_python and Path(midi_python).exists():
             self.midi_info_lbl.setText(
@@ -1296,6 +1363,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             )
 
     def set_midi_error(self, message: str) -> None:
+        self.set_midi_busy(False)
         self.save_midi_btn.setEnabled(False)
         set_widget_tone(self.midi_info_lbl, "error")
         self.midi_info_lbl.setText(f"[ERR] {message}")
@@ -1442,6 +1510,8 @@ class StemMixerWidget(QtWidgets.QWidget):
             row.deleteLater()
         self._rows.clear()
         self._stem_paths = dict(stem_paths)
+        self._midi_busy = False
+        self._midi_busy_stem = ""
         self._chord_segments.clear()
         self._midi_notes.clear()
         self._last_deep_report = None
@@ -1744,6 +1814,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             self.piano_roll_plot.setXRange(0.0, 1.0, padding=0.0)
             self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
 
+        self.set_midi_busy(False)
         self.save_midi_btn.setEnabled(result.output_midi_path is not None and Path(result.output_midi_path).exists())
 
     def _refresh_empty_state_ui(self) -> None:
