@@ -386,7 +386,12 @@ class ListenScopeController:
         self._track_target_process: Optional[str] = None
         self._last_ai_request: Optional[AIJobRequest] = None
         self._latest_deep_report: Optional[StemDeepAnalysisReport] = None
-        self._latest_midi_result: Optional[MidiTranscriptionResult] = None
+        self._midi_results_by_stem: dict[str, MidiTranscriptionResult] = {}
+        self._active_midi_stem: str = ""
+        self._midi_lock = threading.Lock()
+        self._midi_busy_stem: Optional[str] = None
+        self._midi_busy_gen: Optional[int] = None
+        self._midi_pending_request: Optional[tuple[int, str, str]] = None
 
         self.ai_job_manager.add_progress_callback(self._enqueue_progress)
         self.ai_job_manager.add_completion_callback(self._enqueue_result)
@@ -535,6 +540,8 @@ class ListenScopeController:
         w.capture_toggle_requested.connect(self._on_capture_toggle)
         w.ab_select_recent_requested.connect(self._on_ab_select_recent)
         w.ab_set_range_sec_requested.connect(self._on_ab_set_range)
+        w.ab_nudge_requested.connect(self._on_ab_nudge)
+        w._ab_nudge_handled_by_controller = True
         w.ab_snap_requested.connect(self._on_ab_snap)
         w.ab_play_requested.connect(self._on_ab_play)
         w.history_view_changed.connect(self._refresh_history_overview)
@@ -843,9 +850,85 @@ class ListenScopeController:
     def _on_ab_select_recent(self, seconds: float) -> None:
         try:
             self.ab_player.select_recent_seconds(seconds)
+            self._sync_ab_ui_from_locked_frames(clear_dirty=True)
             self.window.show_banner_message(f"已选定最近 {seconds:.1f}s 历史片段。播放前{AB_PAUSE_PLAYER_HINT}")
         except Exception as exc:
             self.window.show_banner_message(f"选择片段提示: {exc}")
+
+    def _sync_ab_ui_from_locked_frames(self, *, clear_dirty: bool = False) -> None:
+        oldest, newest, generation = self.ring_buffer.frame_state()
+        if self.ab_player.range_generation != generation:
+            return
+        a, b = self.ab_player.loop_range
+        if b <= a:
+            return
+        sr = float(max(1, self.ring_buffer.sample_rate))
+        if b <= oldest:
+            self.window.set_ab_selection_state(
+                has_selection=False,
+                duration_sec=0.0,
+                has_audio=(newest - oldest >= int(0.5 * sr)),
+            )
+            return
+        a_eff = max(oldest, min(a, newest))
+        b_eff = max(a_eff, min(b, newest))
+        if b_eff <= a_eff:
+            return
+        start_ago = (newest - a_eff) / sr
+        end_ago = (newest - b_eff) / sr
+        self.window.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=clear_dirty)
+
+    def _on_ab_nudge(self, which: str, delta_song_sec: float) -> None:
+        oldest, newest, generation = self.ring_buffer.frame_state()
+        sr = self.ring_buffer.sample_rate
+        if newest - oldest < int(0.2 * sr):
+            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足 0.2s，请先捕获或导入音频。")
+            return
+
+        cur_a, cur_b = self.ab_player.loop_range
+        if (
+            not self.window._ab_spins_dirty
+            and self.ab_player.range_generation == generation
+            and cur_b > cur_a
+        ):
+            if cur_b <= oldest:
+                self.window.set_ab_selection_state(has_selection=False, duration_sec=0.0, has_audio=True)
+                self.window.show_banner_message("⚠️ 当前 A/B 选区已滚出最近 120s 环形缓冲，请重新调整 A/B 区间。")
+                return
+            a = max(oldest, min(cur_a, newest))
+            b = max(a, min(cur_b, newest))
+        else:
+            start_ago = max(0.5, min(120.0, float(self.window.start_ago_spin.value())))
+            end_ago = max(0.0, min(start_ago - 0.5, float(self.window.end_ago_spin.value())))
+            a = max(oldest, newest - int(round(start_ago * sr)))
+            b = min(newest, newest - int(round(end_ago * sr)))
+            if b <= a:
+                b = min(newest, max(oldest + int(0.5 * sr), a + int(round(0.5 * sr))))
+                a = max(oldest, b - int(round(0.5 * sr)))
+
+        min_span = int(round(0.5 * sr))
+        delta_frames = int(round(float(delta_song_sec) * sr))
+        if which == "a":
+            new_b = b
+            span_floor = min(min_span, max(1, new_b - oldest))
+            new_a = max(oldest, min(new_b - span_floor, a + delta_frames))
+        else:
+            new_a = a
+            span_floor = min(min_span, max(1, newest - new_a))
+            new_b = max(new_a + span_floor, min(newest, b + delta_frames))
+
+        self.ab_player.set_ab_range(new_a, new_b)
+        actual_start_ago = (newest - new_a) / float(sr)
+        actual_end_ago = (newest - new_b) / float(sr)
+        self.window.sync_ab_display_from_ago(actual_start_ago, actual_end_ago, clear_dirty=True)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (new_b - new_a) / float(sr)),
+            has_audio=True,
+        )
+        self.window.show_banner_message(
+            f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(new_b - new_a) / float(sr):.1f}s）。"
+        )
 
     def _on_ab_set_range(self, start_ago_sec: float, end_ago_sec: float) -> None:
         sr = self.ring_buffer.sample_rate
@@ -873,6 +956,7 @@ class ListenScopeController:
         actual_start_ago = (newest - a) / float(sr)
         actual_end_ago = (newest - b) / float(sr)
         self.ab_player.set_ab_range(a, b)
+        self._sync_ab_ui_from_locked_frames(clear_dirty=True)
         self.window.show_banner_message(
             f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(b - a) / float(sr):.1f}s）。"
         )
@@ -1161,9 +1245,12 @@ class ListenScopeController:
         end_ago = max(0.0, (newest - b) / sr)
         if start_ago - end_ago < 0.5:
             start_ago = min(120.0, end_ago + 0.5)
-        self.window.start_ago_spin.setValue(round(start_ago, 2))
-        self.window.end_ago_spin.setValue(round(end_ago, 2))
-        self.window._set_ab_region_from_ago(start_ago, end_ago)
+        self.window.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=True)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (b - a) / sr),
+            has_audio=True,
+        )
         self.window.show_banner_message(
             f"✅ 已跳转书签「{bm.label}」(倒退 {start_ago:.1f}s ~ {end_ago:.1f}s，共 {(b - a) / sr:.1f}s)。"
         )
@@ -1468,9 +1555,12 @@ class ListenScopeController:
                     if avail >= 0.5:
                         sel = min(30.0, avail)
                         self.ab_player.select_recent_seconds(sel)
-                        self.window.start_ago_spin.setValue(round(sel, 2))
-                        self.window.end_ago_spin.setValue(0.0)
-                        self.window._set_ab_region_from_ago(sel, 0.0)
+                        self.window.sync_ab_display_from_ago(round(sel, 2), 0.0, clear_dirty=True)
+                    self.window.set_ab_selection_state(
+                        has_selection=False,
+                        duration_sec=0.0,
+                        has_audio=(avail >= 0.5),
+                    )
                     from core.i18n import set_i18n_text
                     set_i18n_text(
                         self.window.history_coverage_lbl,
@@ -1529,9 +1619,12 @@ class ListenScopeController:
             if avail >= 0.5:
                 sel = min(30.0, avail)
                 self.ab_player.select_recent_seconds(sel)
-                self.window.start_ago_spin.setValue(round(sel, 2))
-                self.window.end_ago_spin.setValue(0.0)
-                self.window._set_ab_region_from_ago(sel, 0.0)
+                self.window.sync_ab_display_from_ago(round(sel, 2), 0.0, clear_dirty=True)
+            self.window.set_ab_selection_state(
+                has_selection=False,
+                duration_sec=0.0,
+                has_audio=(avail >= 0.5),
+            )
             from core.i18n import set_i18n_text
             set_i18n_text(
                 self.window.history_coverage_lbl,
@@ -1543,10 +1636,35 @@ class ListenScopeController:
         except Exception as exc:
             self.window.show_banner_message(f"送入分析失败: {exc}")
 
+    @property
+    def _latest_midi_result(self) -> Optional[MidiTranscriptionResult]:
+        if not hasattr(self, "_midi_results_by_stem"):
+            return None
+        active = getattr(self, "_active_midi_stem", "")
+        if active and active in self._midi_results_by_stem:
+            return self._midi_results_by_stem[active]
+        return None
+
+    @_latest_midi_result.setter
+    def _latest_midi_result(self, value: Optional[MidiTranscriptionResult]) -> None:
+        if not hasattr(self, "_midi_results_by_stem"):
+            self._midi_results_by_stem = {}
+        if value is None:
+            self._midi_results_by_stem.clear()
+            self._active_midi_stem = ""
+        else:
+            self._active_midi_stem = value.source_stem_name
+            self._midi_results_by_stem[value.source_stem_name] = value
+
+    def _post_ui_callback(self, fn: Callable[[], None]) -> None:
+        self._put_latest(self._ui_callbacks_q, fn)
+
     def _on_clear_stem_results(self) -> None:
         if self.ai_job_manager.is_busy:
             return
         self._stem_generation += 1
+        with self._midi_lock:
+            self._midi_pending_request = None
         self._latest_deep_report = None
         self._latest_midi_result = None
         self._cleared_ai_task_id = self.ai_job_manager.latest_progress().task_id
@@ -1560,6 +1678,11 @@ class ListenScopeController:
         include_sevenths: Optional[bool] = None,
     ) -> None:
         """Run non-destructive CPU streaming analysis over separated stems without touching live capture."""
+        with self._midi_lock:
+            busy_stem = self._midi_busy_stem
+        if busy_stem is not None:
+            self.window.show_banner_message(f"正在处理 {busy_stem} 轨，请稍候", tone="warn")
+            return
         if not stem_paths:
             self.window.show_banner_message("当前没有可供深度分析的分轨 WAV 文件。")
             return
@@ -1613,10 +1736,16 @@ class ListenScopeController:
     def _on_save_midi_as(self, out_path: str) -> None:
         if not out_path:
             return
-        if self._latest_midi_result is None or self._latest_midi_result.output_midi_path is None:
+        preview_stem = str(
+            getattr(self.window.mixer_widget, "_last_midi_stem_name", "") or self._active_midi_stem
+        ).strip()
+        target_res = self._midi_results_by_stem.get(preview_stem) if preview_stem else None
+        if target_res is None:
+            target_res = self._latest_midi_result
+        if target_res is None or target_res.output_midi_path is None:
             self.window.show_banner_message("暂无可另存的 MIDI 文件，请先对某个分轨执行「转 MIDI」。")
             return
-        src = Path(self._latest_midi_result.output_midi_path)
+        src = Path(target_res.output_midi_path)
         if not src.exists():
             self.window.show_banner_message(f"源 MIDI 文件不存在: {src}")
             return
@@ -1672,6 +1801,11 @@ class ListenScopeController:
         """Load an arbitrary external single-stem WAV into the mixer and start MIDI transcription non-destructively."""
         if not file_path:
             return
+        with self._midi_lock:
+            busy_stem = self._midi_busy_stem
+        if busy_stem is not None:
+            self.window.show_banner_message(f"正在处理 {busy_stem} 轨，请稍候", tone="warn")
+            return
         src = Path(file_path)
         if not src.exists():
             msg = f"打开单轨 WAV 失败: 文件不存在 ({src})"
@@ -1716,7 +1850,20 @@ class ListenScopeController:
         midi_py = str(self._midi_python_executable or "").strip()
         mock_mode = self.use_mock_ai_for_demo
         bundle_root = get_bundle_root()
+        self._stem_generation += 1
         req_gen = self._stem_generation
+        self._active_midi_stem = stem_name
+        with self._midi_lock:
+            if self._midi_busy_stem is not None:
+                active_stem = self._midi_busy_stem
+                self._midi_pending_request = (req_gen, stem_name, stem_path)
+                queued_msg = f"⏳ 正在处理 {active_stem} 轨，已排队等待转录 {stem_name} 轨，请稍候…"
+                self.window.mixer_widget.set_midi_busy(True, active_stem, queued_stem=stem_name)
+                self.window.show_banner_message(queued_msg)
+                return
+            self._midi_busy_stem = stem_name
+            self._midi_busy_gen = req_gen
+            self._midi_pending_request = None
 
         self.window.mixer_widget.set_midi_transcribing(stem_name, midi_py)
         if midi_py and Path(midi_py).exists():
@@ -1728,9 +1875,9 @@ class ListenScopeController:
                 f"⏳ 未检测到可用独立 `.venv-midi`，正在后台执行 `{stem_name}` 轻量回退 MIDI 转录..."
             )
 
-        def _run() -> None:
+        def _execute_one(cur_gen: int, cur_stem: str, cur_path: str) -> None:
             try:
-                source_path = Path(stem_path).absolute()
+                source_path = Path(cur_path).absolute()
                 out_mid = self.work_dir.absolute() / "midi" / f"{uuid.uuid4().hex}.mid"
                 can_run_subproc = bool(
                     not mock_mode
@@ -1752,7 +1899,7 @@ class ListenScopeController:
                         "--output-midi",
                         str(out_mid),
                         "--stem-name",
-                        stem_name,
+                        cur_stem,
                         "--allow-cpu-fallback",
                         "--json",
                     ]
@@ -1820,7 +1967,7 @@ class ListenScopeController:
                     res = transcribe_stem_to_midi(
                         source_path,
                         out_mid,
-                        stem_name=stem_name,
+                        stem_name=cur_stem,
                         allow_full_mix=False,
                         allow_cpu_pitch_fallback=True,
                     )
@@ -1841,9 +1988,32 @@ class ListenScopeController:
                         f"⚠️ MIDI 已生成，实际触发轻量回退算法 `{res.backend_used}` (音符数={len(res.notes)}): {out_mid}"
                         + (f" | {res.warning}" if res.warning else "")
                     )
-                self._put_latest(self._ui_midi_result_q, (req_gen, res, done_msg))
+                self._put_latest(self._ui_midi_result_q, (cur_gen, res, done_msg))
             except Exception as exc:
-                self._put_latest(self._ui_midi_result_q, (req_gen, None, f"MIDI 转录失败: {exc}"))
+                self._put_latest(self._ui_midi_result_q, (cur_gen, None, f"MIDI 转录失败: {exc}"))
+
+        def _run() -> None:
+            cur_gen, cur_stem, cur_path = req_gen, stem_name, stem_path
+            while True:
+                _execute_one(cur_gen, cur_stem, cur_path)
+                with self._midi_lock:
+                    nxt = self._midi_pending_request
+                    self._midi_pending_request = None
+                    if (
+                        nxt is not None
+                        and nxt[0] == self._stem_generation
+                        and not getattr(self, "_shutdown_done", False)
+                    ):
+                        cur_gen, cur_stem, cur_path = nxt
+                        self._midi_busy_stem = cur_stem
+                        self._midi_busy_gen = cur_gen
+                        self._post_ui_callback(
+                            lambda s=cur_stem, mp=midi_py: self.window.mixer_widget.set_midi_transcribing(s, mp)
+                        )
+                        continue
+                    self._midi_busy_stem = None
+                    self._midi_busy_gen = None
+                    break
 
         threading.Thread(target=_run, name="ListenScope-MidiTranscribe", daemon=True).start()
 
@@ -2254,6 +2424,8 @@ class ListenScopeController:
                 if ai_res.state == AIJobState.COMPLETED:
                     self._stop_drum_preview()
                     self._stem_generation += 1
+                    with self._midi_lock:
+                        self._midi_pending_request = None
                     self._latest_deep_report = None
                     self._latest_midi_result = None
                 self.window.handle_ai_result(ai_res)
@@ -2308,7 +2480,8 @@ class ListenScopeController:
                 if gen != self._stem_generation:
                     continue
                 if midi_res is not None:
-                    self._latest_midi_result = midi_res
+                    self._midi_results_by_stem[midi_res.source_stem_name] = midi_res
+                    self._active_midi_stem = midi_res.source_stem_name
                     self.window.display_midi_result(midi_res)
                 elif midi_msg:
                     self.window.mixer_widget.set_midi_error(midi_msg)
@@ -2316,6 +2489,19 @@ class ListenScopeController:
                     self.window.show_banner_message(midi_msg)
             except Exception:
                 logger.exception("Error handling _ui_midi_result_q item")
+        with self._midi_lock:
+            cur_busy_stem = self._midi_busy_stem
+            cur_busy_gen = self._midi_busy_gen
+            cur_pending = self._midi_pending_request
+        active_busy = cur_busy_stem is not None and cur_busy_gen == self._stem_generation
+        if not active_busy and self.window.mixer_widget.is_midi_busy:
+            self.window.mixer_widget.set_midi_busy(False)
+        elif active_busy and not self.window.mixer_widget.is_midi_busy:
+            self.window.mixer_widget.set_midi_busy(
+                True,
+                cur_busy_stem,
+                queued_stem=cur_pending[1] if cur_pending is not None else "",
+            )
         while True:
             try:
                 gen, deep_res, deep_msg = self._ui_deep_analysis_q.get_nowait()
@@ -2406,12 +2592,16 @@ class ListenScopeController:
                 )
                 self.window.update_capture_stats(cstats, self.ring_buffer.available_seconds)
             else:
-                cov_txt = f"已缓冲: {self.ring_buffer.available_seconds:.1f} / 120.0 s"
+                avail_s = self.ring_buffer.available_seconds
+                cov_txt = f"已缓冲: {avail_s:.1f} / 120.0 s"
                 if self.window.history_coverage_lbl.property("_ls_orig_text") != cov_txt:
                     from core.i18n import set_i18n_text
                     set_i18n_text(self.window.history_coverage_lbl, cov_txt)
+                self.window._has_buffered_audio = bool(avail_s >= 0.5)
+                self.window.sync_mixer_empty_context()
 
             self._refresh_history_overview()
+            self._sync_ab_ui_from_locked_frames(clear_dirty=False)
             self._sync_ab_bookmarks()
 
             rsnap = self._latest_rsnap

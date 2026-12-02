@@ -150,6 +150,11 @@ class HistoryABPlayer:
             return self._a_frame, self._b_frame
 
     @property
+    def range_generation(self) -> int:
+        with self._lock:
+            return self._range_generation
+
+    @property
     def position_frame(self) -> int:
         with self._lock:
             return self._cursor_frame

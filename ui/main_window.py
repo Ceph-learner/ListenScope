@@ -523,6 +523,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     refresh_sources_requested = QtCore.Signal()
     ab_select_recent_requested = QtCore.Signal(float)
     ab_set_range_sec_requested = QtCore.Signal(float, float)
+    ab_nudge_requested = QtCore.Signal(str, float)
     ab_snap_requested = QtCore.Signal()
     ab_play_requested = QtCore.Signal()
     ab_stop_requested = QtCore.Signal()
@@ -576,7 +577,14 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._last_verified_ai_probe: Optional[dict[str, Any]] = None
         self._closing_handler = None
         self._last_capture_banner: Optional[str] = None
+        self._dismissed_capture_banner: Optional[str] = None
         self._syncing_ab_region = False
+        self._ab_spins_dirty: bool = False
+        self._dragging_ab_region: bool = False
+        self._ab_nudge_handled_by_controller: bool = False
+        self._has_manual_ab_selection: bool = False
+        self._ab_selection_duration_sec: float = 0.0
+        self._has_buffered_audio: bool = False
         self._system_is_dark = detect_system_is_dark()
         self._acid_variant: Optional[str] = None
         self._static_lock: bool = False
@@ -881,6 +889,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.chroma_widget = ChromaAndHarmonyWidget()
         self.mixer_widget = StemMixerWidget(mixer_engine)
         self.mixer_widget.quick_2stem_requested.connect(self._on_quick_2stem_from_mixer)
+        self.mixer_widget.quick_recent_30_requested.connect(self._on_quick_recent_30_from_mixer)
+        self.mixer_widget.start_capture_requested.connect(self._on_start_capture_from_mixer)
         self.resource_panel = ResourceStatusPanel()
         self.live_widget = ExperimentalLiveWidget(ai_config)
 
@@ -952,6 +962,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.end_ago_spin.setValue(0.0)
         self.end_ago_spin.setPrefix("至倒退 ")
         self.end_ago_spin.setSuffix(" s")
+        self.start_ago_spin.valueChanged.connect(lambda _v: setattr(self, "_ab_spins_dirty", True))
+        self.end_ago_spin.valueChanged.connect(lambda _v: setattr(self, "_ab_spins_dirty", True))
 
         self.apply_ab_btn = QtWidgets.QPushButton("设定 A/B 区间")
         self.apply_ab_btn.clicked.connect(self._on_apply_ab_clicked)
@@ -1250,6 +1262,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.center_on_screen()
         self._apply_windows_taskbar_and_rounding()
         self._sync_frame_clock()
+        self._has_explicit_layout = True
+        self._apply_responsive_layout()
 
     def hideEvent(self, event: QtGui.QHideEvent) -> None:  # type: ignore[override]
         if hasattr(self, "_frame_clock"):
@@ -1469,11 +1483,6 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             geom.setBottom(new_bottom)
         self.setGeometry(geom)
 
-    def showEvent(self, event: QtGui.QShowEvent) -> None:  # type: ignore[override]
-        super().showEvent(event)
-        self._has_explicit_layout = True
-        self._apply_responsive_layout()
-
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
         super().resizeEvent(event)
         if not getattr(self, "_initializing_geometry", False):
@@ -1514,10 +1523,43 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         target = (not self._bottom_panel_collapsed) if collapsed is None else bool(collapsed)
         self.set_bottom_panel_collapsed(target)
 
+    def sync_mixer_empty_context(self) -> None:
+        if hasattr(self, "mixer_widget") and hasattr(self.mixer_widget, "set_empty_state_context"):
+            self.mixer_widget.set_empty_state_context(
+                has_audio=self._has_buffered_audio,
+                has_selection=self._has_manual_ab_selection,
+                selection_sec=self._ab_selection_duration_sec,
+            )
+
+    def set_ab_selection_state(
+        self,
+        *,
+        has_selection: bool,
+        duration_sec: float = 0.0,
+        has_audio: Optional[bool] = None,
+    ) -> None:
+        self._has_manual_ab_selection = bool(has_selection)
+        self._ab_selection_duration_sec = max(0.0, float(duration_sec)) if self._has_manual_ab_selection else 0.0
+        if has_audio is not None:
+            self._has_buffered_audio = bool(has_audio)
+        self.sync_mixer_empty_context()
+
     def _on_quick_2stem_from_mixer(self) -> None:
+        if self._has_manual_ab_selection and self._ab_selection_duration_sec >= 0.5:
+            self._on_sep_2stem()
+            return
         if hasattr(self, "recent_30_btn"):
             self.recent_30_btn.click()
         self._on_sep_2stem()
+
+    def _on_quick_recent_30_from_mixer(self) -> None:
+        if hasattr(self, "recent_30_btn"):
+            self.recent_30_btn.click()
+        self._on_sep_2stem()
+
+    def _on_start_capture_from_mixer(self) -> None:
+        if hasattr(self, "capture_btn") and not self.capture_btn.isChecked():
+            self.capture_btn.click()
 
     def _schedule_topbar_relayout(self) -> None:
         if getattr(self, "_in_responsive_layout", False) or getattr(self, "_tearing_down", False):
@@ -1906,6 +1948,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 self._update_rounded_mask()
             if hasattr(self, "_sync_frame_clock"):
                 self._sync_frame_clock()
+            if self.isVisible() and not self.isMinimized():
+                if hasattr(self, "_apply_windows_taskbar_and_rounding"):
+                    self._apply_windows_taskbar_and_rounding()
+                if hasattr(self, "_apply_responsive_layout"):
+                    self._apply_responsive_layout()
 
     def restore_saved_geometry(self, b64_geometry: str) -> None:
         raw = (b64_geometry or "").strip()
@@ -1951,12 +1998,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         bindings = [
             ("Space", self.toggle_playback_requested.emit),
             ("L", lambda: self.ab_loop_chk.toggle() if hasattr(self, "ab_loop_chk") else None),
-            ("[", lambda: self.start_ago_spin.setValue(min(120.0, self.start_ago_spin.value() + 0.5)) if hasattr(self, "start_ago_spin") else None),
-            ("]", lambda: self.end_ago_spin.setValue(max(0.0, self.end_ago_spin.value() - 0.5)) if hasattr(self, "end_ago_spin") else None),
-            ("Alt+Left", lambda: self.start_ago_spin.setValue(min(120.0, self.start_ago_spin.value() + 0.25)) if hasattr(self, "start_ago_spin") else None),
-            ("Alt+Right", lambda: self.start_ago_spin.setValue(max(0.5, self.start_ago_spin.value() - 0.25)) if hasattr(self, "start_ago_spin") else None),
-            ("Shift+Alt+Left", lambda: self.end_ago_spin.setValue(min(119.5, self.end_ago_spin.value() + 0.25)) if hasattr(self, "end_ago_spin") else None),
-            ("Shift+Alt+Right", lambda: self.end_ago_spin.setValue(max(0.0, self.end_ago_spin.value() - 0.25)) if hasattr(self, "end_ago_spin") else None),
+            ("[", lambda: self._nudge_ab("a", -0.5) if hasattr(self, "start_ago_spin") else None),
+            ("]", lambda: self._nudge_ab("b", +0.5) if hasattr(self, "end_ago_spin") else None),
+            ("Alt+Left", lambda: self._nudge_ab("a", -0.25) if hasattr(self, "start_ago_spin") else None),
+            ("Alt+Right", lambda: self._nudge_ab("a", +0.25) if hasattr(self, "start_ago_spin") else None),
+            ("Shift+Alt+Left", lambda: self._nudge_ab("b", -0.25) if hasattr(self, "end_ago_spin") else None),
+            ("Shift+Alt+Right", lambda: self._nudge_ab("b", +0.25) if hasattr(self, "end_ago_spin") else None),
             ("-", lambda: self._step_ab_speed(-1)),
             ("=", lambda: self._step_ab_speed(1)),
             ("0", lambda: self.ab_speed_combo.setCurrentIndex(4) if hasattr(self, "ab_speed_combo") and self.ab_speed_combo.count() > 4 else None),
@@ -2804,10 +2851,34 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         e_ago = max(0.0, min(s_ago - 0.5, float(end_ago)))
         self._show_ab_region(s_ago, e_ago)
 
+    def sync_ab_display_from_ago(
+        self,
+        start_ago: float,
+        end_ago: float,
+        *,
+        clear_dirty: bool = False,
+    ) -> None:
+        s_ago = max(0.5, min(120.0, float(start_ago)))
+        e_ago = max(0.0, min(s_ago - 0.5, float(end_ago)))
+        if clear_dirty:
+            self._ab_spins_dirty = False
+        if clear_dirty or (
+            not self._ab_spins_dirty
+            and not self._dragging_ab_region
+            and not self.start_ago_spin.hasFocus()
+            and not self.end_ago_spin.hasFocus()
+        ):
+            self.start_ago_spin.blockSignals(True)
+            self.end_ago_spin.blockSignals(True)
+            self.start_ago_spin.setValue(round(s_ago, 2))
+            self.end_ago_spin.setValue(round(e_ago, 2))
+            self.start_ago_spin.blockSignals(False)
+            self.end_ago_spin.blockSignals(False)
+        if not self._dragging_ab_region or clear_dirty:
+            self._show_ab_region(s_ago, e_ago)
+
     def show_snapped_ab(self, start_ago: float, end_ago: float) -> None:
-        self.start_ago_spin.setValue(start_ago)
-        self.end_ago_spin.setValue(end_ago)
-        self._show_ab_region(start_ago, end_ago)
+        self.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=True)
 
     def _show_ab_region(self, start_ago: float, end_ago: float) -> None:
         self._syncing_ab_region = True
@@ -2819,26 +2890,34 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     def _on_ab_region_dragged(self) -> None:
         if self._syncing_ab_region:
             return
+        self._dragging_ab_region = True
         lo, hi = self.ab_region.getRegion()
         start_ago = max(0.5, min(120.0, -float(lo)))
         end_ago = max(0.0, min(start_ago - 0.5, -float(hi)))
         self._syncing_ab_region = True
+        self.start_ago_spin.blockSignals(True)
+        self.end_ago_spin.blockSignals(True)
         try:
             self.start_ago_spin.setValue(round(start_ago, 2))
             self.end_ago_spin.setValue(round(end_ago, 2))
         finally:
+            self.start_ago_spin.blockSignals(False)
+            self.end_ago_spin.blockSignals(False)
             self._syncing_ab_region = False
 
     def _on_ab_region_finished(self) -> None:
         if self._syncing_ab_region:
             return
         self._on_ab_region_dragged()
+        self._dragging_ab_region = False
+        self._ab_spins_dirty = False
         start_ago = float(self.start_ago_spin.value())
         end_ago = float(self.end_ago_spin.value())
         if start_ago - end_ago < 0.5:
             start_ago = min(120.0, end_ago + 0.5)
             end_ago = max(0.0, start_ago - 0.5)
             self._set_ab_region_from_ago(start_ago, end_ago)
+        self.set_ab_selection_state(has_selection=True, duration_sec=max(0.0, start_ago - end_ago))
         self.ab_set_range_sec_requested.emit(start_ago, end_ago)
 
     def _on_apply_ab_clicked(self) -> None:
@@ -2846,6 +2925,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         raw_b = max(0.0, min(120.0, float(self.end_ago_spin.value())))
         start_ago = max(0.5, max(raw_a, raw_b))
         end_ago = max(0.0, min(start_ago - 0.5, min(raw_a, raw_b)))
+        self._ab_spins_dirty = False
         self.start_ago_spin.blockSignals(True)
         self.end_ago_spin.blockSignals(True)
         self.start_ago_spin.setValue(round(start_ago, 2))
@@ -2853,15 +2933,20 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.start_ago_spin.blockSignals(False)
         self.end_ago_spin.blockSignals(False)
         self._set_ab_region_from_ago(start_ago, end_ago)
+        self.set_ab_selection_state(has_selection=True, duration_sec=max(0.0, start_ago - end_ago))
         self.ab_set_range_sec_requested.emit(start_ago, end_ago)
 
     def _nudge_ab(self, which: str, delta_song_sec: float) -> None:
+        if self._ab_nudge_handled_by_controller:
+            self.ab_nudge_requested.emit(str(which), float(delta_song_sec))
+            return
         start_ago = max(0.5, min(120.0, float(self.start_ago_spin.value())))
         end_ago = max(0.0, min(start_ago - 0.5, float(self.end_ago_spin.value())))
         if which == "a":
             start_ago = max(end_ago + 0.5, min(120.0, start_ago - float(delta_song_sec)))
         else:
             end_ago = max(0.0, min(start_ago - 0.5, end_ago - float(delta_song_sec)))
+        self._ab_spins_dirty = False
         self.start_ago_spin.blockSignals(True)
         self.end_ago_spin.blockSignals(True)
         self.start_ago_spin.setValue(round(start_ago, 2))
@@ -2869,12 +2954,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.start_ago_spin.blockSignals(False)
         self.end_ago_spin.blockSignals(False)
         self._set_ab_region_from_ago(start_ago, end_ago)
+        self.set_ab_selection_state(has_selection=True, duration_sec=max(0.0, start_ago - end_ago))
         self.ab_set_range_sec_requested.emit(start_ago, end_ago)
 
     def _pick_recent(self, sec: float) -> None:
-        self.start_ago_spin.setValue(sec)
-        self.end_ago_spin.setValue(0.0)
-        self._set_ab_region_from_ago(sec, 0.0)
+        self.sync_ab_display_from_ago(sec, 0.0, clear_dirty=True)
+        self.set_ab_selection_state(has_selection=True, duration_sec=float(sec))
         self.ab_select_recent_requested.emit(sec)
 
     @property
@@ -3098,11 +3183,15 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.capture_btn.blockSignals(False)
         if not active:
             self._last_capture_banner = None
+            self._dismissed_capture_banner = None
             self._last_capture_stats = None
             self._render_capture_status_label()
 
     def dismiss_banner(self) -> None:
-        self._last_capture_banner = None
+        if hasattr(self, "_banner_auto_timer"):
+            self._banner_auto_timer.stop()
+        if self._last_capture_banner is not None:
+            self._dismissed_capture_banner = self._last_capture_banner
         if self._notice_bar.isVisible():
             self._notice_bar.setVisible(False)
         if self.notice_banner.isVisible():
@@ -3151,6 +3240,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.history_coverage_lbl.setProperty("_ls_orig_text", raw_cov)
             self.history_coverage_lbl.setText(cov_txt)
             self._last_coverage_txt = cov_txt
+        self._has_buffered_audio = bool(ring_available_sec >= 0.5)
+        self.sync_mixer_empty_context()
 
         switch_msg = getattr(stats, "device_switch_message", None)
         banner_msg: Optional[str] = None
@@ -3184,10 +3275,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 buffer_sec=ring_available_sec,
             )
 
-        if banner_msg != self._last_capture_banner:
+        if not banner_msg:
+            self._last_capture_banner = None
+            self._dismissed_capture_banner = None
+        elif banner_msg != self._last_capture_banner and banner_msg != self._dismissed_capture_banner:
             self._last_capture_banner = banner_msg
-            if banner_msg:
-                self.show_banner_message(banner_msg, tone=banner_tone)
+            self._dismissed_capture_banner = None
+            self.show_banner_message(banner_msg, tone=banner_tone)
 
     def update_resource_snapshot(
         self,

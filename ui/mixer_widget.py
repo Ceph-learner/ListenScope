@@ -72,13 +72,13 @@ class _StemTrackRow(QtWidgets.QFrame):
         self.setProperty("trackCard", True)
 
         row = QtWidgets.QHBoxLayout(self)
-        row.setContentsMargins(10, 6, 10, 6)
-        row.setSpacing(8)
+        row.setContentsMargins(8, 5, 8, 5)
+        row.setSpacing(6)
 
         # Left column: fixed-width stem label & duration so M/S/sliders align vertically across all stems
         info_box = QtWidgets.QWidget(self)
         info_box.setObjectName("stemInfoCol")
-        info_box.setFixedWidth(96)
+        info_box.setFixedWidth(78)
         info = QtWidgets.QVBoxLayout(info_box)
         info.setContentsMargins(0, 0, 4, 0)
         info.setSpacing(2)
@@ -87,7 +87,7 @@ class _StemTrackRow(QtWidgets.QFrame):
         title.setObjectName("stemTrackTitle")
         title.setToolTip(raw_name)
         elided_name = QtGui.QFontMetrics(title.font()).elidedText(
-            raw_name, QtCore.Qt.TextElideMode.ElideRight, 90
+            raw_name, QtCore.Qt.TextElideMode.ElideRight, 72
         )
         title.setText(elided_name)
         title.setAlignment(QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -114,7 +114,7 @@ class _StemTrackRow(QtWidgets.QFrame):
         self.vol_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.vol_slider.setRange(0, 150)
         self.vol_slider.setValue(100)
-        self.vol_slider.setFixedWidth(112)
+        self.vol_slider.setFixedWidth(84)
         self.vol_slider.valueChanged.connect(lambda val: self.volume_changed.emit(self.stem_name, val / 100.0))
 
         row.addWidget(self.mute_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
@@ -139,15 +139,26 @@ class _StemTrackRow(QtWidgets.QFrame):
         row.addWidget(self.wave_plot, 1)
 
         # Bridge actions (uniform width for clean column alignment)
-        analyze_btn = QtWidgets.QPushButton("载入实时视图")
-        analyze_btn.setMinimumWidth(116)
+        self.analyze_btn = analyze_btn = QtWidgets.QPushButton("载入实时视图")
+        analyze_btn.setMinimumWidth(96)
         analyze_btn.clicked.connect(lambda: self.send_to_analysis_requested.emit(self.stem_name, self.stem_path))
-        midi_btn = QtWidgets.QPushButton("转 MIDI")
+        self.midi_btn = midi_btn = QtWidgets.QPushButton("转 MIDI")
         midi_btn.setObjectName("acidPrimaryBtn")
-        midi_btn.setMinimumWidth(84)
+        midi_btn.setMinimumWidth(72)
         midi_btn.clicked.connect(lambda: self.transcribe_midi_requested.emit(self.stem_name, self.stem_path))
         row.addWidget(analyze_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(midi_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
+    def set_midi_busy(self, busy: bool, *, active_stem: str = "", status_text: str = "") -> None:
+        is_busy = bool(busy)
+        self.midi_btn.setEnabled(not is_busy)
+        if is_busy:
+            set_i18n_text(self.midi_btn, "处理中…")
+            if status_text:
+                self.midi_btn.setToolTip(status_text)
+        else:
+            set_i18n_text(self.midi_btn, "转 MIDI")
+            self.midi_btn.setToolTip("")
 
     def apply_theme(
         self,
@@ -204,6 +215,8 @@ class StemMixerWidget(QtWidgets.QWidget):
     midi_settings_requested = QtCore.Signal()
     clear_results_requested = QtCore.Signal()
     quick_2stem_requested = QtCore.Signal()
+    quick_recent_30_requested = QtCore.Signal()
+    start_capture_requested = QtCore.Signal()
 
     def __init__(self, mixer_engine: StemMixerEngine, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -221,6 +234,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._last_deep_report: Optional[StemDeepAnalysisReport] = None
         self._last_single_stem_dir: str = ""
         self._last_midi_stem_name: str = ""
+        self._midi_busy: bool = False
+        self._midi_busy_stem: str = ""
         self._cached_time_txt: str = ""
         self._cached_hud_txt: str = ""
         self._rhythm_active_col: int = -1
@@ -238,10 +253,10 @@ class StemMixerWidget(QtWidgets.QWidget):
         root.addWidget(self._header)
 
         # AI Job status & segmented battery progress bar
-        job_box = QtWidgets.QGroupBox("AI SEPARATION // 分轨任务队列")
+        self._job_box = job_box = QtWidgets.QGroupBox("AI SEPARATION // 分轨任务队列")
         job_box.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         job_l = QtWidgets.QHBoxLayout(job_box)
-        job_l.setContentsMargins(8, 6, 8, 6)
+        job_l.setContentsMargins(8, 3, 8, 3)
         self.job_status_lbl = QtWidgets.QLabel("空闲：请在下方 120s 历史时间轴选择片段并启动 2-Stem 或 4-Stem 分轨")
         self.job_status_lbl.setWordWrap(True)
         self.job_status_lbl.setMinimumHeight(self.job_status_lbl.fontMetrics().height() + 4)
@@ -260,6 +275,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Fixed,
         )
+        self.job_progress.setVisible(False)
         self.progress_bar = self.job_progress
         self.cancel_btn = QtWidgets.QPushButton("取消任务")
         self.cancel_btn.setEnabled(False)
@@ -296,9 +312,13 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         # Stem-dependent controls container (hidden until stems are loaded)
         self._stem_controls_box = QtWidgets.QWidget()
+        self._stem_controls_box.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
         stem_ctrl_v = QtWidgets.QVBoxLayout(self._stem_controls_box)
         stem_ctrl_v.setContentsMargins(0, 0, 0, 0)
-        stem_ctrl_v.setSpacing(6)
+        stem_ctrl_v.setSpacing(3)
         self._stem_controls_box.setVisible(False)
         root.addWidget(self._stem_controls_box)
 
@@ -479,8 +499,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._track_scroll = scroll = QtWidgets.QScrollArea()
         scroll.setObjectName("stemTrackScroll")
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumHeight(110)
+        scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        scroll.setMinimumHeight(88)
         self._tracks_container = QtWidgets.QWidget()
         self._tracks_layout = QtWidgets.QVBoxLayout(self._tracks_container)
         self._tracks_layout.setContentsMargins(6, 4, 6, 4)
@@ -495,13 +515,16 @@ class StemMixerWidget(QtWidgets.QWidget):
         empty_l = QtWidgets.QVBoxLayout(self._empty_tracks_card)
         empty_l.setContentsMargins(8, 6, 8, 6)
         empty_l.setSpacing(4)
+        self._empty_has_audio: bool = False
+        self._empty_has_selection: bool = False
+        self._empty_selection_sec: float = 0.0
         self._empty_tracks_hdr = TelemetryHeader(
             "STEM BAY // STANDBY",
-            "① 选中片段 → ② 选最近 30 s 并 2-Stem 分轨",
+            "① 选中片段 → ② 分离所选 / 分离最近 30 秒",
             badge_text="2-STEM / 4-STEM",
         )
         self._empty_tracks_hint_lbl = QtWidgets.QLabel(
-            "点击「选最近 30 s 并 2-Stem 分轨」，或在下方 120s 历史缓冲选定 A/B 区间后分轨；"
+            "点击「分离最近 30 秒」，或在下方 120s 历史缓冲选定 A/B 区间后分轨；"
             "分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。"
         )
         self._empty_tracks_hint_lbl.setObjectName("mutedCaption")
@@ -511,9 +534,14 @@ class StemMixerWidget(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Minimum,
         )
         empty_btn_row = FlowLayout(margin=0, h_spacing=6, v_spacing=4)
-        self._empty_quick_2stem_btn = QtWidgets.QPushButton("选最近 30 s 并 2-Stem 分轨")
+        self._empty_quick_2stem_btn = QtWidgets.QPushButton("分离最近 30 秒")
         self._empty_quick_2stem_btn.setObjectName("acidPrimaryBtn")
         self._empty_quick_2stem_btn.clicked.connect(self.quick_2stem_requested.emit)
+        self._empty_recent_30_btn = QtWidgets.QPushButton("分离最近 30 秒")
+        self._empty_recent_30_btn.clicked.connect(self.quick_recent_30_requested.emit)
+        self._empty_recent_30_btn.setVisible(False)
+        self._empty_start_capture_btn = QtWidgets.QPushButton("开始捕获")
+        self._empty_start_capture_btn.clicked.connect(self.start_capture_requested.emit)
         self._empty_open_midi_btn = QtWidgets.QPushButton("打开单轨 WAV 转 MIDI…")
         self._empty_open_midi_btn.setFlat(True)
         self._empty_open_midi_btn.setStyleSheet(
@@ -521,10 +549,13 @@ class StemMixerWidget(QtWidgets.QWidget):
         )
         self._empty_open_midi_btn.clicked.connect(self._on_open_single_stem_clicked)
         empty_btn_row.addWidget(self._empty_quick_2stem_btn)
+        empty_btn_row.addWidget(self._empty_recent_30_btn)
+        empty_btn_row.addWidget(self._empty_start_capture_btn)
         empty_btn_row.addWidget(self._empty_open_midi_btn)
         empty_l.addWidget(self._empty_tracks_hdr)
         empty_l.addWidget(self._empty_tracks_hint_lbl)
         empty_l.addLayout(empty_btn_row)
+        self._refresh_empty_state_ui()
         self._tracks_layout.addWidget(self._empty_tracks_card)
         self._tracks_layout.addStretch(1)
         scroll.setWidget(self._tracks_container)
@@ -533,7 +564,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.analysis_tabs = QtWidgets.QTabWidget()
         self._analysis_tab_bar = AcidTabBar(self.analysis_tabs)
         self.analysis_tabs.setTabBar(self._analysis_tab_bar)
-        self.analysis_tabs.setMinimumHeight(96)
+        self.analysis_tabs.setMinimumHeight(88)
 
         # Sub-tab 1: Deep Stem Arrangement & Chord Progression Timeline (non-destructive CPU analysis)
         deep_tab = QtWidgets.QWidget()
@@ -548,8 +579,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         deep_l = QtWidgets.QVBoxLayout(deep_inner)
         deep_l.setContentsMargins(6, 3, 6, 2)
         deep_l.setSpacing(4)
-        analysis_actions = QtWidgets.QHBoxLayout()
-        analysis_actions.setSpacing(6)
+        analysis_actions = FlowLayout(margin=0, h_spacing=6, v_spacing=4)
         analysis_actions.addWidget(self.deep_analyze_btn)
         analysis_actions.addWidget(self.sevenths_chk)
         analysis_actions.addWidget(
@@ -567,7 +597,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         set_widget_tone(self.deep_rhythm_badge_lbl, "info")
         self.goto_drums_btn = QtWidgets.QPushButton("查看 16 步鼓点 →")
         self.goto_drums_btn.clicked.connect(lambda: self.analysis_tabs.setCurrentIndex(3))
-        analysis_actions.addWidget(self.deep_rhythm_badge_lbl, 1)
+        analysis_actions.addWidget(self.deep_rhythm_badge_lbl)
         analysis_actions.addWidget(self.goto_drums_btn)
         deep_l.addLayout(analysis_actions)
 
@@ -678,10 +708,9 @@ class StemMixerWidget(QtWidgets.QWidget):
         midi_l = QtWidgets.QVBoxLayout(midi_inner)
         midi_l.setContentsMargins(6, 4, 6, 4)
         midi_l.setSpacing(4)
-        midi_actions = QtWidgets.QHBoxLayout()
-        midi_actions.setSpacing(6)
+        midi_actions = FlowLayout(margin=0, h_spacing=4, v_spacing=4)
         self.midi_stem_combo = QtWidgets.QComboBox()
-        self.midi_stem_combo.setMinimumWidth(130)
+        self.midi_stem_combo.setMinimumWidth(96)
         self.midi_stem_combo.setAccessibleName("选择已分轨音轨转 MIDI")
         self.midi_transcribe_btn = QtWidgets.QPushButton("立即转 MIDI")
         self.midi_transcribe_btn.setObjectName("acidPrimaryBtn")
@@ -715,7 +744,6 @@ class StemMixerWidget(QtWidgets.QWidget):
             )
         )
         midi_actions.addWidget(self.midi_settings_btn)
-        midi_actions.addStretch(1)
         midi_actions.addWidget(self.save_midi_btn)
         midi_l.addLayout(midi_actions)
         midi_l.addWidget(self._midi_info_scroll)
@@ -804,6 +832,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             "split": [640, 490],
             "practice": [630, 500],
         }[layout])
+        self._sync_compact_layout()
 
     def update_telemetry(
         self,
@@ -1265,10 +1294,64 @@ class StemMixerWidget(QtWidgets.QWidget):
         if file_path:
             self.save_midi_requested.emit(file_path)
 
+    @property
+    def is_midi_busy(self) -> bool:
+        return bool(self._midi_busy)
+
+    def set_midi_busy(self, busy: bool, stem_name: str = "", *, queued_stem: str = "") -> None:
+        is_busy = bool(busy)
+        self._midi_busy = is_busy
+        self._midi_busy_stem = stem_name if is_busy else ""
+        lang = get_current_language()
+        if is_busy:
+            if queued_stem:
+                raw_status = f"正在处理 {stem_name} 轨，已排队等待转录 {queued_stem} 轨，请稍候…"
+            else:
+                raw_status = f"正在处理 {stem_name} 轨，请稍候"
+            status_tr = translate_text(raw_status, lang)
+            for row in self._rows.values():
+                row.set_midi_busy(True, active_stem=stem_name, status_text=status_tr)
+            self.pr_stem_combo.setEnabled(False)
+            self.midi_stem_combo.setEnabled(False)
+            self.pr_transcribe_btn.setEnabled(False)
+            self.midi_transcribe_btn.setEnabled(False)
+            self.deep_analyze_btn.setEnabled(False)
+            self.open_stem_midi_btn.setEnabled(False)
+            self._empty_open_midi_btn.setEnabled(False)
+            self.save_midi_btn.setEnabled(False)
+            self.pr_stem_hint_lbl.setText(status_tr)
+            self.pr_stem_hint_lbl.setProperty("_ls_orig_text", raw_status)
+            self.pr_stem_hint_lbl.setVisible(True)
+            if queued_stem:
+                set_widget_tone(self.midi_info_lbl, "info")
+                self.midi_info_lbl.setProperty("_ls_orig_text", raw_status)
+                self.midi_info_lbl.setText(status_tr)
+            return
+
+        for row in self._rows.values():
+            row.set_midi_busy(False)
+        has_rows = bool(self._rows)
+        has_stems = bool(self._stem_paths)
+        self.pr_stem_combo.setEnabled(has_stems)
+        self.midi_stem_combo.setEnabled(has_stems)
+        self.pr_transcribe_btn.setEnabled(has_stems)
+        self.midi_transcribe_btn.setEnabled(has_stems)
+        self.deep_analyze_btn.setEnabled(has_rows)
+        self.open_stem_midi_btn.setEnabled(True)
+        self._empty_open_midi_btn.setEnabled(True)
+        if has_stems:
+            self.pr_stem_hint_lbl.setVisible(False)
+        else:
+            set_i18n_text(
+                self.pr_stem_hint_lbl,
+                "先完成 AI 分轨，或前往「MIDI 音符」点击「打开单轨 WAV」直接转录",
+            )
+            self.pr_stem_hint_lbl.setVisible(True)
+
     def set_midi_transcribing(self, stem_name: str, midi_python: str = "") -> None:
         self.analysis_tabs.setCurrentIndex(2)
         self._last_midi_stem_name = stem_name or "listenscope_stem"
-        self.save_midi_btn.setEnabled(False)
+        self.set_midi_busy(True, self._last_midi_stem_name)
         set_widget_tone(self.midi_info_lbl, "info")
         if midi_python and Path(midi_python).exists():
             self.midi_info_lbl.setText(
@@ -1280,6 +1363,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             )
 
     def set_midi_error(self, message: str) -> None:
+        self.set_midi_busy(False)
         self.save_midi_btn.setEnabled(False)
         set_widget_tone(self.midi_info_lbl, "error")
         self.midi_info_lbl.setText(f"[ERR] {message}")
@@ -1346,6 +1430,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.cancel_btn.setVisible(running)
         self.clear_results_btn.setEnabled(bool(self._rows) and not running)
         self.job_progress.set_active(running)
+        self.job_progress.setVisible(running)
         self.job_progress.setValue(int(round(prog.progress * 100)))
         stage_labels = {
             AIJobState.IDLE: "空闲",
@@ -1383,12 +1468,14 @@ class StemMixerWidget(QtWidgets.QWidget):
         set_i18n_text(self.job_status_lbl, f"{stage_txt}：{msg_txt}{suffix}")
         if running:
             self.oom_banner.setVisible(False)
+        self._sync_compact_layout()
 
     def handle_ai_result(self, res: AIJobResult) -> None:
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.setVisible(False)
         self.clear_results_btn.setEnabled(bool(self._rows))
         self.job_progress.set_active(False)
+        self.job_progress.setVisible(False)
         if res.state == AIJobState.COMPLETED:
             self.job_progress.setValue(100)
             set_i18n_text(
@@ -1408,10 +1495,12 @@ class StemMixerWidget(QtWidgets.QWidget):
             raw_err = res.error or "已停止"
             err_txt = translate_text(raw_err, get_current_language())
             set_i18n_text(self.job_status_lbl, f"[{res.state.value}] {err_txt}")
+        self._sync_compact_layout()
 
     def clear_results(self) -> None:
         self.load_stem_paths({})
         self.job_progress.set_active(False)
+        self.job_progress.setVisible(False)
         self.job_progress.setValue(0)
         set_i18n_text(self.job_status_lbl, "分轨结果已清除。可在历史时间轴重新选择片段。")
 
@@ -1421,6 +1510,8 @@ class StemMixerWidget(QtWidgets.QWidget):
             row.deleteLater()
         self._rows.clear()
         self._stem_paths = dict(stem_paths)
+        self._midi_busy = False
+        self._midi_busy_stem = ""
         self._chord_segments.clear()
         self._midi_notes.clear()
         self._last_deep_report = None
@@ -1456,11 +1547,13 @@ class StemMixerWidget(QtWidgets.QWidget):
         set_widget_tone(self.live_chord_hud_lbl, "info")
         self._sync_midi_stem_selectors(stem_paths)
         set_widget_tone(self.deep_rhythm_badge_lbl, "info")
-        self.deep_rhythm_badge_lbl.setText(
+        badge_txt = (
             "BPM: -- | 鼓点: 点「分析和弦与节奏」后显示"
             if stem_paths
             else "BPM: -- | 鼓点: 分轨分析后显示节奏与鼓点统计"
         )
+        self.deep_rhythm_badge_lbl.setText(badge_txt)
+        self.deep_rhythm_badge_lbl.setToolTip(badge_txt)
 
         tracks = self.mixer_engine.load_stems(stem_paths)
         self._empty_tracks_card.setVisible(not bool(tracks))
@@ -1498,6 +1591,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             row.transcribe_midi_requested.connect(self.transcribe_stem_midi.emit)
             self._tracks_layout.insertWidget(self._tracks_layout.count() - 1, row)
             self._rows[name] = row
+        self._sync_compact_layout()
 
     def display_deep_analysis(self, report: StemDeepAnalysisReport) -> None:
         same_report = self._last_deep_report is report
@@ -1580,9 +1674,9 @@ class StemMixerWidget(QtWidgets.QWidget):
                 f"Drums: Kick={k_cnt} / Snare={s_cnt} / HiHat={h_cnt} | 16步律动: {' '.join(report.drums.groove_16_step)}"
             )
             set_widget_tone(self.deep_rhythm_badge_lbl, "ok" if has_hits else "info")
-            self.deep_rhythm_badge_lbl.setText(
-                f"BPM: {bpm_txt} | 鼓点 K={k_cnt} / S={s_cnt} / H={h_cnt}"
-            )
+            badge_txt = f"BPM: {bpm_txt} | 鼓点 K={k_cnt} / S={s_cnt} / H={h_cnt}"
+            self.deep_rhythm_badge_lbl.setText(badge_txt)
+            self.deep_rhythm_badge_lbl.setToolTip(badge_txt)
         else:
             self._clear_rhythm_step_highlight()
             self.rhythm_table.clearContents()
@@ -1591,9 +1685,9 @@ class StemMixerWidget(QtWidgets.QWidget):
             self._rhythm_base_status = "当前结果没有独立鼓轨。"
             self.rhythm_status.setText(self._rhythm_base_status)
             set_widget_tone(self.deep_rhythm_badge_lbl, "info")
-            self.deep_rhythm_badge_lbl.setText(
-                f"BPM: {bpm_txt} | 2-Stem 无独立鼓轨，切换 4-Stem 可提取 16 步鼓点"
-            )
+            badge_txt = f"BPM: {bpm_txt} | 2-Stem 无独立鼓轨，切换 4-Stem 可提取 16 步鼓点"
+            self.deep_rhythm_badge_lbl.setText(badge_txt)
+            self.deep_rhythm_badge_lbl.setToolTip(badge_txt)
         self.analysis_tabs.setTabText(3, "16 步鼓点 ●" if has_hits else "16 步鼓点")
         if report.melody is not None:
             low_m = self._tr_note(report.melody.lowest_note) or "-"
@@ -1720,18 +1814,79 @@ class StemMixerWidget(QtWidgets.QWidget):
             self.piano_roll_plot.setXRange(0.0, 1.0, padding=0.0)
             self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
 
+        self.set_midi_busy(False)
         self.save_midi_btn.setEnabled(result.output_midi_path is not None and Path(result.output_midi_path).exists())
 
-    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
-        super().resizeEvent(event)
+    def _refresh_empty_state_ui(self) -> None:
+        has_sel = bool(self._empty_has_selection and self._empty_selection_sec >= 0.5)
+        if has_sel:
+            dur_s = float(self._empty_selection_sec)
+            primary_zh = f"分离所选 {dur_s:.1f} 秒"
+            hint_zh = (
+                f"点击「分离所选 {dur_s:.1f} 秒」分离当前选区，或点「分离最近 30 秒」；"
+                "分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。"
+            )
+        else:
+            primary_zh = "分离最近 30 秒"
+            hint_zh = (
+                "点击「分离最近 30 秒」，或在下方 120s 历史缓冲选定 A/B 区间后分轨；"
+                "分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。"
+            )
+        set_i18n_text(self._empty_tracks_hdr.title_lbl, "① 选中片段 → ② 分离所选 / 分离最近 30 秒")
+        set_i18n_text(self._empty_quick_2stem_btn, primary_zh)
+        set_i18n_text(self._empty_recent_30_btn, "分离最近 30 秒")
+        set_i18n_text(self._empty_start_capture_btn, "开始捕获")
+        set_i18n_text(self._empty_open_midi_btn, "打开单轨 WAV 转 MIDI…")
+        set_i18n_text(self._empty_tracks_hint_lbl, hint_zh)
+        self._empty_recent_30_btn.setVisible(has_sel)
+        self._empty_start_capture_btn.setVisible(not self._empty_has_audio)
+
+    def set_empty_state_context(
+        self,
+        *,
+        has_audio: bool,
+        has_selection: bool,
+        selection_sec: float = 0.0,
+    ) -> None:
+        key = (bool(has_audio), bool(has_selection), round(max(0.0, float(selection_sec)), 1))
+        if key == getattr(self, "_empty_ctx_key", None):
+            return
+        self._empty_ctx_key = key
+        self._empty_has_audio = bool(has_audio)
+        self._empty_has_selection = bool(has_selection)
+        self._empty_selection_sec = max(0.0, float(selection_sec))
+        self._refresh_empty_state_ui()
+
+    def _sync_compact_layout(self) -> None:
         compact = self.height() < 340
         if hasattr(self, "_empty_tracks_hdr"):
             self._empty_tracks_hdr.setVisible(not compact)
-        if not self._rows and hasattr(self, "_workspace_splitter"):
+        if hasattr(self, "_header"):
+            self._header.setVisible(not (bool(self._rows) and self.height() < 380))
+        if hasattr(self, "_job_box"):
+            hide_job = (
+                bool(self._rows)
+                and self.height() < 285
+                and not self.job_progress.isVisible()
+                and not self.oom_banner.isVisible()
+            )
+            self._job_box.setVisible(not hide_job)
+        if (
+            not self._rows
+            and hasattr(self, "_workspace_splitter")
+            and self._workspace_splitter.orientation() == QtCore.Qt.Orientation.Vertical
+        ):
+            card_h = max(125, self._empty_tracks_card.sizeHint().height() + 14)
+            avail_h = max(210, self._workspace_splitter.height() or (self.height() - 90))
             if compact:
-                top_h = max(120, min(155, self.height() - 120))
-                self._workspace_splitter.setSizes([top_h, max(80, self.height() - top_h - 80)])
+                top_h = max(125, min(max(155, card_h), max(130, avail_h - 90)))
+                self._workspace_splitter.setSizes([top_h, max(80, avail_h - top_h)])
             else:
-                self._workspace_splitter.setSizes([185, max(160, self.height() - 280)])
+                top_h = max(185, min(max(185, card_h), max(185, avail_h - 120)))
+                self._workspace_splitter.setSizes([top_h, max(120, avail_h - top_h)])
+
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
+        super().resizeEvent(event)
+        self._sync_compact_layout()
 
 
