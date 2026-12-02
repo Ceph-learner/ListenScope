@@ -1164,6 +1164,11 @@ class ListenScopeController:
         self.window.start_ago_spin.setValue(round(start_ago, 2))
         self.window.end_ago_spin.setValue(round(end_ago, 2))
         self.window._set_ab_region_from_ago(start_ago, end_ago)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (b - a) / sr),
+            has_audio=True,
+        )
         self.window.show_banner_message(
             f"✅ 已跳转书签「{bm.label}」(倒退 {start_ago:.1f}s ~ {end_ago:.1f}s，共 {(b - a) / sr:.1f}s)。"
         )
@@ -1471,6 +1476,11 @@ class ListenScopeController:
                         self.window.start_ago_spin.setValue(round(sel, 2))
                         self.window.end_ago_spin.setValue(0.0)
                         self.window._set_ab_region_from_ago(sel, 0.0)
+                    self.window.set_ab_selection_state(
+                        has_selection=False,
+                        duration_sec=0.0,
+                        has_audio=(avail >= 0.5),
+                    )
                     from core.i18n import set_i18n_text
                     set_i18n_text(
                         self.window.history_coverage_lbl,
@@ -1532,6 +1542,11 @@ class ListenScopeController:
                 self.window.start_ago_spin.setValue(round(sel, 2))
                 self.window.end_ago_spin.setValue(0.0)
                 self.window._set_ab_region_from_ago(sel, 0.0)
+            self.window.set_ab_selection_state(
+                has_selection=False,
+                duration_sec=0.0,
+                has_audio=(avail >= 0.5),
+            )
             from core.i18n import set_i18n_text
             set_i18n_text(
                 self.window.history_coverage_lbl,
@@ -2406,10 +2421,13 @@ class ListenScopeController:
                 )
                 self.window.update_capture_stats(cstats, self.ring_buffer.available_seconds)
             else:
-                cov_txt = f"已缓冲: {self.ring_buffer.available_seconds:.1f} / 120.0 s"
+                avail_s = self.ring_buffer.available_seconds
+                cov_txt = f"已缓冲: {avail_s:.1f} / 120.0 s"
                 if self.window.history_coverage_lbl.property("_ls_orig_text") != cov_txt:
                     from core.i18n import set_i18n_text
                     set_i18n_text(self.window.history_coverage_lbl, cov_txt)
+                self.window._has_buffered_audio = bool(avail_s >= 0.5)
+                self.window.sync_mixer_empty_context()
 
             self._refresh_history_overview()
             self._sync_ab_bookmarks()

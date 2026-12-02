@@ -665,6 +665,21 @@ P2G_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "지금 업데이트 적용 후 다시 시작",
         "ja": "今すぐ更新を適用して再起動",
     },
+    "分离最近 30 秒": {
+        "en": "Separate Last 30s",
+        "ko": "최근 30초 분리",
+        "ja": "直近30秒を分離",
+    },
+    "① 选中片段 → ② 分离所选 / 分离最近 30 秒": {
+        "en": "① Select Clip → ② Separate Selected / Last 30s",
+        "ko": "① 구간 선택 → ② 선택 구간 / 최근 30초 분리",
+        "ja": "① 区間選択 → ② 選択区間／直近30秒を分離",
+    },
+    "点击「分离最近 30 秒」，或在下方 120s 历史缓冲选定 A/B 区间后分轨；分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。": {
+        "en": "Click 'Separate Last 30s', or select an A/B region on the 120s history buffer below; separated Vocals / Accompaniment / Bass / Drums waveform rows, M/S soloing, and stem-to-MIDI actions will appear here.",
+        "ko": "위의 '최근 30초 분리'를 클릭하거나 아래 120초 버퍼에서 A/B 구간을 선택하세요. 분리된 보컬/반주/베이스/드럼 파형과 M/S 솔로·MIDI 변환 버튼이 여기에 표시됩니다.",
+        "ja": "上の「直近30秒を分離」をクリックするか、下の120秒履歴バッファでA/B区間を選択して分離してください。分離後の各トラック波形・M/S・MIDI変換ボタンがここに表示されます。",
+    },
 }
 
 import re as _re
@@ -877,6 +892,22 @@ P2G_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
             "en": "Failed to apply update; please install manually or restart and retry: ",
             "ko": "업데이트 적용에 실패했습니다. 수동으로 설치하거나 다시 시작한 후 재시도하세요: ",
             "ja": "更新の適用に失敗しました。手動でインストールするか再起動後に再試行してください: ",
+        },
+    ),
+    (
+        _re.compile(r"^分离所选\s+([\d.]+)\s*秒$"),
+        {
+            "en": r"Separate Selected \1s",
+            "ko": r"선택 구간 \1초 분리",
+            "ja": r"選択区間 \1秒を分離",
+        },
+    ),
+    (
+        _re.compile(r"^点击「分离所选\s+([\d.]+)\s*秒」分离当前选区，或点「分离最近 30 秒」；分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。$"),
+        {
+            "en": r"Click 'Separate Selected \1s' for your current selection, or 'Separate Last 30s'; separated Vocals / Accompaniment / Bass / Drums waveform rows, M/S soloing, and stem-to-MIDI actions will appear here.",
+            "ko": r"'선택 구간 \1초 분리'로 현재 선택 구간을 분리하거나 '최근 30초 분리'를 선택하세요. 분리된 보컬/반주/베이스/드럼 파형과 M/S 솔로·MIDI 변환 버튼이 여기에 표시됩니다.",
+            "ja": r"「選択区間 \1秒を分離」で現在の選択範囲を分離するか、「直近30秒を分離」を選んでください。分離後の各トラック波形・M/S・MIDI変換ボタンがここに表示されます。",
         },
     ),
 )

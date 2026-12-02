@@ -577,6 +577,9 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._closing_handler = None
         self._last_capture_banner: Optional[str] = None
         self._syncing_ab_region = False
+        self._has_manual_ab_selection: bool = False
+        self._ab_selection_duration_sec: float = 0.0
+        self._has_buffered_audio: bool = False
         self._system_is_dark = detect_system_is_dark()
         self._acid_variant: Optional[str] = None
         self._static_lock: bool = False
@@ -881,6 +884,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.chroma_widget = ChromaAndHarmonyWidget()
         self.mixer_widget = StemMixerWidget(mixer_engine)
         self.mixer_widget.quick_2stem_requested.connect(self._on_quick_2stem_from_mixer)
+        self.mixer_widget.quick_recent_30_requested.connect(self._on_quick_recent_30_from_mixer)
+        self.mixer_widget.start_capture_requested.connect(self._on_start_capture_from_mixer)
         self.resource_panel = ResourceStatusPanel()
         self.live_widget = ExperimentalLiveWidget(ai_config)
 
@@ -1514,10 +1519,43 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         target = (not self._bottom_panel_collapsed) if collapsed is None else bool(collapsed)
         self.set_bottom_panel_collapsed(target)
 
+    def sync_mixer_empty_context(self) -> None:
+        if hasattr(self, "mixer_widget") and hasattr(self.mixer_widget, "set_empty_state_context"):
+            self.mixer_widget.set_empty_state_context(
+                has_audio=self._has_buffered_audio,
+                has_selection=self._has_manual_ab_selection,
+                selection_sec=self._ab_selection_duration_sec,
+            )
+
+    def set_ab_selection_state(
+        self,
+        *,
+        has_selection: bool,
+        duration_sec: float = 0.0,
+        has_audio: Optional[bool] = None,
+    ) -> None:
+        self._has_manual_ab_selection = bool(has_selection)
+        self._ab_selection_duration_sec = max(0.0, float(duration_sec)) if self._has_manual_ab_selection else 0.0
+        if has_audio is not None:
+            self._has_buffered_audio = bool(has_audio)
+        self.sync_mixer_empty_context()
+
     def _on_quick_2stem_from_mixer(self) -> None:
+        if self._has_manual_ab_selection and self._ab_selection_duration_sec >= 0.5:
+            self._on_sep_2stem()
+            return
         if hasattr(self, "recent_30_btn"):
             self.recent_30_btn.click()
         self._on_sep_2stem()
+
+    def _on_quick_recent_30_from_mixer(self) -> None:
+        if hasattr(self, "recent_30_btn"):
+            self.recent_30_btn.click()
+        self._on_sep_2stem()
+
+    def _on_start_capture_from_mixer(self) -> None:
+        if hasattr(self, "capture_btn") and not self.capture_btn.isChecked():
+            self.capture_btn.click()
 
     def _schedule_topbar_relayout(self) -> None:
         if getattr(self, "_in_responsive_layout", False) or getattr(self, "_tearing_down", False):
@@ -2839,6 +2877,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             start_ago = min(120.0, end_ago + 0.5)
             end_ago = max(0.0, start_ago - 0.5)
             self._set_ab_region_from_ago(start_ago, end_ago)
+        self.set_ab_selection_state(has_selection=True, duration_sec=max(0.0, start_ago - end_ago))
         self.ab_set_range_sec_requested.emit(start_ago, end_ago)
 
     def _on_apply_ab_clicked(self) -> None:
@@ -2853,6 +2892,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.start_ago_spin.blockSignals(False)
         self.end_ago_spin.blockSignals(False)
         self._set_ab_region_from_ago(start_ago, end_ago)
+        self.set_ab_selection_state(has_selection=True, duration_sec=max(0.0, start_ago - end_ago))
         self.ab_set_range_sec_requested.emit(start_ago, end_ago)
 
     def _nudge_ab(self, which: str, delta_song_sec: float) -> None:
@@ -2869,12 +2909,14 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.start_ago_spin.blockSignals(False)
         self.end_ago_spin.blockSignals(False)
         self._set_ab_region_from_ago(start_ago, end_ago)
+        self.set_ab_selection_state(has_selection=True, duration_sec=max(0.0, start_ago - end_ago))
         self.ab_set_range_sec_requested.emit(start_ago, end_ago)
 
     def _pick_recent(self, sec: float) -> None:
         self.start_ago_spin.setValue(sec)
         self.end_ago_spin.setValue(0.0)
         self._set_ab_region_from_ago(sec, 0.0)
+        self.set_ab_selection_state(has_selection=True, duration_sec=float(sec))
         self.ab_select_recent_requested.emit(sec)
 
     @property
@@ -3151,6 +3193,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.history_coverage_lbl.setProperty("_ls_orig_text", raw_cov)
             self.history_coverage_lbl.setText(cov_txt)
             self._last_coverage_txt = cov_txt
+        self._has_buffered_audio = bool(ring_available_sec >= 0.5)
+        self.sync_mixer_empty_context()
 
         switch_msg = getattr(stats, "device_switch_message", None)
         banner_msg: Optional[str] = None
