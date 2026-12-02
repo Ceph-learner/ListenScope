@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 
-import pytest
 from PySide6 import QtWidgets
 
 from core.models import CaptureMode, CaptureStats
@@ -44,7 +43,6 @@ def _loopback_stats(*, is_running: bool = True, warning: str | None = None, erro
     )
 
 
-@pytest.mark.xfail(strict=True, reason="P2-4: dismiss_banner resets _last_capture_banner=None causing immediate re-popup on next update_capture_stats tick")
 def test_p2_4_dismissed_loopback_warning_stays_hidden_across_refresh_ticks() -> None:
     app, win, mixer = _make_window()
     try:
@@ -52,8 +50,7 @@ def test_p2_4_dismissed_loopback_warning_stays_hidden_across_refresh_ticks() -> 
         app.processEvents()
 
         warn_txt = "系统环回当前无音频输入或处于静音状态"
-        stats = _loopback_stats(is_running=True, warning=warn_txt)
-        win.update_capture_stats(stats, 4.0)
+        win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_txt), 4.0)
         assert win._notice_bar.isVisible() is True
         assert win.notice_banner.isVisible() is True
         assert warn_txt in win.notice_banner.text()
@@ -63,10 +60,57 @@ def test_p2_4_dismissed_loopback_warning_stays_hidden_across_refresh_ticks() -> 
         assert win._notice_bar.isVisible() is False
         assert win.notice_banner.isVisible() is False
 
-        # Subsequent 45ms ticks with the same persistent warning must keep the banner dismissed
-        win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_txt), 4.1)
-        assert win._notice_bar.isVisible() is False
+        # Persistent identical warning on repeated refresh ticks must remain suppressed
+        for sec in (4.1, 4.2, 4.3):
+            win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_txt), sec)
+            assert win._notice_bar.isVisible() is False
+            assert win.notice_banner.isVisible() is False
+    finally:
+        win.close()
+        mixer.close()
+
+
+def test_p2_4_changed_warning_recurrence_after_clear_and_stop_repop_banner() -> None:
+    app, win, mixer = _make_window()
+    try:
+        win.show()
+        app.processEvents()
+
+        warn_1 = "系统环回当前无音频输入或处于静音状态"
+        warn_2 = "默认播放设备已断开，正在尝试重新连接…"
+
+        # 1) Show warn_1 -> dismiss -> stay hidden -> switch to different warn_2 -> re-pops immediately
+        win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_1), 5.0)
+        assert win.notice_banner.isVisible() is True
+        win.dismiss_banner()
         assert win.notice_banner.isVisible() is False
+
+        win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_2), 5.1)
+        assert win._notice_bar.isVisible() is True
+        assert win.notice_banner.isVisible() is True
+        assert warn_2 in win.notice_banner.text()
+
+        # 2) Dismiss warn_2 -> condition clears (warning=None) -> same warn_2 later recurs -> re-pops normally
+        win.dismiss_banner()
+        assert win.notice_banner.isVisible() is False
+        win.update_capture_stats(_loopback_stats(is_running=True, warning=None), 5.2)
+        assert win.notice_banner.isVisible() is False
+
+        win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_2), 5.3)
+        assert win._notice_bar.isVisible() is True
+        assert win.notice_banner.isVisible() is True
+        assert warn_2 in win.notice_banner.text()
+
+        # 3) Dismiss warn_2 -> capture stops -> next capture session with warn_2 re-pops normally
+        win.dismiss_banner()
+        assert win.notice_banner.isVisible() is False
+        win.update_capture_stats(_loopback_stats(is_running=False, warning=None), 5.4)
+        assert win.notice_banner.isVisible() is False
+
+        win.update_capture_stats(_loopback_stats(is_running=True, warning=warn_2), 5.5)
+        assert win._notice_bar.isVisible() is True
+        assert win.notice_banner.isVisible() is True
+        assert warn_2 in win.notice_banner.text()
     finally:
         win.close()
         mixer.close()
