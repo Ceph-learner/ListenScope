@@ -576,6 +576,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._last_verified_ai_probe: Optional[dict[str, Any]] = None
         self._closing_handler = None
         self._last_capture_banner: Optional[str] = None
+        self._dismissed_capture_banner: Optional[str] = None
         self._syncing_ab_region = False
         self._system_is_dark = detect_system_is_dark()
         self._acid_variant: Optional[str] = None
@@ -3100,11 +3101,15 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.capture_btn.blockSignals(False)
         if not active:
             self._last_capture_banner = None
+            self._dismissed_capture_banner = None
             self._last_capture_stats = None
             self._render_capture_status_label()
 
     def dismiss_banner(self) -> None:
-        self._last_capture_banner = None
+        if hasattr(self, "_banner_auto_timer"):
+            self._banner_auto_timer.stop()
+        if self._last_capture_banner is not None:
+            self._dismissed_capture_banner = self._last_capture_banner
         if self._notice_bar.isVisible():
             self._notice_bar.setVisible(False)
         if self.notice_banner.isVisible():
@@ -3186,10 +3191,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 buffer_sec=ring_available_sec,
             )
 
-        if banner_msg != self._last_capture_banner:
+        if not banner_msg:
+            self._last_capture_banner = None
+            self._dismissed_capture_banner = None
+        elif banner_msg != self._last_capture_banner and banner_msg != self._dismissed_capture_banner:
             self._last_capture_banner = banner_msg
-            if banner_msg:
-                self.show_banner_message(banner_msg, tone=banner_tone)
+            self._dismissed_capture_banner = None
+            self.show_banner_message(banner_msg, tone=banner_tone)
 
     def update_resource_snapshot(
         self,
