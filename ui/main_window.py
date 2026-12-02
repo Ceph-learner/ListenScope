@@ -1250,6 +1250,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.center_on_screen()
         self._apply_windows_taskbar_and_rounding()
         self._sync_frame_clock()
+        self._has_explicit_layout = True
+        self._apply_responsive_layout()
 
     def hideEvent(self, event: QtGui.QHideEvent) -> None:  # type: ignore[override]
         if hasattr(self, "_frame_clock"):
@@ -1468,11 +1470,6 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             new_bottom = max(geom.top() + min_h - 1, geom.bottom() + delta.y())
             geom.setBottom(new_bottom)
         self.setGeometry(geom)
-
-    def showEvent(self, event: QtGui.QShowEvent) -> None:  # type: ignore[override]
-        super().showEvent(event)
-        self._has_explicit_layout = True
-        self._apply_responsive_layout()
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
         super().resizeEvent(event)
@@ -1906,6 +1903,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 self._update_rounded_mask()
             if hasattr(self, "_sync_frame_clock"):
                 self._sync_frame_clock()
+            if self.isVisible() and not self.isMinimized():
+                if hasattr(self, "_apply_windows_taskbar_and_rounding"):
+                    self._apply_windows_taskbar_and_rounding()
+                if hasattr(self, "_apply_responsive_layout"):
+                    self._apply_responsive_layout()
 
     def restore_saved_geometry(self, b64_geometry: str) -> None:
         raw = (b64_geometry or "").strip()
