@@ -51,10 +51,83 @@ class FixedRingBuffer:
 
         # Single preallocated buffer: 120s * 48000 * 2 * 4 = 46,080,000 bytes
         self._buffer = np.zeros((self.capacity_frames, self.channels), dtype=np.float32)
+        self._env_chunk_frames = 256
+        n_env_chunks = self.capacity_frames // self._env_chunk_frames
+        self._chunk_mins = np.zeros(n_env_chunks, dtype=np.float32)
+        self._chunk_maxs = np.zeros(n_env_chunks, dtype=np.float32)
         self._write_pos = 0
         self._total_written_frames = 0
         self._generation = 0
         self._lock = threading.RLock()
+
+    def _mono_slice(self, seg: np.ndarray) -> np.ndarray:
+        if self.channels == 1:
+            return seg[:, 0]
+        if self.channels == 2:
+            return (seg[:, 0] + seg[:, 1]) * np.float32(0.5)
+        return np.mean(seg, axis=1)
+
+    def _update_envelope_chunks_locked(self, start_ring: int, count: int) -> None:
+        n_full = int(self._chunk_mins.shape[0])
+        if n_full <= 0 or count <= 0:
+            return
+        bsz = self._env_chunk_frames
+        limit = n_full * bsz
+        s = max(0, int(start_ring))
+        e = min(int(start_ring) + int(count), limit)
+        if s >= e:
+            return
+
+        c_first = s // bsz
+        c_last = (e - 1) // bsz
+        c_int_start = c_first if (s % bsz == 0) else (c_first + 1)
+        if c_first < c_int_start:
+            mono = self._mono_slice(self._buffer[c_first * bsz : (c_first + 1) * bsz])
+            self._chunk_mins[c_first] = float(np.min(mono))
+            self._chunk_maxs[c_first] = float(np.max(mono))
+
+        c_int_end = (c_last + 1) if (e % bsz == 0) else c_last
+        if e % bsz != 0 and c_last >= c_int_start:
+            mono = self._mono_slice(self._buffer[c_last * bsz : (c_last + 1) * bsz])
+            self._chunk_mins[c_last] = float(np.min(mono))
+            self._chunk_maxs[c_last] = float(np.max(mono))
+
+        if c_int_end > c_int_start:
+            raw = self._buffer[c_int_start * bsz : c_int_end * bsz]
+            mono_2d = self._mono_slice(raw).reshape(c_int_end - c_int_start, bsz)
+            self._chunk_mins[c_int_start:c_int_end] = np.min(mono_2d, axis=1)
+            self._chunk_maxs[c_int_start:c_int_end] = np.max(mono_2d, axis=1)
+
+    def _range_minmax_linear_locked(self, r0: int, r1: int) -> tuple[float, float]:
+        bsz = self._env_chunk_frames
+        max_cached = int(self._chunk_mins.shape[0]) * bsz
+        c0 = (r0 + bsz - 1) // bsz
+        c1 = min(r1, max_cached) // bsz
+        if c1 <= c0:
+            mono = self._mono_slice(self._buffer[r0:r1])
+            return float(np.min(mono)), float(np.max(mono))
+
+        mn = float(np.min(self._chunk_mins[c0:c1]))
+        mx = float(np.max(self._chunk_maxs[c0:c1]))
+        head_end = c0 * bsz
+        if r0 < head_end:
+            head_mono = self._mono_slice(self._buffer[r0:head_end])
+            h_mn = float(np.min(head_mono))
+            h_mx = float(np.max(head_mono))
+            if h_mn < mn:
+                mn = h_mn
+            if h_mx > mx:
+                mx = h_mx
+        tail_start = c1 * bsz
+        if tail_start < r1:
+            tail_mono = self._mono_slice(self._buffer[tail_start:r1])
+            t_mn = float(np.min(tail_mono))
+            t_mx = float(np.max(tail_mono))
+            if t_mn < mn:
+                mn = t_mn
+            if t_mx > mx:
+                mx = t_mx
+        return mn, mx
 
     @property
     def buffer_nbytes(self) -> int:
@@ -136,6 +209,8 @@ class FixedRingBuffer:
     def clear(self) -> None:
         with self._lock:
             self._buffer.fill(0.0)
+            self._chunk_mins.fill(0.0)
+            self._chunk_maxs.fill(0.0)
             self._write_pos = 0
             self._total_written_frames = 0
             self._generation += 1
@@ -163,17 +238,22 @@ class FixedRingBuffer:
                 # Only keep the newest capacity_frames without resizing self._buffer
                 arr = arr[-self.capacity_frames :]
                 self._buffer[:, :] = arr
+                self._update_envelope_chunks_locked(0, self.capacity_frames)
                 self._write_pos = 0
                 self._total_written_frames += n
                 return n
 
-            end_pos = self._write_pos + n
+            old_pos = self._write_pos
+            end_pos = old_pos + n
             if end_pos <= self.capacity_frames:
-                self._buffer[self._write_pos : end_pos] = arr
+                self._buffer[old_pos:end_pos] = arr
+                self._update_envelope_chunks_locked(old_pos, n)
             else:
-                first_part = self.capacity_frames - self._write_pos
-                self._buffer[self._write_pos :] = arr[:first_part]
+                first_part = self.capacity_frames - old_pos
+                self._buffer[old_pos:] = arr[:first_part]
                 self._buffer[: n - first_part] = arr[first_part:]
+                self._update_envelope_chunks_locked(old_pos, first_part)
+                self._update_envelope_chunks_locked(0, n - first_part)
 
             self._write_pos = end_pos % self.capacity_frames
             self._total_written_frames += n
@@ -242,7 +322,6 @@ class FixedRingBuffer:
             avail_sec = avail / float(self.sample_rate)
             start_ring = (self._write_pos - newer - avail) % self.capacity_frames
             cap = self.capacity_frames
-            buf = self._buffer
             for i in range(n_pts):
                 b0 = (i * avail) // n_pts
                 b1 = ((i + 1) * avail) // n_pts
@@ -251,14 +330,16 @@ class FixedRingBuffer:
                 span = b1 - b0
                 if span <= 0:
                     continue
-                if span <= 96:
-                    idxs = (start_ring + np.arange(b0, b1, dtype=np.int64)) % cap
+                s_ring = (start_ring + b0) % cap
+                if s_ring + span <= cap:
+                    mn, mx = self._range_minmax_linear_locked(s_ring, s_ring + span)
                 else:
-                    idxs = (start_ring + np.linspace(b0, b1 - 1, 96, dtype=np.int64)) % cap
-                seg = buf[idxs]
-                mono = seg[:, 0] if seg.shape[1] == 1 else np.mean(seg, axis=1)
-                mins[i] = float(np.min(mono))
-                maxs[i] = float(np.max(mono))
+                    mn1, mx1 = self._range_minmax_linear_locked(s_ring, cap)
+                    mn2, mx2 = self._range_minmax_linear_locked(0, s_ring + span - cap)
+                    mn = mn1 if mn1 < mn2 else mn2
+                    mx = mx1 if mx1 > mx2 else mx2
+                mins[i] = mn
+                maxs[i] = mx
             return mins, maxs, avail_sec
 
     def prepare_export(
