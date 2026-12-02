@@ -71,7 +71,6 @@ def _pump_until(app: QtWidgets.QApplication, ctrl, pred, *, timeout_sec: float =
     raise AssertionError("Timed out waiting for controller condition")
 
 
-@pytest.mark.xfail(strict=True, reason="P0-1: concurrent MIDI jobs share _stem_generation and overwrite single _latest_midi_result")
 def test_p0_1_rapid_cross_stem_clicks_keep_last_clicked_preview_and_save_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,8 +99,6 @@ def test_p0_1_rapid_cross_stem_clicks_keep_last_clicked_preview_and_save_target(
         try:
             if stem_name == "vocals":
                 vocals_started.set()
-                # Under concurrent bug, bass finishes first while vocals waits and then clobbers it;
-                # under serialized execution, vocals times out cleanly before bass runs.
                 bass_finished.wait(timeout=0.35)
                 pitch, note_name = 69, "A4"
             else:
@@ -159,12 +156,12 @@ def test_p0_1_rapid_cross_stem_clicks_keep_last_clicked_preview_and_save_target(
                 len(completed_stems) >= 2
                 and ctrl._ui_midi_result_q.empty()
                 and ctrl._ui_callbacks_q.empty()
-                and getattr(ctrl, "_midi_busy_stem", None) is None
+                and ctrl._midi_busy_stem is None
             ),
         )
 
         assert max_concurrent == 1
-        assert isinstance(getattr(ctrl, "_midi_results_by_stem", None), dict)
+        assert isinstance(ctrl._midi_results_by_stem, dict)
         assert "bass" in ctrl._midi_results_by_stem
         assert ctrl._latest_midi_result is not None
         assert ctrl._latest_midi_result.source_stem_name == "bass"
@@ -180,6 +177,170 @@ def test_p0_1_rapid_cross_stem_clicks_keep_last_clicked_preview_and_save_target(
         assert saved_mid.exists()
         assert _midi_track_names(saved_mid) == ["STEM:bass"]
     finally:
+        ctrl.window.close()
+        ctrl.shutdown()
+        app.processEvents()
+
+
+def test_p0_1_single_stem_and_sequential_stems_isolate_preview_and_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import main as main_mod
+    from core.models import MidiNoteCandidate, MidiTranscriptionResult
+
+    app = _ensure_qapp()
+    vocals_wav = tmp_path / "stems" / "vocals.wav"
+    bass_wav = tmp_path / "stems" / "bass.wav"
+    _write_test_wav(vocals_wav, freq_hz=440.0)
+    _write_test_wav(bass_wav, freq_hz=110.0)
+
+    def _stub_transcribe(audio_path: Path, output_midi: Path, *, stem_name: str, **_kwargs):
+        pitch, note = (69, "A4") if stem_name == "vocals" else (45, "A2")
+        _write_tagged_midi(Path(output_midi), pitch_midi=pitch, track_name=f"STEM:{stem_name}")
+        return MidiTranscriptionResult(
+            source_stem_name=stem_name,
+            output_midi_path=Path(output_midi),
+            notes=[MidiNoteCandidate(pitch_midi=pitch, note_name=note, start_sec=0.0, end_sec=0.4, velocity=90, confidence=0.9)],
+            backend_used="basic-pitch",
+            warning=None,
+        )
+
+    monkeypatch.setattr(main_mod, "transcribe_stem_to_midi", _stub_transcribe)
+
+    ctrl = main_mod.ListenScopeController(
+        use_mock_ai_for_demo=True,
+        ai_python_executable="",
+        midi_python_executable="",
+        work_dir=tmp_path / "work_seq",
+        settings_path=tmp_path / "settings_seq.json",
+    )
+    try:
+        ctrl._timer.stop()
+        ctrl.window.mixer_widget.load_stem_paths(
+            {"vocals": str(vocals_wav), "bass": str(bass_wav)}
+        )
+
+        # 1) Normal single-stem run: vocals
+        ctrl._on_transcribe_stem_midi("vocals", str(vocals_wav))
+        _pump_until(app, ctrl, lambda: ctrl._midi_busy_stem is None and "vocals" in ctrl._midi_results_by_stem)
+        mw = ctrl.window.mixer_widget
+        assert mw._last_midi_stem_name == "vocals"
+        assert "源音轨: vocals" in mw.midi_info_lbl.text()
+        out_vocals = tmp_path / "exports" / "vocals.mid"
+        ctrl._on_save_midi_as(str(out_vocals))
+        assert _midi_track_names(out_vocals) == ["STEM:vocals"]
+
+        # 2) Sequential second run: bass
+        ctrl._on_transcribe_stem_midi("bass", str(bass_wav))
+        _pump_until(app, ctrl, lambda: ctrl._midi_busy_stem is None and "bass" in ctrl._midi_results_by_stem)
+        assert set(ctrl._midi_results_by_stem.keys()) == {"vocals", "bass"}
+        assert ctrl._latest_midi_result is ctrl._midi_results_by_stem["bass"]
+        assert mw._last_midi_stem_name == "bass"
+        assert "源音轨: bass" in mw.midi_info_lbl.text()
+        out_bass = tmp_path / "exports" / "bass.mid"
+        ctrl._on_save_midi_as(str(out_bass))
+        assert _midi_track_names(out_bass) == ["STEM:bass"]
+        assert _midi_track_names(out_vocals) == ["STEM:vocals"]
+    finally:
+        ctrl.window.close()
+        ctrl.shutdown()
+        app.processEvents()
+
+
+def test_p0_1_busy_ui_lock_guards_and_stale_generation_rejection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import main as main_mod
+    from core.models import MidiNoteCandidate, MidiTranscriptionResult
+
+    app = _ensure_qapp()
+    vocals_wav = tmp_path / "stems" / "vocals.wav"
+    bass_wav = tmp_path / "stems" / "bass.wav"
+    _write_test_wav(vocals_wav, freq_hz=440.0)
+    _write_test_wav(bass_wav, freq_hz=110.0)
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def _stub_transcribe(audio_path: Path, output_midi: Path, *, stem_name: str, **_kwargs):
+        started.set()
+        release.wait(timeout=5.0)
+        _write_tagged_midi(Path(output_midi), pitch_midi=69, track_name=f"STEM:{stem_name}")
+        return MidiTranscriptionResult(
+            source_stem_name=stem_name,
+            output_midi_path=Path(output_midi),
+            notes=[MidiNoteCandidate(pitch_midi=69, note_name="A4", start_sec=0.0, end_sec=0.3, velocity=92, confidence=0.9)],
+            backend_used="basic-pitch",
+            warning=None,
+        )
+
+    monkeypatch.setattr(main_mod, "transcribe_stem_to_midi", _stub_transcribe)
+
+    ctrl = main_mod.ListenScopeController(
+        use_mock_ai_for_demo=True,
+        ai_python_executable="",
+        midi_python_executable="",
+        work_dir=tmp_path / "work_busy",
+        settings_path=tmp_path / "settings_busy.json",
+    )
+    try:
+        ctrl._timer.stop()
+        mw = ctrl.window.mixer_widget
+        mw.load_stem_paths({"vocals": str(vocals_wav), "bass": str(bass_wav)})
+
+        gen_before = ctrl._stem_generation
+        ctrl._on_transcribe_stem_midi("vocals", str(vocals_wav))
+        assert started.wait(timeout=3.0)
+        assert ctrl._stem_generation == gen_before + 1
+
+        # All UI MIDI / deep / single-stem entrypoints must be disabled with clear busy text
+        assert mw.is_midi_busy is True
+        assert mw._rows["vocals"].midi_btn.isEnabled() is False
+        assert mw._rows["bass"].midi_btn.isEnabled() is False
+        assert "正在处理 vocals 轨" in mw._rows["bass"].midi_btn.toolTip()
+        assert mw.pr_transcribe_btn.isEnabled() is False
+        assert mw.midi_transcribe_btn.isEnabled() is False
+        assert mw.deep_analyze_btn.isEnabled() is False
+        assert mw.open_stem_midi_btn.isEnabled() is False
+        assert mw._empty_open_midi_btn.isEnabled() is False
+        assert "正在处理 vocals 轨" in mw.pr_stem_hint_lbl.text()
+
+        # Deep analyze & single-stem WAV import must explicitly reject while busy
+        ctrl._on_deep_analyze_stems({"vocals": str(vocals_wav), "bass": str(bass_wav)})
+        assert "正在处理 vocals 轨，请稍候" in ctrl.window.notice_banner.text()
+        ctrl._on_open_single_stem_midi(str(bass_wav))
+        assert "正在处理 vocals 轨，请稍候" in ctrl.window.notice_banner.text()
+
+        # Inject a stale generation packet and verify it is ignored
+        stale_mid = tmp_path / "stale_bass.mid"
+        _write_tagged_midi(stale_mid, pitch_midi=45, track_name="STEM:stale_bass")
+        stale_res = MidiTranscriptionResult(
+            source_stem_name="bass",
+            output_midi_path=stale_mid,
+            notes=[],
+            backend_used="basic-pitch",
+            warning=None,
+        )
+        ctrl._put_latest(ctrl._ui_midi_result_q, (ctrl._stem_generation - 1, stale_res, "stale"))
+        ctrl._on_ui_tick()
+        app.processEvents()
+        assert "bass" not in ctrl._midi_results_by_stem
+        assert mw._last_midi_stem_name == "vocals"
+
+        release.set()
+        _pump_until(app, ctrl, lambda: ctrl._midi_busy_stem is None and "vocals" in ctrl._midi_results_by_stem)
+        assert mw.is_midi_busy is False
+        assert mw._rows["vocals"].midi_btn.isEnabled() is True
+        assert mw._rows["bass"].midi_btn.isEnabled() is True
+        assert mw.deep_analyze_btn.isEnabled() is True
+        assert mw.open_stem_midi_btn.isEnabled() is True
+        assert mw.save_midi_btn.isEnabled() is True
+
+        saved_mid = tmp_path / "exports" / "vocals_only.mid"
+        ctrl._on_save_midi_as(str(saved_mid))
+        assert _midi_track_names(saved_mid) == ["STEM:vocals"]
+    finally:
+        release.set()
         ctrl.window.close()
         ctrl.shutdown()
         app.processEvents()

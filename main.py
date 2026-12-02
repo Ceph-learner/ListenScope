@@ -386,7 +386,12 @@ class ListenScopeController:
         self._track_target_process: Optional[str] = None
         self._last_ai_request: Optional[AIJobRequest] = None
         self._latest_deep_report: Optional[StemDeepAnalysisReport] = None
-        self._latest_midi_result: Optional[MidiTranscriptionResult] = None
+        self._midi_results_by_stem: dict[str, MidiTranscriptionResult] = {}
+        self._active_midi_stem: str = ""
+        self._midi_lock = threading.Lock()
+        self._midi_busy_stem: Optional[str] = None
+        self._midi_busy_gen: Optional[int] = None
+        self._midi_pending_request: Optional[tuple[int, str, str]] = None
 
         self.ai_job_manager.add_progress_callback(self._enqueue_progress)
         self.ai_job_manager.add_completion_callback(self._enqueue_result)
@@ -1543,10 +1548,35 @@ class ListenScopeController:
         except Exception as exc:
             self.window.show_banner_message(f"送入分析失败: {exc}")
 
+    @property
+    def _latest_midi_result(self) -> Optional[MidiTranscriptionResult]:
+        if not hasattr(self, "_midi_results_by_stem"):
+            return None
+        active = getattr(self, "_active_midi_stem", "")
+        if active and active in self._midi_results_by_stem:
+            return self._midi_results_by_stem[active]
+        return None
+
+    @_latest_midi_result.setter
+    def _latest_midi_result(self, value: Optional[MidiTranscriptionResult]) -> None:
+        if not hasattr(self, "_midi_results_by_stem"):
+            self._midi_results_by_stem = {}
+        if value is None:
+            self._midi_results_by_stem.clear()
+            self._active_midi_stem = ""
+        else:
+            self._active_midi_stem = value.source_stem_name
+            self._midi_results_by_stem[value.source_stem_name] = value
+
+    def _post_ui_callback(self, fn: Callable[[], None]) -> None:
+        self._put_latest(self._ui_callbacks_q, fn)
+
     def _on_clear_stem_results(self) -> None:
         if self.ai_job_manager.is_busy:
             return
         self._stem_generation += 1
+        with self._midi_lock:
+            self._midi_pending_request = None
         self._latest_deep_report = None
         self._latest_midi_result = None
         self._cleared_ai_task_id = self.ai_job_manager.latest_progress().task_id
@@ -1560,6 +1590,11 @@ class ListenScopeController:
         include_sevenths: Optional[bool] = None,
     ) -> None:
         """Run non-destructive CPU streaming analysis over separated stems without touching live capture."""
+        with self._midi_lock:
+            busy_stem = self._midi_busy_stem
+        if busy_stem is not None:
+            self.window.show_banner_message(f"正在处理 {busy_stem} 轨，请稍候", tone="warn")
+            return
         if not stem_paths:
             self.window.show_banner_message("当前没有可供深度分析的分轨 WAV 文件。")
             return
@@ -1613,10 +1648,16 @@ class ListenScopeController:
     def _on_save_midi_as(self, out_path: str) -> None:
         if not out_path:
             return
-        if self._latest_midi_result is None or self._latest_midi_result.output_midi_path is None:
+        preview_stem = str(
+            getattr(self.window.mixer_widget, "_last_midi_stem_name", "") or self._active_midi_stem
+        ).strip()
+        target_res = self._midi_results_by_stem.get(preview_stem) if preview_stem else None
+        if target_res is None:
+            target_res = self._latest_midi_result
+        if target_res is None or target_res.output_midi_path is None:
             self.window.show_banner_message("暂无可另存的 MIDI 文件，请先对某个分轨执行「转 MIDI」。")
             return
-        src = Path(self._latest_midi_result.output_midi_path)
+        src = Path(target_res.output_midi_path)
         if not src.exists():
             self.window.show_banner_message(f"源 MIDI 文件不存在: {src}")
             return
@@ -1672,6 +1713,11 @@ class ListenScopeController:
         """Load an arbitrary external single-stem WAV into the mixer and start MIDI transcription non-destructively."""
         if not file_path:
             return
+        with self._midi_lock:
+            busy_stem = self._midi_busy_stem
+        if busy_stem is not None:
+            self.window.show_banner_message(f"正在处理 {busy_stem} 轨，请稍候", tone="warn")
+            return
         src = Path(file_path)
         if not src.exists():
             msg = f"打开单轨 WAV 失败: 文件不存在 ({src})"
@@ -1716,7 +1762,20 @@ class ListenScopeController:
         midi_py = str(self._midi_python_executable or "").strip()
         mock_mode = self.use_mock_ai_for_demo
         bundle_root = get_bundle_root()
+        self._stem_generation += 1
         req_gen = self._stem_generation
+        self._active_midi_stem = stem_name
+        with self._midi_lock:
+            if self._midi_busy_stem is not None:
+                active_stem = self._midi_busy_stem
+                self._midi_pending_request = (req_gen, stem_name, stem_path)
+                queued_msg = f"⏳ 正在处理 {active_stem} 轨，已排队等待转录 {stem_name} 轨，请稍候…"
+                self.window.mixer_widget.set_midi_busy(True, active_stem, queued_stem=stem_name)
+                self.window.show_banner_message(queued_msg)
+                return
+            self._midi_busy_stem = stem_name
+            self._midi_busy_gen = req_gen
+            self._midi_pending_request = None
 
         self.window.mixer_widget.set_midi_transcribing(stem_name, midi_py)
         if midi_py and Path(midi_py).exists():
@@ -1728,9 +1787,9 @@ class ListenScopeController:
                 f"⏳ 未检测到可用独立 `.venv-midi`，正在后台执行 `{stem_name}` 轻量回退 MIDI 转录..."
             )
 
-        def _run() -> None:
+        def _execute_one(cur_gen: int, cur_stem: str, cur_path: str) -> None:
             try:
-                source_path = Path(stem_path).absolute()
+                source_path = Path(cur_path).absolute()
                 out_mid = self.work_dir.absolute() / "midi" / f"{uuid.uuid4().hex}.mid"
                 can_run_subproc = bool(
                     not mock_mode
@@ -1752,7 +1811,7 @@ class ListenScopeController:
                         "--output-midi",
                         str(out_mid),
                         "--stem-name",
-                        stem_name,
+                        cur_stem,
                         "--allow-cpu-fallback",
                         "--json",
                     ]
@@ -1820,7 +1879,7 @@ class ListenScopeController:
                     res = transcribe_stem_to_midi(
                         source_path,
                         out_mid,
-                        stem_name=stem_name,
+                        stem_name=cur_stem,
                         allow_full_mix=False,
                         allow_cpu_pitch_fallback=True,
                     )
@@ -1841,9 +1900,32 @@ class ListenScopeController:
                         f"⚠️ MIDI 已生成，实际触发轻量回退算法 `{res.backend_used}` (音符数={len(res.notes)}): {out_mid}"
                         + (f" | {res.warning}" if res.warning else "")
                     )
-                self._put_latest(self._ui_midi_result_q, (req_gen, res, done_msg))
+                self._put_latest(self._ui_midi_result_q, (cur_gen, res, done_msg))
             except Exception as exc:
-                self._put_latest(self._ui_midi_result_q, (req_gen, None, f"MIDI 转录失败: {exc}"))
+                self._put_latest(self._ui_midi_result_q, (cur_gen, None, f"MIDI 转录失败: {exc}"))
+
+        def _run() -> None:
+            cur_gen, cur_stem, cur_path = req_gen, stem_name, stem_path
+            while True:
+                _execute_one(cur_gen, cur_stem, cur_path)
+                with self._midi_lock:
+                    nxt = self._midi_pending_request
+                    self._midi_pending_request = None
+                    if (
+                        nxt is not None
+                        and nxt[0] == self._stem_generation
+                        and not getattr(self, "_shutdown_done", False)
+                    ):
+                        cur_gen, cur_stem, cur_path = nxt
+                        self._midi_busy_stem = cur_stem
+                        self._midi_busy_gen = cur_gen
+                        self._post_ui_callback(
+                            lambda s=cur_stem, mp=midi_py: self.window.mixer_widget.set_midi_transcribing(s, mp)
+                        )
+                        continue
+                    self._midi_busy_stem = None
+                    self._midi_busy_gen = None
+                    break
 
         threading.Thread(target=_run, name="ListenScope-MidiTranscribe", daemon=True).start()
 
@@ -2254,6 +2336,8 @@ class ListenScopeController:
                 if ai_res.state == AIJobState.COMPLETED:
                     self._stop_drum_preview()
                     self._stem_generation += 1
+                    with self._midi_lock:
+                        self._midi_pending_request = None
                     self._latest_deep_report = None
                     self._latest_midi_result = None
                 self.window.handle_ai_result(ai_res)
@@ -2308,7 +2392,8 @@ class ListenScopeController:
                 if gen != self._stem_generation:
                     continue
                 if midi_res is not None:
-                    self._latest_midi_result = midi_res
+                    self._midi_results_by_stem[midi_res.source_stem_name] = midi_res
+                    self._active_midi_stem = midi_res.source_stem_name
                     self.window.display_midi_result(midi_res)
                 elif midi_msg:
                     self.window.mixer_widget.set_midi_error(midi_msg)
@@ -2316,6 +2401,19 @@ class ListenScopeController:
                     self.window.show_banner_message(midi_msg)
             except Exception:
                 logger.exception("Error handling _ui_midi_result_q item")
+        with self._midi_lock:
+            cur_busy_stem = self._midi_busy_stem
+            cur_busy_gen = self._midi_busy_gen
+            cur_pending = self._midi_pending_request
+        active_busy = cur_busy_stem is not None and cur_busy_gen == self._stem_generation
+        if not active_busy and self.window.mixer_widget.is_midi_busy:
+            self.window.mixer_widget.set_midi_busy(False)
+        elif active_busy and not self.window.mixer_widget.is_midi_busy:
+            self.window.mixer_widget.set_midi_busy(
+                True,
+                cur_busy_stem,
+                queued_stem=cur_pending[1] if cur_pending is not None else "",
+            )
         while True:
             try:
                 gen, deep_res, deep_msg = self._ui_deep_analysis_q.get_nowait()
