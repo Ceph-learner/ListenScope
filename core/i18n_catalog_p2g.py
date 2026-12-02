@@ -944,6 +944,14 @@ P2G_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
             "ja": r"「選択区間 \1秒を分離」で現在の選択範囲を分離するか、「直近30秒を分離」を選んでください。分離後の各トラック波形・M/S・MIDI変換ボタンがここに表示されます。",
         },
     ),
+    (
+        _re.compile(r"音频超过轻量转录上限，仅转录前\s*([\d.]+)\s*/\s*([\d.]+)\s*秒（后半段已跳过）。"),
+        {
+            "en": r"Audio exceeds lightweight transcription limit; transcribed first \1 / \2s only (remainder skipped).",
+            "ko": r"경량 전사 제한 시간을 초과하여 앞 \1 / \2초만 전사했습니다 (이후 구간 건너뜀).",
+            "ja": r"軽量文字起こし上限を超えたため、先頭 \1 / \2秒のみ文字起こししました（後半はスキップ）。",
+        },
+    ),
 )
 
 

@@ -28,21 +28,29 @@ def _midi_to_name(midi_num: int) -> str:
     return f"{PITCH_CLASSES[clamped % 12]}{(clamped // 12) - 1}"
 
 
-def _read_audio_mono_f32(audio_path: Path, *, max_seconds: float = 120.0) -> tuple[np.ndarray, int]:
-    """Read up to `max_seconds` of WAV audio (16/24/32-bit int or IEEE float32) as mono float32."""
+def _read_audio_mono_f32_with_duration(
+    audio_path: Path,
+    *,
+    max_seconds: float = 120.0,
+) -> tuple[np.ndarray, int, float, bool]:
+    """Read up to `max_seconds` of WAV audio as mono float32 and report `(mono, sr, total_sec, truncated)`."""
     try:
         import soundfile as sf  # type: ignore[import-untyped]
 
         with sf.SoundFile(str(audio_path), "r") as sf_file:
             sr = max(1, int(sf_file.samplerate))
-            nframes = min(int(sf_file.frames), max(1, int(sr * max_seconds)))
+            total_frames = max(0, int(sf_file.frames))
+            max_frames = max(1, int(sr * max_seconds))
+            nframes = min(total_frames, max_frames)
             data = sf_file.read(nframes, dtype="float32", always_2d=True)
+        total_sec = total_frames / float(sr)
+        truncated = total_frames > max_frames
         if data.size == 0:
-            return np.empty(0, dtype=np.float32), sr
+            return np.empty(0, dtype=np.float32), sr, total_sec, truncated
         mono = np.mean(np.asarray(data, dtype=np.float32), axis=1)
         if not np.all(np.isfinite(mono)):
             mono = np.nan_to_num(mono, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
-        return mono, sr
+        return mono, sr, total_sec, truncated
     except Exception:
         from audio.pcm_utils import decode_wave_bytes
 
@@ -50,16 +58,29 @@ def _read_audio_mono_f32(audio_path: Path, *, max_seconds: float = 120.0) -> tup
             sr = max(1, int(wf.getframerate()))
             ch = max(1, int(wf.getnchannels()))
             sw = int(wf.getsampwidth())
-            nframes = min(int(wf.getnframes()), max(1, int(sr * max_seconds)))
+            total_frames = max(0, int(wf.getnframes()))
+            max_frames = max(1, int(sr * max_seconds))
+            nframes = min(total_frames, max_frames)
             raw = wf.readframes(nframes)
 
+        total_sec = total_frames / float(sr)
+        truncated = total_frames > max_frames
         arr = decode_wave_bytes(raw, sw, ch)
         if arr.size == 0:
-            return np.empty(0, dtype=np.float32), sr
+            return np.empty(0, dtype=np.float32), sr, total_sec, truncated
         mono = np.mean(arr, axis=1)
         if not np.all(np.isfinite(mono)):
             mono = np.nan_to_num(mono, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
-        return mono, sr
+        return mono, sr, total_sec, truncated
+
+
+def _read_audio_mono_f32(audio_path: Path, *, max_seconds: float = 120.0) -> tuple[np.ndarray, int]:
+    """Read up to `max_seconds` of WAV audio (16/24/32-bit int or IEEE float32) as mono float32."""
+    mono, sr, _total_sec, _truncated = _read_audio_mono_f32_with_duration(
+        audio_path,
+        max_seconds=max_seconds,
+    )
+    return mono, sr
 
 
 def _write_notes_to_midi(
@@ -97,11 +118,19 @@ def _write_notes_to_midi(
     return out_path
 
 
-def _fallback_monophonic_stem_to_notes(audio_path: Path, *, max_seconds: float = 120.0) -> list[MidiNoteCandidate]:
-    """Lightweight CPU monophonic note tracker for testing or Basic Pitch-free Core env."""
-    mono, sr = _read_audio_mono_f32(audio_path, max_seconds=max_seconds)
+def _fallback_monophonic_stem_to_notes_with_meta(
+    audio_path: Path,
+    *,
+    max_seconds: float = 120.0,
+) -> tuple[list[MidiNoteCandidate], float, float, bool]:
+    """Run fallback monophonic tracking and return `(notes, transcribed_sec, total_sec, truncated)`."""
+    mono, sr, total_sec, truncated = _read_audio_mono_f32_with_duration(
+        audio_path,
+        max_seconds=max_seconds,
+    )
+    transcribed_sec = mono.shape[0] / float(max(1, sr))
     if mono.size == 0:
-        return []
+        return [], 0.0, total_sec, truncated
 
     fft_size = 4096
     hop = 2048
@@ -161,6 +190,15 @@ def _fallback_monophonic_stem_to_notes(audio_path: Path, *, max_seconds: float =
 
     if cur_midi is not None:
         _flush(mono.shape[0] / float(sr))
+    return notes, transcribed_sec, total_sec, truncated
+
+
+def _fallback_monophonic_stem_to_notes(audio_path: Path, *, max_seconds: float = 120.0) -> list[MidiNoteCandidate]:
+    """Lightweight CPU monophonic note tracker for testing or Basic Pitch-free Core env."""
+    notes, _transcribed_sec, _total_sec, _truncated = _fallback_monophonic_stem_to_notes_with_meta(
+        audio_path,
+        max_seconds=max_seconds,
+    )
     return notes
 
 
@@ -238,14 +276,22 @@ def transcribe_stem_to_midi(
             raise RuntimeError(
                 "未安装 Spotify `basic-pitch`。请在 AI Worker 环境中安装: pip install basic-pitch[onnx]"
             ) from exc
-        notes = _fallback_monophonic_stem_to_notes(src)
+        notes, transcribed_sec, total_sec, truncated = _fallback_monophonic_stem_to_notes_with_meta(src)
         _write_notes_to_midi(notes, out, stem_name=stem_name)
+        warn_parts: list[str] = []
+        if warning:
+            warn_parts.append(warning)
+        if truncated:
+            warn_parts.append(
+                f"音频超过轻量转录上限，仅转录前 {transcribed_sec:.1f} / {total_sec:.1f} 秒（后半段已跳过）。"
+            )
+        warn_parts.append("（当前使用测试/Core 轻量单音追踪 fallback，非 Spotify Basic Pitch 模型）")
         return MidiTranscriptionResult(
             source_stem_name=stem_name,
             output_midi_path=out,
             notes=notes,
             backend_used="cpu_monophonic_fallback_test",
-            warning=(warning or "") + "（当前使用测试/Core 轻量单音追踪 fallback，非 Spotify Basic Pitch 模型）",
+            warning=" | ".join(warn_parts),
         )
 
     is_bass = stem_name.strip().lower() == "bass"
