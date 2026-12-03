@@ -86,3 +86,20 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #77 P3-UX-1 可自定义快捷键（实现 → 复审 → 返修）
+
+- **任务范围**：只做 GitHub Issue #77。未改其他未结 Issue。开始时远程只有 `main` 与 Dependabot 分支，没有其他云端代理在改这些 Issue。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：在 `cursor/p3-ux-1-shortcuts-8c27` 实现设置页快捷键编辑、`1`–`9` 书签跳转、`F1`、`Ctrl+/` 速查、`F11` 全屏，以及可选字段 `shortcut_bindings`（`schema_version` 保持 2）。工具未回报用量或 Composer 耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。复审后退回两轮，Composer 按意见修改。证据提交 `e7bc31f53c0a3ee2149ebebedc823875d7bd431f`。
+- **建议采纳与误报**：
+  - 采纳：暗色截图实际仍是浅色；冲突文案未走 `translate_text`；冲突测试写成了“冲突会被保存”；`resolve_binding_overrides` 把所有默认键都占住，导致对调按键被静默丢掉。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=line`：`1 failed, 487 passed, 12 skipped in 893.21s`。
+  - 唯一失败是 `tests/test_audit3_regressions.py::test_benchmark_cancel_event_and_chunk_stem_alignment`：隔离子进程 `ModuleNotFoundError: No module named 'scipy'`。本提交未改 `ai/` 或 `streaming/benchmark.py`。安装 `scipy` 后单测仍是同一错误。
+  - `tests/test_p3_ux1_shortcuts.py`：`12 passed`。
+  - 截图像素：浅色 `(200,300)=(238,242,246)`，暗色 `(200,300)=(11,13,15)`。
+- **下轮调度调整**：
+  - #77 交给审阅，不要并行再改同一文件。下一项低优先级且无人占用的是 #84（P3-UX-8）。不要同时做算法升级、i18n 键值化或 Snap Layouts。
