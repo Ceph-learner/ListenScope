@@ -1,8 +1,20 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
+- **日期**：2026-12-03
+- **当前分支与基线**：`cursor/p3-win-snap-layouts-8c27`（自 `origin/main`）；Issue **#76** Snap Layouts
+- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 真机**；Snap Layouts 悬停菜单与多显示器拖动 **未在 Windows 实机验收**）
+
+## Issue #76（进行中，offscreen 已验）
+
+1. 新增 [`ui/snap_layout.py`](../ui/snap_layout.py)：`snap_hit_test` / `logical_rect_to_device`（无 ctypes），供 `WM_NCHITTEST` 在最大化按钮区域返回 `HTMAXBUTTON`（9）。
+2. [`ui/main_window.py`](../ui/main_window.py)：`setMinimumSize(500, 520)`（宽度降至 500 以进入 Snap 分屏区）；Windows 仅在 `frameless` 下覆写 `nativeEvent` 处理 `WM_NCHITTEST` / `WM_NCLBUTTONDOWN` / `WM_NCLBUTTONUP`；保留 `win_max_btn.clicked` 路径。
+3. **Linux/offscreen 测试**：审阅复跑命中测试、小窗口适配和顶栏收起，**7 passed**。
+4. **待 Windows 11 真机**：悬停最大化按钮弹出 Snap Layouts、分屏贴靠、`125%`/`150%` 多屏拖动坐标——见 Issue #76 验收标准。
+
+---
+
+- **历史基线**：`main` @ `8285509`（PR #41 合并 Phase 2D #40）
+- **历史验证**：GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 RTX 5060 Ti 真机**
 
 ## 本轮已完成内容
 

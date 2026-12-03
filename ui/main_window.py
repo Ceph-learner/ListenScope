@@ -99,6 +99,7 @@ from .acid_style import (
 from .mixer_widget import StemMixerWidget
 from .resource_widget import ResourceMonitorBar, ResourceStatusPanel
 from .settings_dialog import SettingsDialog
+from .snap_layout import HTMAXBUTTON, logical_rect_to_device, snap_hit_test
 from .spectrum_widget import SpectrumAnalysisWidget
 
 
@@ -558,7 +559,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("ListenScope — AUDIO TELEMETRY · A/B LOOP · SAFE AI SEPARATION")
-        self.setMinimumSize(760, 520)
+        self.setMinimumSize(500, 520)
         self.setMouseTracking(True)
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_Hover, True)
         app_icon = _load_app_icon()
@@ -1390,6 +1391,52 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.showMaximized()
             self.win_max_btn.set_maximized(True)
         self._update_rounded_mask()
+
+    def _win_snap_max_button_rect_device(self) -> tuple[int, int, int, int]:
+        if not hasattr(self, "win_max_btn") or not self.win_max_btn.isVisible():
+            return (0, 0, 0, 0)
+        tl = self.win_max_btn.mapTo(self, QtCore.QPoint(0, 0))
+        logical = QtCore.QRect(tl, self.win_max_btn.size())
+        dpr = float(self.devicePixelRatio())
+        return logical_rect_to_device(logical, dpr)
+
+    def nativeEvent(self, eventType, message):  # type: ignore[no-untyped-def, override]
+        if sys.platform != "win32":
+            return super().nativeEvent(eventType, message)
+        if not getattr(self, "_frameless_applied", False):
+            return super().nativeEvent(eventType, message)
+        try:
+            msg = ctypes.wintypes.MSG.from_address(int(message))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            return super().nativeEvent(eventType, message)
+
+        wm_nchittest = 0x0084
+        wm_nclbuttondown = 0x00A1
+        wm_nclbuttonup = 0x00A2
+
+        if msg.message == wm_nchittest:
+            x_screen = ctypes.c_short(msg.lParam & 0xFFFF).value
+            y_screen = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
+            local = self.mapFromGlobal(QtCore.QPoint(x_screen, y_screen))
+            dpr = float(self.devicePixelRatio())
+            x_px = int(round(local.x() * dpr))
+            y_px = int(round(local.y() * dpr))
+            w_px = int(round(self.width() * dpr))
+            h_px = int(round(self.height() * dpr))
+            max_rect = self._win_snap_max_button_rect_device()
+            code = snap_hit_test(x_px, y_px, w_px, h_px, max_rect)
+            if code == HTMAXBUTTON:
+                return True, HTMAXBUTTON
+            return super().nativeEvent(eventType, message)
+
+        if msg.message == wm_nclbuttondown and int(msg.wParam) == HTMAXBUTTON:
+            self._toggle_maximize_restore()
+            return True, 0
+
+        if msg.message == wm_nclbuttonup and int(msg.wParam) == HTMAXBUTTON:
+            return True, 0
+
+        return super().nativeEvent(eventType, message)
 
     def _apply_frameless_mode(self, frameless: bool) -> None:
         want_frameless = bool(frameless)
