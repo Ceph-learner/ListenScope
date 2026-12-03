@@ -1077,6 +1077,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._compact_mode = compact
         self._relocate_chord_follow(compact=compact)
         self._relocate_practice_stats(compact=compact)
+        # Long English captions widen the horizontal cards past a 874px window.
+        self.practice_stats_lbl.setVisible(not compact)
+        self.chord_follow_beat_lbl.setVisible(not compact)
         self._root_layout.setContentsMargins(6 if compact else 10, 2 if compact else 6, 6 if compact else 10, 2 if compact else 6)
         self._root_layout.setSpacing(2 if compact else 4)
         self._cards_layout.setSpacing(5 if compact else 8)
