@@ -76,6 +76,8 @@ class _FftFrequencyAxis(pg.AxisItem):
 class SpectrumAnalysisWidget(QtWidgets.QWidget):
     """Lightweight GPU/CPU-friendly PyQtGraph display consuming precomputed AnalysisSnapshot only."""
 
+    hi_res_fft_toggled = QtCore.Signal(bool)
+
     def __init__(
         self,
         parent: QtWidgets.QWidget | None = None,
@@ -118,6 +120,13 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._slope_combo.addItem(lbl, slp)
         self._slope_combo.currentIndexChanged.connect(self._on_slope_changed)
         self._header.add_right_widget(self._slope_combo)
+        self._hi_res_fft_btn = QtWidgets.QPushButton("8192 FFT")
+        self._hi_res_fft_btn.setCheckable(True)
+        self._hi_res_fft_btn.setToolTip(
+            "低频高精度 FFT 显示（8192 点，仅 CH-02 频谱；实时捕获仍用默认 4096 点分析）。"
+        )
+        self._hi_res_fft_btn.toggled.connect(self._on_hi_res_fft_toggled)
+        self._header.add_right_widget(self._hi_res_fft_btn)
         self._clip_latch_btn = QtWidgets.QPushButton("CLIP")
         self._clip_latch_btn.setCheckable(True)
         self._clip_latch_btn.setEnabled(False)
@@ -645,6 +654,22 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
 
     def _on_slope_changed(self) -> None:
         self._fft_slope_offset = None
+
+    def _on_hi_res_fft_toggled(self, checked: bool) -> None:
+        self._cached_fft_freqs = None
+        self._fft_x = None
+        self._fft_slope_offset = None
+        self._fft_ballistics = None
+        self.hi_res_fft_toggled.emit(bool(checked))
+
+    def set_hi_res_fft_display(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if self._hi_res_fft_btn.isChecked() == enabled:
+            return
+        self._hi_res_fft_btn.blockSignals(True)
+        self._hi_res_fft_btn.setChecked(enabled)
+        self._hi_res_fft_btn.blockSignals(False)
+        self._on_hi_res_fft_toggled(enabled)
 
     def _clear_clip_latch(self) -> None:
         self._clip_latched = False

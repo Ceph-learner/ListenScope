@@ -400,6 +400,8 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         mod_detected = False
         mod_note = ""
 
+    f0_track = [(float(t), float(freq)) for t, freq, _conf, _tail in frame_data if float(freq) > 0.0]
+
     return BassAnalysisResult(
         stem_path=path,
         duration_sec=round(duration_sec, 3),
@@ -414,6 +416,7 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         lowest_note_time_sec=lowest_time_sec,
         modulation_detected=mod_detected,
         modulation_note=mod_note,
+        f0_track=f0_track,
     )
 
 

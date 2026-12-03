@@ -359,6 +359,8 @@ class BassAnalysisResult:
     lowest_note_time_sec: Optional[float] = None
     modulation_detected: bool = False
     modulation_note: str = ""
+    # Voiced (time_sec, frequency_hz) samples for Bass YIN F0 overlay; unvoiced frames omitted.
+    f0_track: list[tuple[float, float]] = field(default_factory=list)
 
 
 @dataclass
