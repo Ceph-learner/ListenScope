@@ -86,3 +86,9 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #86 P3-ALG-2 和弦 HMM / Viterbi
+
+- **任务范围**：替代 `ChordDetector` chroma EMA 为 6 帧因果 Viterbi；节拍同步 `beat_synchronous_chroma`；`tests/test_p3_alg2_chord_hmm.py`。
+- **模型**：`composer-2.5`（Cloud Agent）。
+- **测试结果（Linux/offscreen）**：`15 passed in 2.97s`（`tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`、`tests/test_audit4_regressions.py::test_dsp_and_stem_analyzers_handle_nan_inf_and_extreme_values`）。**Windows 目标机未验证。**
