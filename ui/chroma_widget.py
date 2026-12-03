@@ -363,6 +363,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         )
         chord_l.addWidget(chord_hdr)
         chord_hero_row = QtWidgets.QHBoxLayout()
+        self._chord_hero_row = chord_hero_row
         chord_hero_row.setContentsMargins(0, 0, 0, 0)
         chord_hero_row.setSpacing(8)
         self.chord_primary_lbl = QtWidgets.QLabel("N (静音)")
@@ -396,6 +397,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         chord_l.addWidget(self.chord_secondary_lbl)
         chord_l.addWidget(self.chord_stability_lbl)
         follow_row = QtWidgets.QHBoxLayout()
+        self._follow_row = follow_row
         follow_row.setSpacing(6)
         self.chord_follow_beat_lbl = QtWidgets.QLabel("跟弹节拍: —")
         self.chord_follow_beat_lbl.setObjectName("chromaCaption")
@@ -670,6 +672,12 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.practice_stats_lbl = QtWidgets.QLabel("练习统计: 0 s · 连续 0 天")
         self.practice_stats_lbl.setObjectName("chromaCaption")
         self.practice_stats_lbl.setToolTip("本地累计练习时长与连续练习天数（不上传任何遥测）")
+        cap_h = QtGui.QFontMetrics(self.practice_stats_lbl.font()).height()
+        self.practice_stats_lbl.setMaximumHeight(cap_h)
+        self.practice_stats_lbl.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
         tools_bar.addWidget(self.practice_stats_lbl)
         tools_bar.addWidget(self.track_status_lbl, 1)
         root.addLayout(tools_bar)
@@ -1015,16 +1023,60 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         return max(76, 4 * tick_h + 20)
 
     def full_mode_min_height(self) -> int:
-        cards_h = max(
-            self._chord_box.sizeHint().height(),
-            self._key_box.sizeHint().height(),
-            self._rhythm_box.sizeHint().height(),
-        )
+        key_h = self._key_box.sizeHint().height()
+        rhythm_h = self._rhythm_box.sizeHint().height()
+        chord_h = self._chord_box.sizeHint().height()
+        peer = max(key_h, rhythm_h)
+        # Caption-only chord rows (practice follow) must not raise the compact threshold.
+        cards_h = max(peer, min(chord_h, peer + 24))
         return max(430, cards_h + self.chroma_bar_min_height() + 170)
+
+    def _relocate_chord_follow(self, *, compact: bool) -> None:
+        if compact == getattr(self, "_follow_row_compact", False):
+            return
+        self._follow_row_compact = bool(compact)
+        hero = self._chord_hero_row
+        if compact:
+            while self._follow_row.count():
+                item = self._follow_row.takeAt(0)
+                wdg = item.widget()
+                if wdg is not None:
+                    self._follow_row.removeWidget(wdg)
+            dot_idx = hero.indexOf(self._chord_dots)
+            if dot_idx < 0:
+                dot_idx = hero.count()
+            hero.insertWidget(dot_idx, self.chord_follow_swatch, 0)
+            hero.insertWidget(dot_idx, self.chord_follow_beat_lbl, 0)
+        else:
+            hero.removeWidget(self.chord_follow_beat_lbl)
+            hero.removeWidget(self.chord_follow_swatch)
+            self.chord_follow_beat_lbl.setParent(self._chord_box)
+            self.chord_follow_swatch.setParent(self._chord_box)
+            self._follow_row.addWidget(self.chord_follow_beat_lbl)
+            self._follow_row.addWidget(self.chord_follow_swatch)
+            self._follow_row.addStretch(1)
+
+    def _relocate_practice_stats(self, *, compact: bool) -> None:
+        if compact == getattr(self, "_practice_stats_compact", False):
+            return
+        self._practice_stats_compact = bool(compact)
+        stats = self.practice_stats_lbl
+        if compact:
+            if self._tools_bar.indexOf(stats) >= 0:
+                self._tools_bar.removeWidget(stats)
+            insert = max(0, self._prog_bar.indexOf(self.practice_chords_btn) + 1)
+            self._prog_bar.insertWidget(insert, stats)
+        else:
+            if self._prog_bar.indexOf(stats) >= 0:
+                self._prog_bar.removeWidget(stats)
+            idx = max(0, self._tools_bar.indexOf(self.track_status_lbl))
+            self._tools_bar.insertWidget(idx, stats)
 
     def set_compact_mode(self, compact: bool) -> None:
         compact = bool(compact)
         self._compact_mode = compact
+        self._relocate_chord_follow(compact=compact)
+        self._relocate_practice_stats(compact=compact)
         self._root_layout.setContentsMargins(6 if compact else 10, 2 if compact else 6, 6 if compact else 10, 2 if compact else 6)
         self._root_layout.setSpacing(2 if compact else 4)
         self._cards_layout.setSpacing(5 if compact else 8)
