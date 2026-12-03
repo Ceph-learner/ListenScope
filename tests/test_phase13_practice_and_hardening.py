@@ -410,7 +410,7 @@ def test_phase13_headless_gui_practice_shortcut_and_hud_integration(tmp_path: Pa
         # 2. Bottom A/B loop toggle, pitch-preserving speed combo, yellow playhead cursor & Ctrl+Space
         ctrl.window._pick_recent(2.0)
         ctrl.window.ab_loop_chk.setChecked(False)
-        ctrl.window.ab_speed_combo.setCurrentIndex(0)  # 0.5x
+        ctrl.window._set_ab_speed_value(0.5)
         app.processEvents()
         assert ctrl.ab_player.loop_enabled is False
         assert ctrl.ab_player.speed == pytest.approx(0.5)

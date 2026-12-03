@@ -22,6 +22,54 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "단축키: Space 재생/일시정지 | L 루프 | [/] A/B 설정 | -/=/0 배속 | T 탭 템포 | M 메트로놈 | Ctrl+B 북마크",
         "ja": "ショートカット: Space 再生/一時停止 | L ループ | [/] A/B設定 | -/=/0 速度 | T タップ | M メトロノーム | Ctrl+B ブックマーク",
     },
+    "倍速": {"en": "Speed", "ko": "배속", "ja": "倍速"},
+    "±10 ms": {"en": "±10 ms", "ko": "±10 ms", "ja": "±10 ms"},
+    "±50 ms": {"en": "±50 ms", "ko": "±50 ms", "ja": "±50 ms"},
+    "±1 拍": {"en": "±1 beat", "ko": "±1박", "ja": "±1拍"},
+    "A−": {"en": "A−", "ko": "A−", "ja": "A−"},
+    "A+": {"en": "A+", "ko": "A+", "ja": "A+"},
+    "B−": {"en": "B−", "ko": "B−", "ja": "B−"},
+    "B+": {"en": "B+", "ko": "B+", "ja": "B+"},
+    "按所选微调步长向后移动 A 点（播放中 Alt+← 同理）": {
+        "en": "Move A backward by the selected nudge step (Alt+← while playing)",
+        "ko": "선택한 미세 조정 간격만큼 A를 뒤로 이동 (재생 중 Alt+←)",
+        "ja": "選択した微調ステップで A を後方へ（再生中 Alt+←）",
+    },
+    "按所选微调步长向前移动 A 点（播放中 Alt+→ 同理）": {
+        "en": "Move A forward by the selected nudge step (Alt+→ while playing)",
+        "ko": "선택한 미세 조정 간격만큼 A를 앞으로 이동 (재생 중 Alt+→)",
+        "ja": "選択した微調ステップで A を前方へ（再生中 Alt+→）",
+    },
+    "按所选微调步长向后移动 B 点（播放中 Shift+Alt+← 同理）": {
+        "en": "Move B backward by the selected nudge step (Shift+Alt+← while playing)",
+        "ko": "선택한 미세 조정 간격만큼 B를 뒤로 이동 (재생 중 Shift+Alt+←)",
+        "ja": "選択した微調ステップで B を後方へ（再生中 Shift+Alt+←）",
+    },
+    "按所选微调步长向前移动 B 点（播放中 Shift+Alt+→ 同理）": {
+        "en": "Move B forward by the selected nudge step (Shift+Alt+→ while playing)",
+        "ko": "선택한 미세 조정 간격만큼 B를 앞으로 이동 (재생 중 Shift+Alt+→)",
+        "ja": "選択した微調ステップで B を前方へ（再生中 Shift+Alt+→）",
+    },
+    "A/B 微调步长：毫秒或按当前节拍器 BPM 换算的一拍": {
+        "en": "A/B nudge step: milliseconds or one beat from the current metronome BPM",
+        "ko": "A/B 미세 조정 간격: 밀리초 또는 현재 메트로놈 BPM 기준 1박",
+        "ja": "A/B 微調ステップ：ミリ秒、または現在のメトロノーム BPM からの 1 拍",
+    },
+    "连续变速 0.25x–1.5x（不变调 WSOLA）；- / = ±5%，Ctrl+- / Ctrl+= ±1%，0 复位 1.0x": {
+        "en": "Continuous 0.25x–1.5x pitch-preserving WSOLA; - / = ±5%, Ctrl+- / Ctrl+= ±1%, 0 resets to 1.0x",
+        "ko": "연속 0.25x–1.5x 음정 유지 WSOLA; - / = ±5%, Ctrl+- / Ctrl+= ±1%, 0은 1.0x로 복귀",
+        "ja": "連続 0.25x–1.5x ピッチ維持 WSOLA；- / = ±5%、Ctrl+- / Ctrl+= ±1%、0 で 1.0x にリセット",
+    },
+    "当前 A/B 播放速度倍率": {
+        "en": "Current A/B playback speed multiplier",
+        "ko": "현재 A/B 재생 속도 배율",
+        "ja": "現在の A/B 再生速度倍率",
+    },
+    "已在播放位置标记 {edge} 点。": {
+        "en": "Marked point {edge} at the current playhead.",
+        "ko": "재생 위치에 {edge} 지점을 표시했습니다.",
+        "ja": "再生位置に {edge} 点を設定しました。",
+    },
     "优先 GPU（未就绪）": {"en": "Prefer GPU (Not Ready)", "ko": "GPU 우선 (미준비)", "ja": "GPU 優先 (未準備)"},
     "优先 GPU（已就绪）": {"en": "Prefer GPU (Ready)", "ko": "GPU 우선 (준비됨)", "ja": "GPU 優先 (準備完了)"},
     "优先 GPU (未检测到可用 NVIDIA GPU)": {
@@ -1275,15 +1323,15 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
     "贴近零点微调与不变调变速": {
         "en": (
             "Zero-Cross Snap & Pitch-Preserving Time-Stretch",
-            "• Zero-Cross: Click after stopping playback to snap A/B loop edges to the nearest zero-crossing within ±5ms, eliminating loop boundary clicks.\n• Speed (0.5x–1.25x): Pure-CPU WSOLA time-stretching slows down fast passages without shifting pitch.",
+            "• Zero-Cross: Click after stopping playback to snap A/B loop edges to the nearest zero-crossing within ±5ms, eliminating loop boundary clicks.\n• Speed (0.25x–1.5x): Continuous slider; `[`/`]` mark A/B while playing; Shift-drag snaps to beats.",
         ),
         "ko": (
             "제로크로스 스냅 및 음고유지 배속",
-            "• 제로크로스 스냅: 재생 정지 후 클릭하면 A/B 경계 ±5ms 내에서 0에 가장 가까운 샘플로 맞춰 루프 끝단 팝 노이즈를 제거합니다.\n• 음고유지 배속(0.5x–1.25x): 순수 CPU WSOLA 알고리즘으로 음정 변화 없이 속도를 조절합니다.",
+            "• 제로크로스 스냅: 재생 정지 후 클릭하면 A/B 경계 ±5ms 내에서 0에 가까운 샘플로 맞춰 루프 끝단 팝 노이즈를 제거합니다.\n• 음고유지 배속(0.25x–1.5x): 연속 슬라이더; 재생 중 `[`/`]`로 A/B 표시; Shift 드래그로 박자 스냅.",
         ),
         "ja": (
             "ゼロクロス補正＆ピッチ維持倍速",
-            "• ゼロクロス補正: 停止後に押すとA/B端の±5ms内で最も0に近いサンプル点へ吸着し、ループ境界のプチノイズを防ぎます。\n• ピッチ維持倍速(0.5x–1.25x): 純CPU WSOLA方式で音程を変えずに再生速度を変えられます。",
+            "• ゼロクロス補正: 停止後に押すとA/B端の±5ms内で最も0に近いサンプル点へ吸着し、ループ境界のプチノイズを防ぎます。\n• ピッチ維持倍速(0.25x–1.5x): 連続スライダー；再生中 `[`/`]` で A/B 設定；Shift ドラッグで拍スナップ。",
         ),
     },
     "A/B 实时书签说明": {
