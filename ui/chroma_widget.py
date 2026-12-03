@@ -22,7 +22,7 @@ from analysis.chroma import PITCH_CLASSES
 from audio.drum_preview import DrumPreviewPlayer
 from audio.metronome import TapTempoTracker
 from core.i18n import get_current_language, set_i18n_text, translate_text
-from core.models import AnalysisSnapshot
+from core.models import AnalysisSnapshot, TempoEstimate
 from ui.appearance import apply_plot_appearance, set_widget_tone
 from ui.chord_practice import ChordPracticeDialog
 from ui.frame_clock import Ballistics
@@ -285,6 +285,76 @@ class TuningCentsBar(QtWidgets.QWidget):
         p.end()
 
 
+class MetronomeBeatLights(QtWidgets.QWidget):
+    """N-lamp row for beats-per-bar: accent on downbeat, muted siblings; one lamp lit when metronome runs."""
+
+    def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._beats_per_bar: int = 4
+        self._current_beat: int | None = None
+        self._active: bool = False
+        self._accent = QtGui.QColor("#F5A623")
+        self._muted = QtGui.QColor("#64748B")
+        self._dim = QtGui.QColor("#CBD5E1")
+        self._lit_fill = QtGui.QColor("#F5A623")
+        self.setToolTip(
+            "拍灯：与节拍器同步显示当前小节拍位；强拍为强调色，弱拍为次要色。节拍器停止时全部熄灭。"
+        )
+        self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
+
+    def set_beats_per_bar(self, beats: int) -> None:
+        self._beats_per_bar = max(1, min(12, int(beats)))
+        self.updateGeometry()
+        self.update()
+
+    def set_metronome_state(self, *, active: bool, current_beat: int | None) -> None:
+        self._active = bool(active)
+        self._current_beat = current_beat if active and current_beat is not None else None
+        self.update()
+
+    def set_theme_colors(
+        self,
+        *,
+        accent: str,
+        muted: str,
+        dim: str,
+        lit_fill: str,
+    ) -> None:
+        self._accent = QtGui.QColor(accent)
+        self._muted = QtGui.QColor(muted)
+        self._dim = QtGui.QColor(dim)
+        self._lit_fill = QtGui.QColor(lit_fill)
+        self.update()
+
+    def sizeHint(self) -> QtCore.QSize:
+        n = max(1, self._beats_per_bar)
+        gap = 4
+        d = max(10, self.fontMetrics().height())
+        return QtCore.QSize(n * d + max(0, n - 1) * gap, d + 2)
+
+    def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+        n = max(1, self._beats_per_bar)
+        gap = 4
+        d = max(10, min(self.height() - 2, (self.width() - gap * (n - 1)) // n if n else 10))
+        y = (self.height() - d) / 2.0
+        for i in range(n):
+            x = i * (d + gap)
+            base = self._accent if i == 0 else self._muted
+            if not self._active:
+                fill = self._dim
+                border = self._dim.darker(115)
+            else:
+                is_lit = self._current_beat is not None and i == int(self._current_beat)
+                fill = self._lit_fill if is_lit else base
+                border = fill.darker(120)
+            p.setPen(QtGui.QPen(border, 1.0))
+            p.setBrush(fill)
+            p.drawEllipse(QtCore.QRectF(x, y, float(d), float(d)))
+        p.end()
+
+
 class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     """Displays 12-bin chroma, chord candidates, bounded transition strip, key candidates, BPM, and pitch readout."""
 
@@ -297,6 +367,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     metronome_standalone_toggled = QtCore.Signal(bool)
     metronome_count_in_toggled = QtCore.Signal(bool)
     metronome_volume_changed = QtCore.Signal(float)
+    metronome_align_downbeat = QtCore.Signal(float)
     transpose_semitones_changed = QtCore.Signal(int)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
@@ -304,6 +375,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._chord_history: deque[str] = deque(maxlen=12)
         self._tap_tracker = TapTempoTracker()
         self._latest_detected_bpm: float | None = None
+        self._latest_downbeat_offset_sec: float | None = None
+        self._latest_tempo_estimate: TempoEstimate | None = None
         self._transpose_semitones: int = 0
         self._last_snapshot: AnalysisSnapshot | None = None
         self._practice_preview_player: DrumPreviewPlayer | None = None
@@ -493,6 +566,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         bpm_hero_row.addWidget(self.tempo_double_btn)
         bpm_hero_row.addWidget(self.bpm_stab_lbl, 1)
         bpm_hero_row.addWidget(self._bpm_dots)
+        self._beat_lights = MetronomeBeatLights(self)
+        bpm_hero_row.addWidget(self._beat_lights)
 
         pitch_row = QtWidgets.QHBoxLayout()
         pitch_row.setSpacing(6)
@@ -885,18 +960,45 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     def _open_chord_practice(self) -> None:
         self.open_chord_practice(modal=True)
 
+    def _tap_spread_status_suffix(self) -> str:
+        spread = self._tap_tracker.last_four_interval_spread_ms()
+        if spread is None:
+            if self._tap_tracker.tap_count >= 2:
+                return " | 敲击离散度: 需要更多点击"
+            return ""
+        return f" | 敲击离散度: {spread:.0f} ms"
+
     def _on_tap_tempo_clicked(self) -> None:
         tap_bpm = self._tap_tracker.tap()
+        spread_suffix = self._tap_spread_status_suffix()
         if tap_bpm is None:
-            set_i18n_text(self.tap_status_lbl, f"Tap x{self._tap_tracker.tap_count} (继续点击...)")
+            set_i18n_text(self.tap_status_lbl, f"Tap x{self._tap_tracker.tap_count} (继续点击...){spread_suffix}")
             return
-        set_i18n_text(self.tap_status_lbl, f"Tap={tap_bpm:.1f} BPM")
+        set_i18n_text(self.tap_status_lbl, f"Tap={tap_bpm:.1f} BPM{spread_suffix}")
         self.metronome_bpm_spin.setValue(tap_bpm)
 
     def _on_adopt_bpm_clicked(self) -> None:
         if self._latest_detected_bpm is not None:
             self.metronome_bpm_spin.setValue(round(self._latest_detected_bpm, 1))
             set_i18n_text(self.tap_status_lbl, f"已同步 {self._latest_detected_bpm:.1f} BPM")
+            off = self._latest_downbeat_offset_sec
+            if off is not None and math.isfinite(off):
+                raw_bpm = _safe_finite_float(
+                    getattr(self._latest_tempo_estimate, "bpm", None) if self._latest_tempo_estimate else None,
+                    -1.0,
+                )
+                disp_bpm = float(self._latest_detected_bpm)
+                if raw_bpm > 0.0 and disp_bpm > 0.0:
+                    period_disp = 60.0 / disp_bpm
+                    adopted_off = (float(off) * (raw_bpm / disp_bpm)) % period_disp
+                else:
+                    adopted_off = float(off) % (60.0 / max(disp_bpm, 1e-9))
+                self.metronome_align_downbeat.emit(adopted_off)
+
+    def sync_metronome_beat_lights(self, *, active: bool, current_beat: int | None, beats_per_bar: int | None = None) -> None:
+        if beats_per_bar is not None:
+            self._beat_lights.set_beats_per_bar(int(beats_per_bar))
+        self._beat_lights.set_metronome_state(active=bool(active), current_beat=current_beat)
 
     def _on_metronome_vol_slider_changed(self, value: int) -> None:
         self.metronome_vol_lbl.setText(f"音量: {int(value)}%")
@@ -935,6 +1037,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
                 self.metronome_sig_combo.blockSignals(True)
                 self.metronome_sig_combo.setCurrentIndex(idx)
                 self.metronome_sig_combo.blockSignals(False)
+            self._beat_lights.set_beats_per_bar(int(beats_per_bar))
         if overlay_enabled is not None:
             self.metronome_overlay_chk.blockSignals(True)
             self.metronome_overlay_chk.setChecked(bool(overlay_enabled))
@@ -1035,6 +1138,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self.metronome_vol_slider,
             self.metronome_vol_lbl,
             self.tap_status_lbl,
+            self._beat_lights,
             self.progression_mode_combo,
             self._prog_help_badge,
             self._transpose_lbl,
@@ -1157,6 +1261,20 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
                 off=p.cents_off,
                 idle=p.cents_idle,
             )
+            if variant == "dark":
+                self._beat_lights.set_theme_colors(
+                    accent=p.accent_strong,
+                    muted=p.text_muted,
+                    dim=QtGui.QColor(p.text_muted).darker(165).name(),
+                    lit_fill=p.accent,
+                )
+            else:
+                self._beat_lights.set_theme_colors(
+                    accent="#C2410C",
+                    muted="#94A3B8",
+                    dim="#E2E8F0",
+                    lit_fill="#FF8C00",
+                )
             self._bar_item.setOpts(brush=p.accent, pen=pg.mkPen(p.accent_strong, width=0.8))
             self._chroma_img.setLookupTable(acid_colormap_lut("chroma", variant))
             return
@@ -1213,8 +1331,11 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._chord_history.clear()
         self._tap_tracker.reset()
         self._latest_detected_bpm = None
+        self._latest_downbeat_offset_sec = None
+        self._latest_tempo_estimate = None
         self._last_snapshot = None
         self.adopt_bpm_btn.setEnabled(False)
+        self._beat_lights.set_metronome_state(active=False, current_beat=None)
         self._set_cached_text(self.tap_status_lbl, "")
         self._set_cached_text(self.chord_progression_lbl, "最近和弦进行 (最多 12 步): -")
         self._set_cached_text(self.chord_primary_lbl, "N (静音)")
@@ -1361,6 +1482,13 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self._render_recent_progression()
 
         tp = getattr(snap, "tempo", None)
+        if isinstance(tp, TempoEstimate):
+            self._latest_tempo_estimate = tp
+            off_raw = getattr(tp, "downbeat_offset_sec", None)
+            self._latest_downbeat_offset_sec = float(off_raw) if off_raw is not None and math.isfinite(float(off_raw)) else None
+        else:
+            self._latest_tempo_estimate = None
+            self._latest_downbeat_offset_sec = None
         tp_stability = _safe_text(getattr(tp, "stability", None), "Unknown")
         tp_conf = _safe_finite_float(getattr(tp, "confidence_score", 0.0), 0.0)
         bpm_raw = _safe_finite_float(getattr(tp, "bpm", None), -1.0)
