@@ -86,3 +86,18 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #82 P3-UX-6 节拍器拍灯与下拍相位（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #82。未做 #85 Ellis 动态规划。未改 #77 / #84 分支。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：拍灯、Tap 四间隔离散度、现有 onset 网格上的下拍偏移。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `60b705e88969f2c13640ae16f5db9b9a0bba8d77`。
+- **建议采纳与误报**：
+  - 采纳：静态文案 `| 敲击离散度: 需要更多点击` 未进目录，`test_g1` 失败。补上后通过。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux6_beat_lights.py` 与 `test_g1_ast_static_chinese_strings_covered_by_i18n`：`8 passed in 2.43s`。
+  - 未重跑全量。未改 `tests/bench/`。
+- **下轮调度调整**：
+  - #82 与 #121/#122 都会改 `main.py` 或 `ui/chroma_widget.py`，合并时再处理冲突。Ellis 节拍跟踪仍是 #85。
