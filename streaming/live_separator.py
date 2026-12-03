@@ -192,7 +192,21 @@ def _external_worker_cli(config_json: Path) -> int:
         backend.load_model()
         _send({"type": "ready"})
 
+        held_stems: list[Any] = []
+
+        def _drop_held_stems() -> None:
+            while held_stems:
+                buf = held_stems.pop()
+                try:
+                    buf.close(unlink=False)
+                except Exception:
+                    pass
+
         for line in sys.stdin:
+            # Windows drops a named mapping when the last handle closes.
+            # Close the previous reply only after the parent has moved on,
+            # which happens after it has copied the segment.
+            _drop_held_stems()
             text = line.strip()
             if not text:
                 continue
@@ -219,9 +233,9 @@ def _external_worker_cli(config_json: Path) -> int:
             voc = np.asarray(stems["vocals"], dtype=np.float32)
             inst = np.asarray(stems["instrumental"], dtype=np.float32)
             ctrl, voc_buf, inst_buf = stem_reply_control(seq, voc, inst, infer_sec)
-            voc_buf.close(unlink=False)
-            inst_buf.close(unlink=False)
+            held_stems.extend((voc_buf, inst_buf))
             _send(ctrl)
+        _drop_held_stems()
         return 0
     except Exception as exc:
         _send({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
@@ -450,6 +464,17 @@ class ExperimentalLiveSeparator:
         run_stop = self._stop_event
         pending_inputs_lock = threading.Lock()
         pending_inputs: dict[int, str] = {}
+        # Parent must finish copying a stem reply before the next stdin line,
+        # or the worker would close that mapping while Windows still needs it.
+        stem_reply_copied = threading.Event()
+        stem_reply_copied.set()
+
+        def _wait_stem_reply_copied() -> bool:
+            while not stem_reply_copied.is_set():
+                if run_stop.is_set() or proc.poll() is not None:
+                    return False
+                stem_reply_copied.wait(timeout=0.2)
+            return True
 
         def _write_stdin() -> None:
             pipe = proc.stdin
@@ -461,6 +486,8 @@ class ExperimentalLiveSeparator:
                         item = req_q.get(timeout=0.08)
                     except queue.Empty:
                         continue
+                    if not _wait_stem_reply_copied():
+                        break
                     if item is None:
                         pipe.write(json.dumps({"type": "stop"}) + "\n")
                         pipe.flush()
@@ -470,6 +497,7 @@ class ExperimentalLiveSeparator:
                     ctrl, _buf = chunk_control_from_array(int(seq), pcm)
                     with pending_inputs_lock:
                         pending_inputs[int(seq)] = _buf.name
+                    stem_reply_copied.clear()
                     pipe.write(json.dumps(ctrl) + "\n")
                     pipe.flush()
             except Exception:
@@ -514,6 +542,7 @@ class ExperimentalLiveSeparator:
                                     input_name = pending_inputs.pop(seq, None)
                                 if input_name is not None:
                                     release_name(input_name)
+                                stem_reply_copied.set()
                                 decoded = {
                                     "type": "chunk",
                                     "seq": seq,
@@ -524,13 +553,17 @@ class ExperimentalLiveSeparator:
                                 }
                             else:
                                 logger.warning("Ignoring malformed external live stdout chunk JSON")
+                                stem_reply_copied.set()
                                 continue
                         except Exception:
                             logger.warning("Ignoring malformed external live stdout chunk JSON")
+                            stem_reply_copied.set()
                             continue
                         out_item = decoded
                     else:
                         out_item = msg
+                        if mtype == "error":
+                            stem_reply_copied.set()
                     try:
                         res_q.put_nowait(out_item)
                     except queue.Full:
@@ -546,6 +579,7 @@ class ExperimentalLiveSeparator:
             except Exception:
                 pass
             finally:
+                stem_reply_copied.set()
                 try:
                     pipe.close()
                 except Exception:

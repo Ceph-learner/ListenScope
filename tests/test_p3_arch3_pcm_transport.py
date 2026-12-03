@@ -118,11 +118,12 @@ def test_stem_reply_parent_unlinks_worker_segments() -> None:
     voc = np.full((32, 2), 0.25, dtype=np.float32)
     inst = np.full((32, 2), 0.1, dtype=np.float32)
     ctrl, voc_buf, inst_buf = stem_reply_control(3, voc, inst, 0.05)
+    assert "vocals_shm" in ctrl
+    # The creator handle must stay open until the parent copies. Windows
+    # destroys the name when the last handle closes, even without unlink.
+    v2, i2, seq, infer = read_stem_reply(ctrl)
     voc_buf.close(unlink=False)
     inst_buf.close(unlink=False)
-    assert "vocals_shm" in ctrl
-
-    v2, i2, seq, infer = read_stem_reply(ctrl)
     assert seq == 3
     assert infer == pytest.approx(0.05)
     np.testing.assert_array_equal(v2, voc)
