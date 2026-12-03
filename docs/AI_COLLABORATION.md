@@ -86,3 +86,19 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #78 P3-UX-2 A/B 微调与连续变速（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #78。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：0.25x–1.5x 滑块、三档微调、`[`/`]` 播放中设点、Shift 吸附。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `9c369a8656630cceefe35fa3399abdf8acd81fcf`。
+- **建议采纳与误报**：
+  - 采纳：Shift 拖动 A 边界用了未定义的 `start_ago`；有起音时忽略更近的拍点；截图只有状态栏。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux2_ab_speed.py`、`tests/test_p3_5_ab_absolute_frame_lock.py`、`test_g1`：`10 passed in 4.95s`。
+  - `tests/test_phase13_practice_and_hardening.py`、`tests/test_phase15_practice_helpers.py`：`16 passed in 2.41s`。
+  - 未重跑全量。未改 `tests/bench/`。
+- **下轮调度调整**：
+  - 本分支改了 `main.py` 与 `ui/main_window.py`，和 #121/#123 合并时会冲突。
