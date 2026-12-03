@@ -13,6 +13,11 @@ HAN = re.compile(r"[\u4e00-\u9fff]")
 ALLOWED_CALLEES = frozenset({"tr", "tr_key", "tr_telemetry", "tr_status"})
 
 
+def test_main_imports_tr_key() -> None:
+    src = (REPO_ROOT / "main.py").read_text(encoding="utf-8")
+    assert "from core.i18n import tr_key" in src
+
+
 def test_named_tr_keys_have_four_languages() -> None:
     from core.i18n import _NAMED_TR_KEYS
 

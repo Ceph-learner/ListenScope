@@ -65,6 +65,7 @@ from audio.system_loopback import (
     get_portaudio_runtime_info,
 )
 from core.bootstrap_manager import get_bootstrap_manager
+from core.i18n import tr_key
 from core.config import AIConfig, AnalysisConfig, AudioConfig, ResourceLimits
 from core.diagnostics import export_diagnostic_bundle
 from core.logging import (
