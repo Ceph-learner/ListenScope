@@ -1,6 +1,6 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-## Issue #89（`cursor/p3-alg-5-deep-models-8c27`，未合并）
+## Issue #89（`cursor/p3-alg-5-deep-models-8c27` @ `13e30855dd19469596962839f03eafde6adc0ad7`）
 
 - **结论**：madmom / CREPE / BeatNet **不集成**；见 [`docs/PROVENANCE.md`](PROVENANCE.md) 第四节。
 - **代码**：`ai/optional_deep_backends.py`；`ai/worker.py` 在加载分轨后端前拒绝上述 `model_id`。
