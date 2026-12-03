@@ -16,6 +16,36 @@ from core.models import TempoEstimate
 logger = logging.getLogger(__name__)
 
 
+def _estimate_downbeat_offset_sec(env: np.ndarray, bpm: float, rate_hz: float) -> float:
+    """Pick phase within one beat that best aligns onset envelope peaks with the BPM grid."""
+    beat_period_frames = (60.0 / float(bpm)) * float(rate_hz)
+    if beat_period_frames < 1.5 or env.size < 8:
+        return 0.0
+    step = max(0.25, beat_period_frames / max(24, int(beat_period_frames * 2)))
+    best_off = 0.0
+    best_score = -1.0
+    off = 0.0
+    while off < beat_period_frames - 1e-6:
+        score = 0.0
+        hits = 0
+        k = 0
+        while True:
+            idx = int(round(off + k * beat_period_frames))
+            if idx >= env.shape[0]:
+                break
+            score += float(env[idx])
+            hits += 1
+            k += 1
+        if hits > 0:
+            score /= hits
+        if score > best_score:
+            best_score = score
+            best_off = off
+        off += step
+    beat_period_sec = 60.0 / float(bpm)
+    return float((best_off / rate_hz) % beat_period_sec)
+
+
 class TempoEstimator:
     """Estimates BPM from bounded sample-clock spectral-flux onset envelope."""
 
@@ -181,7 +211,14 @@ class TempoEstimator:
             )
 
         stability = "High" if raw_acf >= 0.35 else ("Medium" if raw_acf >= 0.2 else "Low")
-        est = TempoEstimate(bpm=bpm, stability=stability, confidence_score=raw_acf, alt_bpm=alt_bpm)
+        downbeat_offset_sec = _estimate_downbeat_offset_sec(env, bpm, self._rate_hz)
+        est = TempoEstimate(
+            bpm=bpm,
+            stability=stability,
+            confidence_score=raw_acf,
+            alt_bpm=alt_bpm,
+            downbeat_offset_sec=downbeat_offset_sec,
+        )
         with self._lock:
             self._cached_estimate = est
             self._frames_since_est = 0

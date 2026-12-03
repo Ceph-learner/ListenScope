@@ -601,6 +601,21 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "RESET // TRACK // 트랙 리셋",
         "ja": "RESET // TRACK // 曲変更リセット",
     },
+    "拍灯：与节拍器同步显示当前小节拍位；强拍为强调色，弱拍为次要色。节拍器停止时全部熄灭。": {
+        "en": "Beat lamps mirror the metronome's position in the bar; the downbeat uses the accent color. All lamps stay dim when the metronome is idle.",
+        "ko": "박등은 메트로놈의 마디 내 위치를 표시하며 강박은 강조색입니다. 메트로놈이 정지하면 모두 어둡게 표시됩니다.",
+        "ja": "拍灯はメトロノームの小節内位置を表示し、強拍はアクセント色です。停止中はすべて消灯表示になります。",
+    },
+    "敲击离散度: 需要更多点击": {
+        "en": "Tap spread: need more taps",
+        "ko": "타격 분산: 추가 탭 필요",
+        "ja": "タップばらつき: 追加タップが必要",
+    },
+    "| 敲击离散度: 需要更多点击": {
+        "en": "| Tap spread: need more taps",
+        "ko": "| 타격 분산: 추가 탭 필요",
+        "ja": "| タップばらつき: 追加タップが必要",
+    },
 }
 
 # Dynamic regex / fragment replacement rules for runtime-formatted labels and table cells.
@@ -1155,6 +1170,34 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
             "ko": r"| 대안: \1",
             "ja": r"| 候補: \1",
         },
+    ),
+    (
+        re.compile(r"^Tap x(\d+) \(继续点击\.\.\.\) \| 敲击离散度: 需要更多点击$"),
+        {
+            "en": r"Tap x\1 (keep tapping...) | Tap spread: need more taps",
+            "ko": r"Tap x\1 (계속 탭...) | 타격 분산: 추가 탭 필요",
+            "ja": r"Tap x\1 (タップ続行...) | タップばらつき: 追加タップが必要",
+        },
+    ),
+    (
+        re.compile(r"^Tap x(\d+) \(继续点击\.\.\.\)$"),
+        {"en": r"Tap x\1 (keep tapping...)", "ko": r"Tap x\1 (계속 탭...)", "ja": r"Tap x\1 (タップ続行...)"},
+    ),
+    (
+        re.compile(r"^Tap=([\d.]+) BPM \| 敲击离散度: ([\d.]+) ms$"),
+        {
+            "en": r"Tap=\1 BPM | Tap spread: \2 ms",
+            "ko": r"Tap=\1 BPM | 타격 분산: \2 ms",
+            "ja": r"Tap=\1 BPM | タップばらつき: \2 ms",
+        },
+    ),
+    (
+        re.compile(r"^Tap=([\d.]+) BPM$"),
+        {"en": r"Tap=\1 BPM", "ko": r"Tap=\1 BPM", "ja": r"Tap=\1 BPM"},
+    ),
+    (
+        re.compile(r"^已同步 ([\d.]+) BPM$"),
+        {"en": r"Synced \1 BPM", "ko": r"\1 BPM 동기화됨", "ja": r"\1 BPM を同期しました"},
     ),
 )
 
@@ -1807,29 +1850,29 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
     "BPM 节拍、主音高与音分偏差条": {
         "en": (
             "BPM Tempo, Dominant Pitch & Cents Deviation Meter",
-            "• BPM tracks onset autocorrelation peaks; click 'Sync BPM' to copy into the metronome.\n• Pitch displays the dominant fundamental note name, Hz, and cents tuning offset bar.",
+            "• BPM tracks onset autocorrelation peaks; click 'Sync BPM' to copy tempo and align downbeat phase into the metronome when phase data is available.\n• Beat lamps beside BPM show beats-per-bar; the downbeat lamp uses the accent color while the metronome runs.\n• Pitch displays the dominant fundamental note name, Hz, and cents tuning offset bar.",
         ),
         "ko": (
             "BPM 템포, 기본 음고 및 센트 편차 바",
-            "• BPM은 온셋 자기상관 피크로 속도를 추정하며 '감지 BPM 동기화'로 메트로놈에 즉시 적용할 수 있습니다.\n• 음고 미터는 현재 가장 뚜렷한 기음의 음명, Hz, 센트 편차를 실시간 표시합니다.",
+            "• BPM은 온셋 자기상관 피크로 속도를 추정하며 '감지 BPM 동기화'로 템포 및 가능 시 강박 위상을 메트로놈에 맞출 수 있습니다.\n• BPM 옆 박등은 마디 박수를 표시하며 메트로놈 실행 중 강박은 강조색으로 점등됩니다.\n• 음고 미터는 현재 가장 뚜렷한 기음의 음명, Hz, 센트 편차를 실시간 표시합니다.",
         ),
         "ja": (
             "BPMテンポ・基本ピッチ＆セント偏差バー",
-            "• BPMはオンセット自己相関ピークから推定し、「検出BPM同期」でメトロノームへ即反映できます。\n• ピッチメーターは最有力基音の音名・Hz・セント偏差をリアルタイム表示します。",
+            "• BPMはオンセット自己相関ピークから推定し、「検出BPM同期」でテンポと位相データがある場合は強拍位相もメトロノームに合わせます。\n• BPM横の拍灯は拍子を示し、メトロノーム稼働中は強拍がアクセント色で点灯します。\n• ピッチメーターは最有力基音の音名・Hz・セント偏差をリアルタイム表示します。",
         ),
     },
     "Tap 定速与纯 CPU 节拍器": {
         "en": (
             "Tap Tempo & Pure-CPU Metronome",
-            "Click 'Tap Tempo' two or more times to lock onto any groove. Both 'Overlay Click' and 'Count-In (1 Bar)' are synthesized purely on CPU and automatically follow 0.5x–1.25x speed changes.",
+            "Click 'Tap Tempo' two or more times to lock onto any groove; after four intervals the Tap status line shows spread in milliseconds. Both 'Overlay Click' and 'Count-In (1 Bar)' are synthesized purely on CPU and automatically follow 0.5x–1.25x speed changes.",
         ),
         "ko": (
             "탭 템포 및 순수 CPU 메트로놈",
-            "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정합니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 CPU 합성으로 0.5x–1.25x 배속 변화에 자동 동기화됩니다.",
+            "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정하며 4회 간격 후 타격 분산(ms)이 상태줄에 표시됩니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 CPU 합성으로 0.5x–1.25x 배속 변화에 자동 동기화됩니다.",
         ),
         "ja": (
             "Tapテンポ＆純CPUメトロノーム",
-            "「Tapテンポ」を2回以上押すと即座にBPMを算出します。再生連動クリックと1小節カウントインは純CPU合成で 0.5x–1.25x 変速にも自動追従します。",
+            "「Tapテンポ」を2回以上押すとBPMを算出し、4間隔後はタップばらつき(ms)を状態行に表示します。再生連動クリックと1小節カウントインは純CPU合成で 0.5x–1.25x 変速にも自動追従します。",
         ),
     },
     "独立 AI 分轨环境说明": {
