@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-arch-4-storage-threads-8c27`（Issue #74：统一后台线程生命周期与磁盘预算）
+- **当前分支与基线**：`cursor/p3-arch-4-storage-threads-8c27` @ `e765c1fa26f60f886aca17fbae914c78812f6a02`（Issue #74：统一后台线程生命周期与磁盘预算）
 - **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机实测**；线程 join 与磁盘清扫行为未在 Windows 上复测）
 
 ## Issue #74（P3-ARCH-4）
