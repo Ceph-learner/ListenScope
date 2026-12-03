@@ -86,3 +86,19 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #84 P3-UX-8 可视化扩展（实现 → 复审 → 返修）
+
+- **任务范围**：只做 GitHub Issue #84。未改 #77（该改动在另一分支 `cursor/p3-ux-1-shortcuts-8c27`）。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：贝斯 YIN F0 叠加、频闪音准条、8192 点显示用 FFT。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `790361f1aea4f8ce7e881b4356b23bfb371c1e52`。
+- **建议采纳与误报**：
+  - 采纳：频闪正音分原来往左滚；条纹周期与换行不一致，换行时图案跳动；F0 落在钢琴卷帘 0..1 视口外；截图没露出三个新控件；「8192 FFT」提示未进文案表，英文界面测试失败。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - 补上提示文案之前的全量 `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=line`：`4 failed, 483 passed, 12 skipped in 783.37s`。
+  - 其中 3 条是上述未翻译提示。补文案后这 3 条加 `tests/test_p3_ux8_visuals.py`：`14 passed in 4.53s`。
+  - 另一条失败仍是 `test_benchmark_cancel_event_and_chunk_stem_alignment` 的隔离子进程缺少 `scipy`，本提交未改该路径。
+- **下轮调度调整**：
+  - #84 交给审阅。不要和 #77 的快捷键分支同时改 `main.py` / `settings_store.py`。下一项仍选没有人占用的低优先级 Issue。

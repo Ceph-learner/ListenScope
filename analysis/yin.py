@@ -97,3 +97,38 @@ def yin_frame_f0(
     if not np.isfinite(freq) or freq < min_hz - 1.0 or freq > max_hz + 5.0 or conf < 0.50:
         return 0.0, 0.0
     return freq, conf
+
+
+def hz_to_midi_pitch(hz: float) -> float:
+    if not np.isfinite(hz) or hz <= 0.0:
+        return float("nan")
+    return float(69.0 + 12.0 * np.log2(hz / 440.0))
+
+
+def f0_overlay_plot_arrays(
+    f0_track: list[tuple[float, float]],
+    *,
+    gap_break_sec: float = 0.03,
+    transpose_semitones: int = 0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Build piano-roll Y series with NaN gaps; unvoiced frames must already be dropped from f0_track."""
+    if not f0_track:
+        return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
+    times: list[float] = []
+    mids: list[float] = []
+    prev_t: Optional[float] = None
+    semi = float(transpose_semitones)
+    for t_sec, hz in f0_track:
+        if hz <= 0.0 or not np.isfinite(hz):
+            continue
+        t = float(t_sec)
+        if prev_t is not None and t - prev_t > float(gap_break_sec):
+            times.append(t)
+            mids.append(float("nan"))
+        midi = hz_to_midi_pitch(hz)
+        if not np.isfinite(midi):
+            continue
+        times.append(t)
+        mids.append(midi + semi)
+        prev_t = t
+    return np.asarray(times, dtype=np.float64), np.asarray(mids, dtype=np.float64)

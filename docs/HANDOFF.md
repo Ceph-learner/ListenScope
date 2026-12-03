@@ -1,22 +1,19 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
-
-## 本轮已完成内容
-
-1. **Issue #31（Phase 1，30 条）**：已合并至 `main`（`d3d2edc`，PR #34）。
-2. **Issue #32（Phase 2A/2B/2C + `U-B34`）**：已合并至 `main`（`e4c49e8` / `86938ef` / `1601344` / `6fe01c5`）。
-3. **Issue #40（Phase 2D，Windows 实测回归修复 W1–W15）**：已合并至 `main`（`8285509`，PR #41，来源分支 `fix/review-p2d-windows` @ `8e1f220`）：
-   - **Round 1（W1–W9）**：默认输出设备热切换重连、托盘退出看门狗与 `_ACTIVE_SUBPROCS` 清理（含 `WasapiProcessLoopbackBackend.start()` 重置 `_closing`）、bass MIDI 八度鬼音后处理与 30–400 Hz 约束、系统动画开关同步、频谱自适应纵轴刻度与 `1093×566` `_history_box` 修复、Windows CI 6 项 pytest 失败修复、`windows-latest` offscreen CI 作业、Snap Layouts 延期说明、安全音频测试规格与 `core/version.py` 开发版本号。
-   - **Round 2（W10–W15 + W2 关闭按钮行为）**：`handle_ai_result` 枚举修复 + AST 守护 + `_on_ui_tick` 分队列异常隔离（W10）；新增冻结 `tests/bench/realistic_mix.py` 与 `baseline_6fe01c5_realistic.json`，`analysis/tempo.py` 调优后 `realistic_mix` BPM Acc1 `40.0% → 86.67%`、Acc2 `66.67% → 100.0%`、非节奏负样本 `100.0%` 返回 `None`，原有 `A-BENCH` 无退化（W11）；多声部 175 Hz 低通 + ×8 降采样低音回退与静音防误判（W12）；2×2 `ViewBox` 数据区高度 `>= 80 px`、默认精简 A/B、波形自动增益/固定 `±1` 切换按钮与 Chroma 秒轴（W13）；`close_behavior` 全链路持久化 + 设置页入口 + Inno Setup `CloseApplications/AppMutex`（W2）；AI 空闲低内存（2048–3072 MB）显示琥珀色「内存偏低」并留存 `docs/WINDOWS_TEST_REPORT.md`（W14）；水印/顶栏拉伸/SMTC 精简/轨名省略/页脚字距打磨（W15）。
-   - **Issue #37 R4-1 备注**：已补充发布时统一 `pyproject.toml`、`scripts/installer.iss` 和 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
-4. **测试与 CI 基线**：
-   - GitHub Actions Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073)（`8e1f220`）：`pytest`（`ubuntu-latest`，4m9s）与 `pytest-windows`（`windows-latest`，7m41s）双绿；
-   - `tests/test_review_phase2d.py`：`20 passed`；`tests/bench/` 冻结基准零退化。
-
-## 下一步计划
-
-1. 在目标机（Windows 11 + RTX 5060 Ti 8 GB + 16 GB RAM）按 [`docs/review/WINDOWS_RETEST.md`](review/WINDOWS_RETEST.md) 完成待实测项：**`W1`、`W2`、`W3`、`W5`、`W11`（本机音乐）、`W12`、`W13`（125%/150% 截图）、`W14`**。
-2. 真机全部通过后关闭 Issue #40、#31、#32，再按 Issue #37 进入发布准备（含 R4-1 统一 `1.1.0` 版本号）。
+- **日期**：2026-12-03（Asia/Shanghai）
+- **分支**：`cursor/p3-ux-8-visuals-8c27`
+- **证据提交**：`790361f1aea4f8ce7e881b4356b23bfb371c1e52`（功能与测试；本交接在其后的文档提交里）
+- **基线**：`main` @ `318f1122158aa29d003dea7c688af284f34c9758`
+- **目标**：Issue #84，P3-UX-8 可视化扩展
+- **结果**：
+  - 混音页钢琴卷帘可叠加贝斯 YIN `f0_track`，无声帧断开，视口会并入这条曲线的时间和 MIDI 音高。
+  - 和弦页音准条增加「频闪」：偏低向左、偏高向右，±5 音分内静止；条纹从 `left + shift - period` 起绘，换行不跳。
+  - 频谱页「8192 FFT」只改 CH-02 显示，实时分析仍是 4096。
+  - `settings.json` 可选字段 `fft_hi_res_display`、`pitch_strobe_mode`、`mixer_bass_f0_overlay`，缺省为关，`schema_version` 仍为 2。
+- **关键路径**：`analysis/fft.py`、`analysis/yin.py`、`analysis/stem_analyzer.py`、`analysis/worker.py`、`ui/mixer_widget.py`、`ui/chroma_widget.py`、`ui/spectrum_widget.py`、`core/settings_store.py`、`tests/test_p3_ux8_visuals.py`、`docs/review/screens/p3_ux8_visuals_light.png`、`docs/review/screens/p3_ux8_visuals_dark.png`
+- **测试**（Linux/offscreen，非 Windows 11 / 声卡 / GPU / exe）：
+  - 补提示文案前全量：`4 failed, 483 passed, 12 skipped in 783.37s`。3 条是「8192 FFT」提示未进文案表。
+  - 补文案后：`tests/test_p3_ux8_visuals.py` 与那 3 条 i18n 测试合计 `14 passed in 4.53s`。
+  - 剩余失败：`tests/test_audit3_regressions.py::test_benchmark_cancel_event_and_chunk_stem_alignment`，隔离子进程 `ModuleNotFoundError: scipy`。本 diff 未改该路径。
+- **未做**：#77 在分支 `cursor/p3-ux-1-shortcuts-8c27`，不要在本分支重做。频闪滚动速度未在 Windows 真机上看过。
+- **下一步**：审阅本分支的 PR。通过前不要并行改同一批 `main.py` 与 `core/settings_store.py`。

@@ -98,6 +98,9 @@ class AnalysisWorker:
         self._disp_interp_idx_arr = np.asarray(self._disp_interp_idx, dtype=np.intp)
         self._disp_interp_f_arr = self._disp_f[self._disp_interp_idx_arr] if self._disp_interp_idx else np.empty(0, dtype=np.float32)
 
+    def set_fft_hi_res_display(self, enabled: bool) -> None:
+        self.spectrum.set_display_hi_res(bool(enabled))
+
     @property
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive() and not self._stop_event.is_set()
@@ -424,22 +427,28 @@ class AnalysisWorker:
 
         tempo_est = self.tempo.maybe_estimate()
 
-        # Log-frequency 1/24-octave display resampling (dense bass bins + high-freq max-pooling)
-        fft_freqs = self.spectrum.fft_freqs
-        disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
-        if self._disp_interp_idx_arr.size > 0:
-            disp_db[self._disp_interp_idx_arr] = np.interp(
-                self._disp_interp_f_arr, fft_freqs, fft_db
-            ).astype(np.float32)
-        for out_i, lo_i, hi_i in self._disp_max_ranges:
-            disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+        if self.spectrum.display_hi_res:
+            snap_fft_freqs = self.spectrum.display_fft_freqs.tolist()
+            snap_fft_db = fft_db.tolist()
+        else:
+            # Log-frequency 1/24-octave display resampling (dense bass bins + high-freq max-pooling)
+            fft_freqs = self.spectrum.fft_freqs
+            disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
+            if self._disp_interp_idx_arr.size > 0:
+                disp_db[self._disp_interp_idx_arr] = np.interp(
+                    self._disp_interp_f_arr, fft_freqs, fft_db
+                ).astype(np.float32)
+            for out_i, lo_i, hi_i in self._disp_max_ranges:
+                disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+            snap_fft_freqs = self._disp_f_list
+            snap_fft_db = disp_db.tolist()
 
         snap = AnalysisSnapshot(
             timestamp=time.time(),
             waveform_min=wf_min.tolist(),
             waveform_max=wf_max.tolist(),
-            fft_freqs_hz=self._disp_f_list,
-            fft_db=disp_db.tolist(),
+            fft_freqs_hz=snap_fft_freqs,
+            fft_db=snap_fft_db,
             log_freqs_hz=self.spectrum.log_freqs.tolist(),
             log_spectrum_db=log_db.tolist(),
             chroma_12=chroma_12.tolist(),
