@@ -1,5 +1,21 @@
 # ListenScope 最近开发交接（HANDOFF）
 
+## Issue #73（P3-ARCH-3 共享内存 PCM IPC）
+
+- **日期**：2026-12-03
+- **分支**：`cursor/p3-arch-3-binary-ipc-8c27`（自 `origin/main`）
+- **变更摘要**：
+  - 新增 `core/pcm_transport.py`：`PcmSharedBuffer`、`register` / `release_name` / `release_all`，输入/输出分轨块以短 JSON 控制行 + `multiprocessing.shared_memory` 传输（无 base64、无 PyTorch）。
+  - `streaming/live_separator.py` 外部 `.venv-ai` worker 的大块 PCM 改走共享内存。输入段保留到同一 `seq` 的分轨回复被拷贝之后再 unlink。Worker 先 `close(unlink=False)` 再发送分轨控制行。保留 `os.dup`/`os.dup2` 与 `ready`/`stop`/`error` JSON 行。`_cleanup_worker_only` 调用 `release_all()`。
+  - `ai/job_manager.py`：`emergency_stop` 在终止 worker 与 IPC 清理后调用 `release_all()`。
+  - 新增 `tests/test_p3_arch3_pcm_transport.py`。
+- **Linux 验证**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_arch3_pcm_transport.py tests/test_review_phase2a.py::test_e15_live_separator_does_not_reuse_cleared_stop_event tests/test_audit_regressions.py::test_live_separator_nonblocking_benchmark_and_cancel_during_start tests/test_audit5_and_phase16.py::test_live_separator_ignores_malformed_ipc_payload tests/test_phase13_practice_and_hardening.py::test_audit2_live_separator_detects_unexpected_worker_death`
+  - 结果：**9 passed**
+- **Windows 备注**：共享内存急停/残留段清理 **未** 在 Windows 11 目标机实测。
+
+---
+
 - **日期**：2026-11-23
 - **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
 - **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）

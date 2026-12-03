@@ -12,7 +12,6 @@ Strict safeguards:
 from __future__ import annotations
 
 import argparse
-import base64
 from collections import deque
 from dataclasses import asdict
 import json
@@ -41,6 +40,14 @@ from audio.ring_buffer import FixedRingBuffer
 from core.config import AIConfig, AudioConfig, TargetHardwareSpec
 from core.models import LiveSeparationMetrics, ResourceStatus
 from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
+from core.pcm_transport import (
+    chunk_control_from_array,
+    read_chunk_control,
+    read_stem_reply,
+    release_all,
+    release_name,
+    stem_reply_control,
+)
 from core.resource_manager import ResourceManager
 from core.system_probe import (
     _probe_gpus_nvml,
@@ -139,7 +146,7 @@ def _live_worker_entry(
 
 
 def _external_worker_cli(config_json: Path) -> int:
-    """External `.venv-ai` live 2-stem worker communicating via JSON + base64 over stdin/stdout."""
+    """External `.venv-ai` live 2-stem worker: JSON control + shared-memory PCM over stdin/stdout."""
     sys.stdout.flush()
     sys.stderr.flush()
     ipc_fd = os.dup(1)
@@ -199,25 +206,22 @@ def _external_worker_cli(config_json: Path) -> int:
             if mtype != "chunk":
                 continue
 
+            if "shm" not in req:
+                continue
+            try:
+                chunk = read_chunk_control(req)
+            except Exception:
+                continue
             seq = int(req["seq"])
-            shape = tuple(int(x) for x in req["shape"])
-            raw = base64.b64decode(req["pcm_b64"])
-            chunk = np.frombuffer(raw, dtype=np.float32).reshape(shape)
             t0 = time.monotonic()
             stems = backend.separate_chunk(chunk, sample_rate)
             infer_sec = time.monotonic() - t0
             voc = np.asarray(stems["vocals"], dtype=np.float32)
             inst = np.asarray(stems["instrumental"], dtype=np.float32)
-            _send(
-                {
-                    "type": "chunk",
-                    "seq": seq,
-                    "shape": list(voc.shape),
-                    "infer_sec": infer_sec,
-                    "vocals_b64": base64.b64encode(voc.tobytes()).decode("ascii"),
-                    "instrumental_b64": base64.b64encode(inst.tobytes()).decode("ascii"),
-                }
-            )
+            ctrl, voc_buf, inst_buf = stem_reply_control(seq, voc, inst, infer_sec)
+            voc_buf.close(unlink=False)
+            inst_buf.close(unlink=False)
+            _send(ctrl)
         return 0
     except Exception as exc:
         _send({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
@@ -444,6 +448,8 @@ class ExperimentalLiveSeparator:
         req_q: queue.Queue[Any] = queue.Queue(maxsize=2)
         res_q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=4)
         run_stop = self._stop_event
+        pending_inputs_lock = threading.Lock()
+        pending_inputs: dict[int, str] = {}
 
         def _write_stdin() -> None:
             pipe = proc.stdin
@@ -460,19 +466,19 @@ class ExperimentalLiveSeparator:
                         pipe.flush()
                         break
                     seq, chunk_bytes, shape = item
-                    line = json.dumps(
-                        {
-                            "type": "chunk",
-                            "seq": int(seq),
-                            "shape": list(shape),
-                            "pcm_b64": base64.b64encode(chunk_bytes).decode("ascii"),
-                        }
-                    )
-                    pipe.write(line + "\n")
+                    pcm = np.frombuffer(chunk_bytes, dtype=np.float32).reshape(shape)
+                    ctrl, _buf = chunk_control_from_array(int(seq), pcm)
+                    with pending_inputs_lock:
+                        pending_inputs[int(seq)] = _buf.name
+                    pipe.write(json.dumps(ctrl) + "\n")
                     pipe.flush()
             except Exception:
                 pass
             finally:
+                with pending_inputs_lock:
+                    for name in pending_inputs.values():
+                        release_name(name)
+                    pending_inputs.clear()
                 try:
                     pipe.close()
                 except Exception:
@@ -502,15 +508,23 @@ class ExperimentalLiveSeparator:
                     mtype = msg.get("type")
                     if mtype == "chunk":
                         try:
-                            raw_shape = msg["shape"]
-                            decoded = {
-                                "type": "chunk",
-                                "seq": msg.get("seq"),
-                                "vocals": base64.b64decode(msg["vocals_b64"]),
-                                "instrumental": base64.b64decode(msg["instrumental_b64"]),
-                                "shape": tuple(int(x) for x in raw_shape),
-                                "infer_sec": float(msg.get("infer_sec", 0.0)),
-                            }
+                            if "vocals_shm" in msg and "instrumental_shm" in msg:
+                                voc, inst, seq, infer_sec = read_stem_reply(msg)
+                                with pending_inputs_lock:
+                                    input_name = pending_inputs.pop(seq, None)
+                                if input_name is not None:
+                                    release_name(input_name)
+                                decoded = {
+                                    "type": "chunk",
+                                    "seq": seq,
+                                    "vocals": voc.tobytes(),
+                                    "instrumental": inst.tobytes(),
+                                    "shape": voc.shape,
+                                    "infer_sec": infer_sec,
+                                }
+                            else:
+                                logger.warning("Ignoring malformed external live stdout chunk JSON")
+                                continue
                         except Exception:
                             logger.warning("Ignoring malformed external live stdout chunk JSON")
                             continue
@@ -1150,6 +1164,7 @@ class ExperimentalLiveSeparator:
                 pass
 
     def _cleanup_worker_only(self) -> None:
+        release_all()
         if self._proc_stop_ev is not None:
             try:
                 self._proc_stop_ev.set()
