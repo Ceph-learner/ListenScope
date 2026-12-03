@@ -102,12 +102,17 @@ def _dp_beat_score(
     return float(dp[end]) / max(1, len(idxs)), beat_frames
 
 
-def _acf_period_hint(env: np.ndarray, rate_hz: float, min_bpm: float, max_bpm: float) -> tuple[float, float, float]:
-    """Return (refined_lag_frames, raw_acf_peak, acf_prominence)."""
+def _acf_core(
+    env: np.ndarray, rate_hz: float, min_bpm: float, max_bpm: float, *, half_tempo_disambiguate: bool
+) -> tuple[float, float, float, float, int, int]:
+    """
+    Return (refined_lag, raw_acf, acf_prominence, best_rel, min_lag, max_lag) on smoothed env.
+    refined_lag is 0 when unusable.
+    """
     centered = env - float(np.mean(env))
     energy = float(np.dot(centered, centered))
     if energy < 1e-6:
-        return 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0, 0, 0
 
     n_fft = 1 << (2 * centered.size - 1).bit_length()
     spec = np.fft.rfft(centered, n=n_fft)
@@ -117,7 +122,7 @@ def _acf_period_hint(env: np.ndarray, rate_hz: float, min_bpm: float, max_bpm: f
     min_lag = max(2, int(round((60.0 / max_bpm) * rate_hz)))
     max_lag = min(acf.shape[0] - 1, int(round((60.0 / min_bpm) * rate_hz)))
     if max_lag <= min_lag:
-        return 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0, min_lag, max_lag
 
     lags = np.arange(min_lag, max_lag + 1, dtype=np.float32)
     bpms = 60.0 * rate_hz / lags
@@ -132,6 +137,20 @@ def _acf_period_hint(env: np.ndarray, rate_hz: float, min_bpm: float, max_bpm: f
     raw_acf = float(acf[best_lag])
     acf_prominence = raw_acf - float(np.median(acf_slice))
 
+    if half_tempo_disambiguate:
+        cand_bpm = 60.0 * rate_hz / max(1, best_lag)
+        if cand_bpm < 95.0:
+            half_lag = int(round(best_lag * 0.5))
+            if min_lag <= half_lag <= max_lag:
+                lo_h = max(min_lag, half_lag - 1)
+                hi_h = min(max_lag, half_lag + 1)
+                sub_rel = lo_h + int(np.argmax(acf[lo_h : hi_h + 1]))
+                sub_acf = float(acf[sub_rel])
+                if (cand_bpm < 68.0 and sub_acf >= 0.06) or (sub_acf >= max(0.12, 0.35 * raw_acf)):
+                    best_lag = sub_rel
+                    best_rel = best_lag - min_lag
+                    raw_acf = float(acf[best_lag])
+
     refined_lag = float(best_lag)
     if 0 < best_rel < weighted.shape[0] - 1:
         y0, y1, y2 = float(weighted[best_rel - 1]), float(weighted[best_rel]), float(weighted[best_rel + 1])
@@ -140,7 +159,95 @@ def _acf_period_hint(env: np.ndarray, rate_hz: float, min_bpm: float, max_bpm: f
             delta = max(-0.5, min(0.5, 0.5 * (y0 - y2) / denom))
             refined_lag += delta
 
+    return refined_lag, raw_acf, acf_prominence, float(best_rel), min_lag, max_lag
+
+
+def _acf_period_hint(env: np.ndarray, rate_hz: float, min_bpm: float, max_bpm: float) -> tuple[float, float, float]:
+    """Return (refined_lag_frames, raw_acf_peak, acf_prominence)."""
+    refined_lag, raw_acf, acf_prominence, _, _, _ = _acf_core(
+        env, rate_hz, min_bpm, max_bpm, half_tempo_disambiguate=False
+    )
     return refined_lag, raw_acf, acf_prominence
+
+
+def _acf_bpm_from_envelope(
+    env: np.ndarray,
+    rate_hz: float,
+    *,
+    min_bpm: float,
+    max_bpm: float,
+) -> tuple[Optional[float], float, float, Optional[float]]:
+    """Legacy peakiness ACF BPM with half-tempo disambiguation (main-branch estimate path)."""
+    arr = np.asarray(env, dtype=np.float32)
+    if arr.size >= 3:
+        arr = np.convolve(arr, np.array([0.25, 0.5, 0.25], dtype=np.float32), mode="same")
+
+    centered = arr - float(np.mean(arr))
+    energy = float(np.dot(centered, centered))
+    if energy < 1e-6:
+        return None, 0.0, 0.0, None
+
+    n_fft = 1 << (2 * centered.size - 1).bit_length()
+    spec = np.fft.rfft(centered, n=n_fft)
+    acf = np.fft.irfft(np.square(np.abs(spec)), n=n_fft)[: centered.size]
+    acf = acf / max(energy, 1e-9)
+
+    min_lag = max(2, int(round((60.0 / max_bpm) * rate_hz)))
+    max_lag = min(acf.shape[0] - 1, int(round((60.0 / min_bpm) * rate_hz)))
+    if max_lag <= min_lag:
+        return None, 0.0, 0.0, None
+
+    lags = np.arange(min_lag, max_lag + 1, dtype=np.float32)
+    bpms = 60.0 * rate_hz / lags
+    prior = np.maximum(
+        np.exp(-0.5 * (np.log2(bpms / 100.0) / 0.45) ** 2),
+        0.8 * np.exp(-0.5 * (np.log2(bpms / 170.0) / 0.15) ** 2),
+    ).astype(np.float32)
+    acf_slice = acf[min_lag : max_lag + 1]
+    weighted = acf_slice * prior
+    best_rel = int(np.argmax(weighted))
+    best_lag = min_lag + best_rel
+    raw_acf = float(acf[best_lag])
+    acf_prominence = raw_acf - float(np.median(acf_slice))
+
+    if raw_acf < 0.12 or acf_prominence < 0.08:
+        return None, raw_acf, acf_prominence, None
+
+    cand_bpm = 60.0 * rate_hz / max(1, best_lag)
+    if cand_bpm < 95.0:
+        half_lag = int(round(best_lag * 0.5))
+        if min_lag <= half_lag <= max_lag:
+            lo_h = max(min_lag, half_lag - 1)
+            hi_h = min(max_lag, half_lag + 1)
+            sub_rel = lo_h + int(np.argmax(acf[lo_h : hi_h + 1]))
+            sub_acf = float(acf[sub_rel])
+            if (cand_bpm < 68.0 and sub_acf >= 0.06) or (sub_acf >= max(0.12, 0.35 * raw_acf)):
+                best_lag = sub_rel
+                best_rel = best_lag - min_lag
+                raw_acf = float(acf[best_lag])
+
+    refined_lag = float(best_lag)
+    if 0 < best_rel < weighted.shape[0] - 1:
+        y0, y1, y2 = float(weighted[best_rel - 1]), float(weighted[best_rel]), float(weighted[best_rel + 1])
+        denom = y0 - 2.0 * y1 + y2
+        if abs(denom) > 1e-9:
+            delta = max(-0.5, min(0.5, 0.5 * (y0 - y2) / denom))
+            refined_lag += delta
+
+    bpm = round(60.0 * rate_hz / max(1.0, refined_lag), 1)
+    alt_bpm: Optional[float] = None
+    if bpm * 2.0 <= max_bpm:
+        alt_bpm = round(bpm * 2.0, 1)
+    elif bpm * 0.5 >= min_bpm:
+        alt_bpm = round(bpm * 0.5, 1)
+    return bpm, raw_acf, acf_prominence, alt_bpm
+
+
+def _bpms_agree_within_pct(a: float, b: float, pct: float = 0.04) -> bool:
+    if a <= 0 or b <= 0:
+        return False
+    ref = max(a, b)
+    return abs(a - b) / ref <= pct
 
 
 def track_beats_from_onset_envelope(
@@ -294,44 +401,61 @@ class TempoEstimator:
                 self._frames_since_est = 0
             return est
 
-        bpm, beat_times, downbeat, conf = track_beats_from_onset_envelope(
+        dp_bpm, beat_times, downbeat, conf = track_beats_from_onset_envelope(
             env,
             self._rate_hz,
             min_bpm=self.min_bpm,
             max_bpm=self.max_bpm,
         )
 
-        if bpm is None:
-            est = TempoEstimate(bpm=None, stability="Unknown", confidence_score=conf, alt_bpm=None)
+        acf_bpm, raw_acf, _acf_prom, acf_alt = _acf_bpm_from_envelope(
+            env,
+            self._rate_hz,
+            min_bpm=self.min_bpm,
+            max_bpm=self.max_bpm,
+        )
+
+        if dp_bpm is None and acf_bpm is None:
+            est = TempoEstimate(bpm=None, stability="Unknown", confidence_score=max(conf, raw_acf), alt_bpm=None)
             with self._lock:
                 self._cached_estimate = est
                 self._last_beat_times_sec = beat_times
                 self._frames_since_est = 0
             return est
 
-        alt_bpm: Optional[float] = None
-        if bpm * 2.0 <= self.max_bpm:
-            alt_bpm = round(bpm * 2.0, 1)
-        elif bpm * 0.5 >= self.min_bpm:
-            alt_bpm = round(bpm * 0.5, 1)
+        if acf_bpm is None or (dp_bpm is not None and _bpms_agree_within_pct(dp_bpm, acf_bpm)):
+            report_bpm = dp_bpm if dp_bpm is not None else acf_bpm
+            alt_bpm: Optional[float] = None
+            if report_bpm is not None:
+                if report_bpm * 2.0 <= self.max_bpm:
+                    alt_bpm = round(report_bpm * 2.0, 1)
+                elif report_bpm * 0.5 >= self.min_bpm:
+                    alt_bpm = round(report_bpm * 0.5, 1)
+            conf_score = conf
+        else:
+            report_bpm = acf_bpm
+            alt_bpm = acf_alt
+            conf_score = max(conf, raw_acf)
 
         now = time.monotonic()
         if now - self._last_debug_log_ts >= 5.0:
             self._last_debug_log_ts = now
             logger.debug(
-                "TempoEstimator: peakiness=%.2f conf=%.3f bpm=%.1f alt_bpm=%s beats=%d",
+                "TempoEstimator: peakiness=%.2f conf=%.3f dp_bpm=%s acf_bpm=%s report=%.1f alt_bpm=%s beats=%d",
                 peakiness,
-                conf,
-                bpm,
+                conf_score,
+                dp_bpm,
+                acf_bpm,
+                report_bpm,
                 alt_bpm,
                 int(beat_times.size),
             )
 
-        stability = "High" if conf >= 0.35 else ("Medium" if conf >= 0.2 else "Low")
+        stability = "High" if conf_score >= 0.35 else ("Medium" if conf_score >= 0.2 else "Low")
         est = TempoEstimate(
-            bpm=bpm,
+            bpm=report_bpm,
             stability=stability,
-            confidence_score=conf,
+            confidence_score=conf_score,
             alt_bpm=alt_bpm,
             downbeat_offset_sec=downbeat,
         )
