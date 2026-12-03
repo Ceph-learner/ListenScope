@@ -68,6 +68,14 @@
 - **下轮调度调整**：
   - Phase 2 全部云端开发与复审收官，暂停推进 Phase 3，转入目标机 Windows 11 统一实测 [WINDOWS_RETEST.md](review/WINDOWS_RETEST.md)。
 
+## 2026-12-03｜Issue #75 P3-I18N 第二批 UI（`bind_tr` / `tr_key`）
+
+- **任务范围**：Issue #75 第二批：`ui/spectrum_widget.py`、`ui/chroma_widget.py`、`ui/resource_widget.py` 迁移至 `bind_tr`（静态）+ `tr_key`（动态刷新）；新增 `core/i18n_named_keys_batch2.py`（**194** 条）；合并至 `_NAMED_TR_KEYS`；扩展 `tests/test_p3_i18n_tr_keys.py` AST 覆盖；`test_review_phase2g` 跳过 batch2 数据文件。
+- **模型**：`composer-2.5`
+- **测试结果（Linux/offscreen）**：上述测试加上主窗口英文/韩文漏译检查 → **16 passed**。
+- **复审**：补上缺失的 `chroma.sep.mid`；改掉英文被抽空的低内存提示，以及几条日文仍是中文的句子。色度动态标签重新经过 `translate_text`，否则分析器给出的中文关系说明会在英文界面漏出。
+- **Windows 目标机**：未验证。
+
 ## 2026-12-03｜Issue #75 P3-I18N 第一批（`tr_key` / `tr_status`）
 
 - **任务范围**：Issue #75 第一批：`main.py` 横幅/状态文案与 `ui/chord_practice.py` 迁移至 `tr_key()`；新增 `tr_status()` 与 `core/i18n_named_keys_batch1.py`（251 条四语文案）。

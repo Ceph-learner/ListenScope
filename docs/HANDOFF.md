@@ -1,7 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-8c27` @ `a87fa2ecc1918824ea6cd570a726f6f3e733e22f`（Issue #75 第一批）
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-ui-8c27`（工作区未提交；Issue #75 第二批 UI 迁移进行中；基于 `bind_tr` / `tr_key`）
+
+## Issue #75 第二批（`bind_tr` + `tr_key`，spectrum / chroma / resource）
+
+- **范围**：`bind_tr` 会在切换语言时按键重刷静态文案。`core/i18n_named_keys_batch2.py` 有 **195** 条四语键。频谱、色度和资源页的静态文案用 `bind_tr`，分析刷新用 `tr_key`。动态色度标签仍走原来的 `translate_text`，避免分析器里的中文说明在英文界面漏出。
+- **Linux/offscreen 验证**：键表门禁、中文覆盖扫描、英文漏译扫描、色度音高显示，以及主窗口四种语言漏译检查 → **16 passed**。Windows 11 目标机未验证。
 
 ## Issue #75 第一批（`tr_key` / `tr_status`）
 

@@ -21,7 +21,7 @@ from analysis.chords import (
 from analysis.chroma import PITCH_CLASSES
 from audio.drum_preview import DrumPreviewPlayer
 from audio.metronome import TapTempoTracker
-from core.i18n import get_current_language, set_i18n_text, translate_text
+from core.i18n import bind_tr, get_current_language, set_i18n_text, tr, tr_key, tr_status, translate_text
 from core.models import AnalysisSnapshot
 from ui.appearance import apply_plot_appearance, set_widget_tone
 from ui.chord_practice import ChordPracticeDialog
@@ -41,18 +41,18 @@ from ui.acid_style import (
 
 
 TRANSPOSE_PRESETS: list[tuple[str, int]] = [
-    ("原调 / 实音 (0)", 0),
-    ("Capo 1 (-1 半音指型)", -1),
-    ("Capo 2 (-2 半音指型)", -2),
-    ("Capo 3 (-3 半音指型)", -3),
-    ("Capo 4 (-4 半音指型)", -4),
-    ("Capo 5 (-5 半音指型)", -5),
-    ("Capo 6 (-6 半音指型)", -6),
-    ("Capo 7 (-7 半音指型)", -7),
-    ("降半音 / Eb调弦 (+1)", 1),
-    ("降B乐器 (+2: 小号/单簧管)", 2),
-    ("F调圆号 (+7)", 7),
-    ("降E乐器 (+9: 中音萨克斯)", 9),
+    (tr_key("chroma.concert_pitch_0"), 0),
+    (tr_key("chroma.capo_1_1_st_shape"), -1),
+    (tr_key("chroma.capo_2_2_st_shape"), -2),
+    (tr_key("chroma.capo_3_3_st_shape"), -3),
+    (tr_key("chroma.capo_4_4_st_shape"), -4),
+    (tr_key("chroma.capo_5_5_st_shape"), -5),
+    (tr_key("chroma.capo_6_6_st_shape"), -6),
+    (tr_key("chroma.capo_7_7_st_shape"), -7),
+    (tr_key("chroma.half_step_down_eb_1"), 1),
+    (tr_key("chroma.bb_instrument_2_trumpet_clarinet"), 2),
+    (tr_key("chroma.f_horn_7"), 7),
+    (tr_key("chroma.eb_instrument_9_alto_sax"), 9),
 ]
 
 from analysis.chords import format_key_display as _format_key_display
@@ -345,21 +345,19 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._chord_l = chord_l
         chord_l.setContentsMargins(10, 6, 10, 6)
         chord_l.setSpacing(3)
-        chord_hdr = TelemetryHeader("CHORD // 01", "和弦推测", badge_text="MAJ / MIN")
+        chord_hdr = TelemetryHeader("CHORD // 01", tr_key("chroma.card.chord_inference"), badge_text="MAJ / MIN")
         self._chord_hdr = chord_hdr
         chord_hdr.add_right_widget(
             HelpBadge(
-                "实时和弦推测与稳定度",
-                "• <b>识别原理</b>：基于 12 音级色度向量与 24 个大/小三和弦模板进行余弦相关匹配。<br/>"
-                "• <b>相对级数</b>：自动计算当前和弦在主调中的罗马数字级数（如 C 大调下 Am 为 vi 级）。<br/>"
-                "• <b>相关度与差值</b>：相关度越接近 1.0、与第二候选差值越大，代表和弦越清晰稳定（右侧点阵亮起更多格）。",
+                tr_key("chroma.help.realtime_chord_estimation_stability"),
+tr_key("chroma.help.chord_body"),
             )
         )
         chord_l.addWidget(chord_hdr)
         chord_hero_row = QtWidgets.QHBoxLayout()
         chord_hero_row.setContentsMargins(0, 0, 0, 0)
         chord_hero_row.setSpacing(8)
-        self.chord_primary_lbl = QtWidgets.QLabel("N (静音)")
+        self.chord_primary_lbl = QtWidgets.QLabel(tr_key("chroma.n_silent"))
         self.chord_primary_lbl.setObjectName("chromaPrimary")
         self.chord_echo_lbl = QtWidgets.QLabel("")
         self.chord_echo_lbl.setObjectName("chromaEcho")
@@ -370,16 +368,16 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         chord_hero_row.addWidget(self.chord_echo_lbl)
         chord_hero_row.addStretch(1)
         chord_hero_row.addWidget(self._chord_dots)
-        self.chord_tones_lbl = QtWidgets.QLabel("构成音: -")
+        self.chord_tones_lbl = QtWidgets.QLabel(tr_key("chroma.label.tones_dash"))
         self.chord_tones_lbl.setObjectName("chromaSubtle")
-        self.chord_degree_lbl = QtWidgets.QLabel("相对级数: -")
+        self.chord_degree_lbl = QtWidgets.QLabel(tr_key("chroma.label.degree_dash"))
         self.chord_degree_lbl.setObjectName("chromaSubtle")
         tones_deg_row = QtWidgets.QHBoxLayout()
         tones_deg_row.setContentsMargins(0, 0, 0, 0)
         tones_deg_row.setSpacing(10)
         tones_deg_row.addWidget(self.chord_tones_lbl, 3)
         tones_deg_row.addWidget(self.chord_degree_lbl, 2)
-        self.chord_secondary_lbl = QtWidgets.QLabel("第二候选: -")
+        self.chord_secondary_lbl = QtWidgets.QLabel(tr_key("chroma.label.second_dash"))
         self.chord_secondary_lbl.setObjectName("chromaCaption")
         self.chord_stability_lbl = QtWidgets.QLabel("Silent")
         self.chord_stability_lbl.setObjectName("chromaCaption")
@@ -405,14 +403,12 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._key_l = key_l
         key_l.setContentsMargins(10, 6, 10, 6)
         key_l.setSpacing(3)
-        key_hdr = TelemetryHeader("TONALITY // 02", "调性推测", badge_text="K-S WINDOW")
+        key_hdr = TelemetryHeader("TONALITY // 02", tr_key("chroma.card.key_inference"), badge_text="K-S WINDOW")
         self._key_hdr = key_hdr
         key_hdr.add_right_widget(
             HelpBadge(
-                "K-S 滑动窗口调性推测与转调预警",
-                "• <b>算法</b>：采用 Krumhansl-Schmuckler 认知音级轮廓算法，在最近约 15–30 秒滑动窗口内累积色度分布估算全局主调。<br/>"
-                "• <b>关系大小调</b>：如 C major 与 A minor 共用相同自然音阶，第二候选会提示关系调或平行调。<br/>"
-                "• <b>[可能转调]</b>：当近期窗口与长窗口调性发生显著偏移时自动高亮提醒，谨防歌曲中途升调/转调。",
+                tr_key("chroma.help.k_s_sliding_window_key_estimation_modulation_alert"),
+tr_key("chroma.help.key_body"),
             )
         )
         key_l.addWidget(key_hdr)
@@ -425,14 +421,14 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._dot_matrices.append(self._key_dots)
         key_hero_row.addWidget(self.key_primary_lbl, 1)
         key_hero_row.addWidget(self._key_dots)
-        self.key_secondary_lbl = QtWidgets.QLabel("第二候选: -")
+        self.key_secondary_lbl = QtWidgets.QLabel(tr_key("chroma.label.second_dash"))
         self.key_secondary_lbl.setObjectName("chromaSubtle")
-        self.key_relation_lbl = QtWidgets.QLabel("Insufficient · 等待音频")
+        self.key_relation_lbl = QtWidgets.QLabel(tr_key("chroma.insufficient_waiting_for_audio"))
         self.key_relation_lbl.setObjectName("chromaCaption")
         self.key_relation_lbl.setWordWrap(True)
         self.key_relation_lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Minimum)
         self.key_sig_note_lbl = QtWidgets.QLabel(
-            "说明: 调性中心(Key)与调号(Key Signature)并不完全等同，关系大小调/调式混合可能共用调号。"
+            tr_key("chroma.note_key_center_differs_from_key_signature_relative_majo")
         )
         self.key_sig_note_lbl.setWordWrap(True)
         self.key_sig_note_lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Minimum)
@@ -457,14 +453,12 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._rhythm_l = rhythm_l
         rhythm_l.setContentsMargins(10, 6, 10, 6)
         rhythm_l.setSpacing(5)
-        rhythm_hdr = TelemetryHeader("TEMPO & PITCH // 03", "节拍 · 音高 · CPU 节拍器", badge_text="SYNTH CLICK")
+        rhythm_hdr = TelemetryHeader("TEMPO & PITCH // 03", tr_key("chroma.card.rhythm_pitch_metronome"), badge_text="SYNTH CLICK")
         self._rhythm_hdr = rhythm_hdr
         rhythm_hdr.add_right_widget(
             HelpBadge(
-                "BPM 节拍、主音高与音分偏差条",
-                "• <b>BPM 速度</b>：基于瞬态包络自相关峰值估算歌曲速度，点击「同步检测BPM」可一键赋给节拍器。<br/>"
-                "• <b>主音高与 MIDI 编号</b>：实时输出当前最显著基频的音名、MIDI 编号、赫兹频率及音分偏差 (cents)。<br/>"
-                "• <b>音分校准尺</b>：中心为 0c 标准音高（±5c 内绿色精准、±20c 内黄色微偏、>20c 红色偏离）。",
+                tr_key("chroma.help.bpm_tempo_dominant_pitch_cents_deviation_meter"),
+tr_key("chroma.help.rhythm_body"),
             )
         )
         rhythm_l.addWidget(rhythm_hdr)
@@ -477,14 +471,14 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.bpm_lbl = QtWidgets.QLabel("BPM: Unknown")
         self.bpm_lbl.setObjectName("chromaWarnHero")
         self.tempo_half_btn = QtWidgets.QPushButton("÷2")
-        self.tempo_half_btn.setToolTip("显示与同步半速 BPM (÷2，不改分析器内部状态)")
+        self.tempo_half_btn.setToolTip(tr_key("chroma.display_sync_half_time_bpm_2_without_altering_analyzer_s"))
         self.tempo_half_btn.setFixedWidth(34)
         self.tempo_half_btn.clicked.connect(lambda: self._scale_tempo_display(0.5))
         self.tempo_double_btn = QtWidgets.QPushButton("×2")
-        self.tempo_double_btn.setToolTip("显示与同步倍速 BPM (×2，不改分析器内部状态)")
+        self.tempo_double_btn.setToolTip(tr_key("chroma.display_sync_double_time_bpm_2_without_altering_analyzer"))
         self.tempo_double_btn.setFixedWidth(34)
         self.tempo_double_btn.clicked.connect(lambda: self._scale_tempo_display(2.0))
-        self.bpm_stab_lbl = ElidedLabel("节拍稳定度: Unknown")
+        self.bpm_stab_lbl = ElidedLabel(tr_key("chroma.tempo_stability_unknown"))
         self.bpm_stab_lbl.setObjectName("chromaCaption")
         self._bpm_dots = DotMatrixWidget(0, 5)
         self._dot_matrices.append(self._bpm_dots)
@@ -496,7 +490,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
 
         pitch_row = QtWidgets.QHBoxLayout()
         pitch_row.setSpacing(6)
-        self.pitch_lbl = ElidedLabel("主音高: -")
+        self.pitch_lbl = ElidedLabel(tr_key("chroma.pitch.elided_prefix"))
         self.pitch_lbl.setObjectName("chromaSubtle")
         self.pitch_lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         self.tuning_bar = TuningCentsBar()
@@ -505,10 +499,10 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
 
         met_row = QtWidgets.QHBoxLayout()
         met_row.setSpacing(6)
-        self.tap_tempo_btn = QtWidgets.QPushButton("Tap 定速")
+        self.tap_tempo_btn = QtWidgets.QPushButton(tr_key("chroma.tap_tempo"))
         self.tap_tempo_btn.clicked.connect(self._on_tap_tempo_clicked)
 
-        self.adopt_bpm_btn = QtWidgets.QPushButton("同步检测BPM")
+        self.adopt_bpm_btn = QtWidgets.QPushButton(tr_key("chroma.sync_bpm"))
         self.adopt_bpm_btn.setEnabled(False)
         self.adopt_bpm_btn.clicked.connect(self._on_adopt_bpm_clicked)
 
@@ -528,13 +522,13 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             lambda: self.metronome_beats_changed.emit(int(self.metronome_sig_combo.currentData() or 4))
         )
 
-        self.metronome_overlay_chk = QtWidgets.QCheckBox("随播节拍器")
+        self.metronome_overlay_chk = QtWidgets.QCheckBox(tr_key("chroma.overlay_click"))
         self.metronome_overlay_chk.toggled.connect(self.metronome_overlay_toggled.emit)
 
-        self.metronome_count_in_chk = QtWidgets.QCheckBox("预备拍 (1小节)")
+        self.metronome_count_in_chk = QtWidgets.QCheckBox(tr_key("chroma.count_in_1_bar"))
         self.metronome_count_in_chk.toggled.connect(self.metronome_count_in_toggled.emit)
 
-        self.metronome_standalone_btn = QtWidgets.QPushButton("独立节拍器")
+        self.metronome_standalone_btn = QtWidgets.QPushButton(tr_key("chroma.standalone_click"))
         self.metronome_standalone_btn.setCheckable(True)
         self.metronome_standalone_btn.toggled.connect(self.metronome_standalone_toggled.emit)
 
@@ -543,7 +537,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.metronome_vol_slider.setValue(70)
         self.metronome_vol_slider.setMinimumWidth(80)
         self.metronome_vol_slider.setMaximumWidth(120)
-        self.metronome_vol_lbl = QtWidgets.QLabel("音量: 70%")
+        self.metronome_vol_lbl = QtWidgets.QLabel(tr_key("chroma.vol_70"))
         self.metronome_vol_lbl.setMinimumWidth(68)
         self.metronome_vol_slider.valueChanged.connect(self._on_metronome_vol_slider_changed)
 
@@ -552,8 +546,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         met_row.addWidget(self.metronome_bpm_spin)
         met_row.addWidget(self.metronome_sig_combo)
         self._met_help_badge = HelpBadge(
-            "Tap 定速与纯 CPU 节拍器",
-            "连续点击「Tap 定速」两次以上即可估算速度；「随播节拍器」与「预备拍」均纯 CPU 混音合成，支持 0.5×–1.25× 变速同速跟随。",
+            tr_key("chroma.help.tap_tempo_pure_cpu_metronome"),
+            tr_key("chroma.help.metronome_body"),
         )
         met_row.addWidget(self._met_help_badge)
 
@@ -585,7 +579,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         prog_bar = QtWidgets.QHBoxLayout()
         self._prog_bar = prog_bar
         prog_bar.setSpacing(8)
-        self.chord_progression_lbl = MarqueeLabel("最近和弦进行 (最多 12 步): -")
+        self.chord_progression_lbl = MarqueeLabel(tr_key("chroma.recent_progression_12_steps"))
         self.chord_progression_lbl.setObjectName("chromaProgression")
         self.chord_progression_lbl.setWordWrap(False)
         self.chord_progression_lbl.setSizePolicy(
@@ -594,9 +588,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         )
         self.progression_mode_combo = QtWidgets.QComboBox()
         self.progression_mode_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
-        for label, value in (("和弦名", "chords"), ("罗马数字", "degrees"), ("和弦名与级数", "both")):
-            self.progression_mode_combo.addItem(label, value)
-        self.progression_mode_combo.setAccessibleName("最近和弦进行显示方式")
+        for label_key, value in (("chroma.progression_mode.chords", "chords"), ("chroma.progression_mode.degrees", "degrees"), ("chroma.progression_mode.both", "both")):
+            self.progression_mode_combo.addItem(tr_key(label_key), value)
+        self.progression_mode_combo.setAccessibleName(tr_key("chroma.recent_progression_display_mode"))
         self.progression_mode_combo.currentIndexChanged.connect(self._on_progression_mode_changed)
 
         self.transpose_combo = QtWidgets.QComboBox()
@@ -605,36 +599,37 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self.transpose_combo.addItem(lbl, semi)
         self.transpose_combo.currentIndexChanged.connect(self._on_transpose_changed)
 
-        self.auto_reset_chk = QtWidgets.QCheckBox("自动切歌重置")
+        self.auto_reset_chk = QtWidgets.QCheckBox(tr_key("chroma.auto_track_reset"))
         self.auto_reset_chk.setChecked(True)
         self.auto_reset_chk.toggled.connect(self.auto_reset_toggled.emit)
 
-        self.reset_harmony_btn = QtWidgets.QPushButton("换歌重置 (和弦/调性/BPM)")
+        self.reset_harmony_btn = QtWidgets.QPushButton()
+        bind_tr(self.reset_harmony_btn, "chroma.btn.reset_harmony_full")
         self.reset_harmony_btn.clicked.connect(self._on_reset_clicked)
         prog_bar.addWidget(self.chord_progression_lbl, 1)
         prog_bar.addWidget(self.progression_mode_combo)
         self._prog_help_badge = HelpBadge(
-            "最近和弦进行与练习和弦工作流",
-            "• <b>最近和弦进行</b>：记录最近 12 次稳定和弦切换轨迹。选择「和弦名与级数」时会以单行紧凑格式（如 <code>C[I] → G[V] → Am[vi]</code>）呈现，鼠标悬停可查看完整 12 步历史，绝不折行撑乱界面。<br/>"
-            "• <b>练习和弦</b>：点击右侧按钮可将当前识别到的和弦与调性快照带入和弦练习台，自动匹配常见套路（如卡农、4536251）、支持本地合成试听并导出 Cubase 标准 MIDI。",
+            tr_key("chroma.help.recent_chord_progression_practice_workflow"),
+tr_key("chroma.help.progression_body"),
         )
         prog_bar.addWidget(self._prog_help_badge)
-        self.practice_chords_btn = QtWidgets.QPushButton("练习和弦")
+        self.practice_chords_btn = QtWidgets.QPushButton()
+        bind_tr(self.practice_chords_btn, "chroma.btn.chord_practice")
         self.practice_chords_btn.setObjectName("analysisAction")
         self.practice_chords_btn.clicked.connect(self._open_chord_practice)
         prog_bar.addWidget(self.practice_chords_btn)
         root.addLayout(prog_bar)
 
         self.transpose_combo.setToolTip(
-            "移调 / Capo 与转调保护：Capo/移调仅改变和弦、调性与记谱提示的指型展示，底层检测始终锚定实音与实际 MIDI 音高，避免转调后错位；遇到转调歌曲时「调性推测」卡片会亮出 [可能转调] 警告。"
+            tr_key("chroma.transpose_capo_changes_chord_key_display_shapes_while_ke")
         )
         self.auto_reset_chk.setToolTip(
-            "SMTC 自动切歌重置：仅当 Windows 媒体会话 (SMTC) 连续两次确认目标播放器切换了新曲目时，才自动清空和弦轨迹、调性窗口与 BPM，暂停/拖动进度条不会误重置。"
+            tr_key("chroma.smtc_auto_reset_clears_chord_key_and_bpm_history_only_af")
         )
         tools_bar = QtWidgets.QHBoxLayout()
         self._tools_bar = tools_bar
         tools_bar.setSpacing(10)
-        self._transpose_lbl = QtWidgets.QLabel("移调/Capo:")
+        self._transpose_lbl = QtWidgets.QLabel(tr_key("chroma.transpose_capo"))
         tools_bar.addWidget(self._transpose_lbl)
         tools_bar.addWidget(self.transpose_combo)
         tools_bar.addSpacing(4)
@@ -642,8 +637,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         tools_bar.addSpacing(4)
         tools_bar.addWidget(self.reset_harmony_btn)
 
-        self.track_status_lbl = MarqueeLabel("SMTC 曲目监测: 待启动")
-        self.track_status_lbl.setToolTip("曲目会话监测 (SMTC): 待启动按进程捕获（也可随时手动点击「换歌重置」）")
+        self.track_status_lbl = MarqueeLabel(tr_key("chroma.track.waiting_capture"))
+        self.track_status_lbl.setToolTip(tr_key("chroma.smtc_track_monitor_waiting_for_process_capture_or_click_"))
         self.track_status_lbl.setWordWrap(False)
         self.track_status_lbl.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Ignored,
@@ -669,7 +664,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         )
         self._label_cache: dict[int, str] = {}
 
-        self.chroma_bar_plot = pg.PlotWidget(title="12-BIN CHROMA // 实时色度分布")
+        self.chroma_bar_plot = pg.PlotWidget(title=tr_key("chroma.12_bin_chroma"))
         self.chroma_bar_plot.setMinimumHeight(56)
         try:
             self.chroma_bar_plot.hideButtons()
@@ -700,7 +695,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         splitter.addWidget(self.chroma_bar_plot)
         self._refresh_plot_tooltips(get_current_language())
 
-        self.chroma_hist_plot = pg.PlotWidget(title="CHROMA HEATMAP // 有界时序热图 (30s)")
+        self.chroma_hist_plot = pg.PlotWidget(title=tr_key("chroma.chroma_heatmap_30s"))
         self.chroma_hist_plot.setMinimumHeight(96)
         try:
             self.chroma_hist_plot.hideButtons()
@@ -712,7 +707,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         note_font.setPixelSize(10)
         ay.setStyle(tickFont=note_font, tickTextOffset=3)
         ay.geometryChanged.connect(self.refresh_chroma_note_ticks)
-        self.chroma_hist_plot.setLabel("bottom", "时间 (s)", **{"font-size": "9pt"})
+        self.chroma_hist_plot.setLabel("bottom", tr_key("spectrum.axis.time_s"), **{"font-size": "9pt"})
         self.chroma_hist_plot.setYRange(0, len(PITCH_CLASSES), padding=0)
         self.chroma_hist_plot.setXRange(-30.0, 0.0, padding=0)
         self.chroma_hist_plot.enableAutoRange(axis="x", enable=False)
@@ -773,7 +768,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         target = int(semitones)
         idx = self.transpose_combo.findData(target)
         if idx < 0:
-            self.transpose_combo.addItem(f"自定义移调 ({target:+d} 半音)", target)
+            self.transpose_combo.addItem(tr_key("chroma.transpose.custom", v0=target), target)
             idx = self.transpose_combo.findData(target)
         self.transpose_combo.blockSignals(True)
         self.transpose_combo.setCurrentIndex(max(0, idx))
@@ -817,9 +812,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             disp_text = "… → " + " → ".join(full_labels[-8:])
         else:
             disp_text = full_text
-        self._set_cached_text(self.chord_progression_lbl, f"最近和弦进行 (最多 12 步): {disp_text}")
+        self._set_cached_text(self.chord_progression_lbl, tr_key("chroma.progression.line", v0=disp_text))
         self.chord_progression_lbl.setToolTip(
-            translate_text(f"完整最近和弦进行 ({len(full_labels)}/12 步):\n{full_text}", get_current_language())
+            tr_key("chroma.progression.tooltip", v0=len(full_labels), v1=full_text)
         )
 
     def configure_chord_practice(
@@ -888,7 +883,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     def _on_tap_tempo_clicked(self) -> None:
         tap_bpm = self._tap_tracker.tap()
         if tap_bpm is None:
-            set_i18n_text(self.tap_status_lbl, f"Tap x{self._tap_tracker.tap_count} (继续点击...)")
+            self.tap_status_lbl.setText(tr_key("chroma.tap.continue", v0=self._tap_tracker.tap_count))
             return
         set_i18n_text(self.tap_status_lbl, f"Tap={tap_bpm:.1f} BPM")
         self.metronome_bpm_spin.setValue(tap_bpm)
@@ -896,10 +891,10 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     def _on_adopt_bpm_clicked(self) -> None:
         if self._latest_detected_bpm is not None:
             self.metronome_bpm_spin.setValue(round(self._latest_detected_bpm, 1))
-            set_i18n_text(self.tap_status_lbl, f"已同步 {self._latest_detected_bpm:.1f} BPM")
+            self.tap_status_lbl.setText(tr_key("chroma.tap.adopted", v0=self._latest_detected_bpm))
 
     def _on_metronome_vol_slider_changed(self, value: int) -> None:
-        self.metronome_vol_lbl.setText(f"音量: {int(value)}%")
+        self.metronome_vol_lbl.setText(tr_key("chroma.metronome.volume", v0=int(value)))
         self.metronome_volume_changed.emit(float(value) / 100.0)
 
     def sync_auto_reset_ui(
@@ -942,7 +937,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         if standalone_playing is not None:
             self.metronome_standalone_btn.blockSignals(True)
             self.metronome_standalone_btn.setChecked(bool(standalone_playing))
-            self.metronome_standalone_btn.setText("停止独立节拍器" if standalone_playing else "独立节拍器")
+            self.metronome_standalone_btn.setText(tr_key("chroma.stop_metronome") if standalone_playing else tr_key("chroma.standalone_click"))
             self.metronome_standalone_btn.blockSignals(False)
         if count_in_enabled is not None:
             self.metronome_count_in_chk.blockSignals(True)
@@ -953,16 +948,17 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self.metronome_vol_slider.blockSignals(True)
             self.metronome_vol_slider.setValue(pct)
             self.metronome_vol_slider.blockSignals(False)
-            self.metronome_vol_lbl.setText(f"音量: {pct}%")
+            self.metronome_vol_lbl.setText(tr_key("chroma.metronome.volume", v0=pct))
 
     def _set_cached_text(self, label: QtWidgets.QLabel, text: str) -> None:
         lang = get_current_language()
+        shown = translate_text(text, lang)
         key = id(label)
         cache_val = f"{lang}\x00{text}"
         if self._label_cache.get(key) != cache_val:
             self._label_cache[key] = cache_val
             label.setProperty("_ls_orig_text", text)
-            label.setText(translate_text(text, lang))
+            label.setText(shown)
 
     def update_telemetry_pulse(
         self,
@@ -1079,9 +1075,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self._chord_box.setToolTip("")
             self._key_box.setToolTip("")
             self._rhythm_box.setToolTip("")
-            self.chroma_bar_plot.setTitle(translate_text("12-BIN CHROMA // 实时色度分布", get_current_language()))
+            self.chroma_bar_plot.setTitle(tr_key("chroma.12_bin_chroma"))
             self.chroma_bar_plot.setMinimumHeight(max(76, self.chroma_bar_min_height()))
-            self.chroma_hist_plot.setTitle(translate_text("CHROMA HEATMAP // 有界时序热图 (30s)", get_current_language()))
+            self.chroma_hist_plot.setTitle(tr_key("chroma.chroma_heatmap_30s"))
             self.chroma_hist_plot.setMinimumHeight(96)
             self._chroma_tick_stride = None
             self.refresh_chroma_note_ticks()
@@ -1119,12 +1115,16 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         lang = getattr(appearance, "language", "zh")
         from core.i18n import tr
 
-        self.practice_chords_btn.setText(tr("练习和弦", "Chord Practice", "코드 연습", "コード練習", lang=lang))
-        self.reset_harmony_btn.setText(
-            tr("换歌重置", "Reset Harmony", "화성 리셋", "和声リセット", lang=lang)
+        from core.i18n import set_current_language
+
+        set_current_language(lang)
+        self.practice_chords_btn.setText(tr_key("chroma.btn.chord_practice"))
+        reset_key = (
+            "chroma.btn.reset_harmony_short"
             if self._acid_variant in ("light", "dark")
-            else tr("换歌重置 (和弦/调性/BPM)", "Reset Harmony (Chord/Key/BPM)", "화성 리셋 (코드/조성/BPM)", "和声リセット (コード/調性/BPM)", lang=lang)
+            else "chroma.btn.reset_harmony_full"
         )
+        self.reset_harmony_btn.setText(tr_key(reset_key))
         self.practice_chords_btn.setToolTip("CHORD_PRACTICE · " + self.practice_chords_btn.text())
         self.reset_harmony_btn.setToolTip("RESET // TRACK · " + self.reset_harmony_btn.text())
         self._refresh_plot_tooltips(lang)
@@ -1216,22 +1216,22 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._last_snapshot = None
         self.adopt_bpm_btn.setEnabled(False)
         self._set_cached_text(self.tap_status_lbl, "")
-        self._set_cached_text(self.chord_progression_lbl, "最近和弦进行 (最多 12 步): -")
-        self._set_cached_text(self.chord_primary_lbl, "N (静音)")
+        self._set_cached_text(self.chord_progression_lbl, tr_key("chroma.recent_progression_12_steps"))
+        self._set_cached_text(self.chord_primary_lbl, tr_key("chroma.n_silent"))
         self._set_cached_text(self.chord_echo_lbl, "")
-        self._set_cached_text(self.chord_tones_lbl, "构成音: -")
-        self._set_cached_text(self.chord_degree_lbl, "相对级数: -")
-        self._set_cached_text(self.chord_secondary_lbl, "第二候选: -")
+        self._set_cached_text(self.chord_tones_lbl, tr_key("chroma.label.tones_dash"))
+        self._set_cached_text(self.chord_degree_lbl, tr_key("chroma.label.degree_dash"))
+        self._set_cached_text(self.chord_secondary_lbl, tr_key("chroma.label.second_dash"))
         self._set_cached_text(self.chord_stability_lbl, "Silent")
         self.chord_stability_lbl.setToolTip("")
         self._set_cached_text(self.key_primary_lbl, "Unknown")
-        self._set_cached_text(self.key_secondary_lbl, "第二候选: -")
-        self._set_cached_text(self.key_relation_lbl, "Insufficient · 已重置，等待新音频")
+        self._set_cached_text(self.key_secondary_lbl, tr_key("chroma.label.second_dash"))
+        self._set_cached_text(self.key_relation_lbl, tr_key("chroma.insufficient_reset_waiting_for_new_audio"))
         self.key_relation_lbl.setToolTip("")
         set_widget_tone(self.key_relation_lbl, "info")
         self._set_cached_text(self.bpm_lbl, "BPM: Unknown")
-        self._set_cached_text(self.bpm_stab_lbl, "节拍稳定度: Unknown")
-        self._set_cached_text(self.pitch_lbl, "主音高: -")
+        self._set_cached_text(self.bpm_stab_lbl, tr_key("chroma.tempo_stability_unknown"))
+        self._set_cached_text(self.pitch_lbl, tr_key("chroma.pitch.elided_prefix"))
         for dm in self._dot_matrices:
             dm.set_state(0)
         self.tuning_bar.set_pitch(None, 0.0)
@@ -1270,20 +1270,22 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             disp_sec = _safe_text(transpose_chord_symbol(ch_secondary, semi), ch_secondary)
             self._set_cached_text(
                 self.chord_primary_lbl,
-                f"{disp_chord} (实音 {ch_primary})" if disp_chord != ch_primary else disp_chord,
+                tr_key("chroma.chord.transposed_primary", v0=disp_chord, v1=ch_primary)
+                if disp_chord != ch_primary
+                else disp_chord,
             )
         self._set_cached_text(self.chord_echo_lbl, "")
         chord_pips = 0 if ch.is_silent else {"High": 5, "Medium": 3, "Low": 2}.get(ch_stability, 1)
         self._chord_dots.set_state(chord_pips)
 
         tones = "-" if ch.is_silent else _safe_text(spell_chord_tones(disp_chord), "-")
-        self._set_cached_text(self.chord_tones_lbl, f"构成音: {tones}")
-        self._set_cached_text(self.chord_secondary_lbl, f"第二候选: {disp_sec}")
-        self._set_cached_text(self.chord_stability_lbl, f"{ch_stability}")
-        self.chord_stability_lbl.setToolTip(f"相关度 {ch_corr:.2f} · 差值 {ch_margin:.2f} ({ch_stability})")
-        self._chord_dots.setToolTip(f"相关度 {ch_corr:.2f} · 差值 {ch_margin:.2f} ({ch_stability})")
+        self._set_cached_text(self.chord_tones_lbl, tr_key("chroma.label.tones", v0=tones))
+        self._set_cached_text(self.chord_secondary_lbl, tr_key("chroma.label.chord_second", v0=disp_sec))
+        self._set_cached_text(self.chord_stability_lbl, tr_status(ch_stability))
+        self.chord_stability_lbl.setToolTip(tr_key("chroma.tooltip.corr", v0=ch_corr, v1=ch_margin, v2=tr_status(ch_stability)))
+        self._chord_dots.setToolTip(tr_key("chroma.tooltip.corr", v0=ch_corr, v1=ch_margin, v2=tr_status(ch_stability)))
 
-        self._set_cached_text(self.chord_degree_lbl, f"相对级数: {degree}")
+        self._set_cached_text(self.chord_degree_lbl, tr_key("chroma.label.degree", v0=degree))
         key_pips = (
             0
             if ky_primary in ("", "Unknown", "Insufficient")
@@ -1292,25 +1294,31 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._key_dots.set_state(key_pips)
         if semi == 0:
             self._set_cached_text(self.key_primary_lbl, _format_key_display(ky_primary))
-            self._set_cached_text(self.key_secondary_lbl, f"第二候选: {_format_key_display(ky_secondary)}")
+            self._set_cached_text(
+                self.key_secondary_lbl,
+                tr_key("chroma.label.key_second", v0=_format_key_display(ky_secondary)),
+            )
         else:
             disp_key = _format_key_display(transpose_key_label(ky_primary, semi))
             disp_key_sec = _format_key_display(transpose_key_label(ky_secondary, semi))
             self._set_cached_text(
                 self.key_primary_lbl,
-                f"{disp_key} (实音 {ky_primary})" if disp_key != _format_key_display(ky_primary) else disp_key,
+                tr_key("chroma.key.transposed_primary", v0=disp_key, v1=ky_primary)
+                if disp_key != _format_key_display(ky_primary)
+                else disp_key,
             )
-            self._set_cached_text(self.key_secondary_lbl, f"第二候选: {disp_key_sec}")
-        mod_tag = " [可能转调]" if ky.modulation_hint else ""
+            self._set_cached_text(self.key_secondary_lbl, tr_key("chroma.label.key_second", v0=disp_key_sec))
+        mod_tag = tr_key("chroma.mod.possible") if ky.modulation_hint else ""
         set_widget_tone(self.key_relation_lbl, "warn" if ky.modulation_hint else "info")
         rel_note = _safe_text(getattr(ky, "relation_note", ""), "")
-        rel_txt = f"{ky_stability}{mod_tag}" if not rel_note else f"{ky_stability}{mod_tag} · {rel_note}"
+        stab = tr_status(ky_stability)
+        rel_txt = f"{stab}{mod_tag}" if not rel_note else f"{stab}{mod_tag}{tr_key('chroma.sep.mid')}{rel_note}"
         self._set_cached_text(
             self.key_relation_lbl,
             rel_txt,
         )
-        self.key_relation_lbl.setToolTip(f"相关度 {ky_corr:.2f} · 差值 {ky_margin:.2f} ({ky_stability})")
-        self._key_dots.setToolTip(f"相关度 {ky_corr:.2f} · 差值 {ky_margin:.2f} ({ky_stability})")
+        self.key_relation_lbl.setToolTip(tr_key("chroma.tooltip.corr", v0=ky_corr, v1=ky_margin, v2=tr_status(ky_stability)))
+        self._key_dots.setToolTip(tr_key("chroma.tooltip.corr", v0=ky_corr, v1=ky_margin, v2=tr_status(ky_stability)))
         self._set_cached_text(self.key_sig_note_lbl, ky_sig_note)
 
         pt = getattr(snap, "pitch", None)
@@ -1325,25 +1333,36 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             disp_midi = max(0, min(127, concert_midi + semi))
             cents_val = _safe_finite_float(getattr(pt, "cents_offset", 0.0), 0.0)
             is_bass_band = getattr(pt, "source_band", "full") == "bass"
-            bass_tag = " [低音区]" if (freq_hz < 185.0 or is_bass_band) else ""
+            bass_tag = tr_key("chroma.pitch.bass_tag") if (freq_hz < 185.0 or is_bass_band) else ""
             if semi != 0:
-                pitch_txt = (
-                    f"主音高: {disp_note} (MIDI {disp_midi} | 实音 {raw_note} MIDI {concert_midi} · "
-                    f"{freq_hz:.1f} Hz, {cents_val:+.1f} cents){bass_tag}"
+                pitch_txt = tr_key(
+                    "chroma.pitch.transpose",
+                    v0=disp_note,
+                    v1=disp_midi,
+                    v2=raw_note,
+                    v3=concert_midi,
+                    v4=freq_hz,
+                    v5=cents_val,
+                    v6=bass_tag,
                 )
             else:
-                pitch_txt = (
-                    f"主音高: {disp_note} (MIDI {concert_midi} · "
-                    f"{freq_hz:.1f} Hz, {cents_val:+.1f} cents){bass_tag}"
+                pitch_txt = tr_key(
+                    "chroma.pitch.single",
+                    v0=disp_note,
+                    v1=concert_midi,
+                    v2=freq_hz,
+                    v3=cents_val,
                 )
+                if bass_tag:
+                    pitch_txt = f"{pitch_txt}{bass_tag}"
             self._set_cached_text(self.pitch_lbl, pitch_txt)
             self.tuning_bar.set_pitch(freq_hz, cents_val)
         else:
             if pt is not None and getattr(pt, "is_polyphonic", False):
-                self._set_cached_text(self.pitch_lbl, "主音高: 多声部音频，无单一主音")
+                self._set_cached_text(self.pitch_lbl, tr_key("chroma.pitch.polyphonic_line"))
             else:
                 fallback_label = _safe_text(getattr(pt, "note_name", None), "-")
-                self._set_cached_text(self.pitch_lbl, f"主音高: {fallback_label}")
+                self._set_cached_text(self.pitch_lbl, tr_key("chroma.pitch.fallback", v0=fallback_label))
             self.tuning_bar.set_pitch(None, 0.0)
 
     def update_analysis(self, snap: AnalysisSnapshot, chroma_history: np.ndarray | None = None) -> None:
@@ -1352,7 +1371,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._render_harmonic_labels(snap)
         ch = snap.chord
         new_chord = (
-            not ch.is_silent and ch.primary not in ("Unknown", "N (静音)", "-")
+            not ch.is_silent and ch.primary not in ("Unknown", "-")
             and (not self._chord_history or self._chord_history[-1] != ch.primary)
         )
         if new_chord:
@@ -1380,8 +1399,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
                 self.adopt_bpm_btn.setEnabled(False)
             self._set_cached_text(self.bpm_lbl, "BPM: Unknown")
         alt_val = _safe_finite_float(getattr(tp, "alt_bpm", None), -1.0)
-        alt_txt = f" | 候选: {alt_val:.1f}" if alt_val > 0.0 else ""
-        self._set_cached_text(self.bpm_stab_lbl, f"节拍稳定度: {tp_stability} (自相关峰: {tp_conf:.2f}){alt_txt}")
+        alt_txt = tr_key("chroma.bpm.alt_suffix", v0=alt_val) if alt_val > 0.0 else ""
+        self._set_cached_text(self.bpm_stab_lbl, tr_key("chroma.bpm.stability_line", v0=tr_status(tp_stability), v1=tp_conf, v2=alt_txt))
 
         if snap.chroma_12 and len(snap.chroma_12) == 12:
             self._chroma_ballistics.set_target(snap.chroma_12)

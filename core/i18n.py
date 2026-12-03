@@ -150,8 +150,10 @@ _NAMED_TR_KEYS: dict[str, dict[str, str]] = {
 }
 
 from core.i18n_named_keys_batch1 import NAMED_TR_KEYS_BATCH1
+from core.i18n_named_keys_batch2 import NAMED_TR_KEYS_BATCH2
 
 _NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH1)
+_NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH2)
 
 _STATUS_VALUE_KEYS: dict[str, str] = {
     "High": "status.high",
@@ -981,6 +983,42 @@ def _translate_cached(
         apply_fn(target)
 
 
+_TR_BIND_SETTERS: dict[str, str] = {
+    "setText": "_ls_tr_text",
+    "setToolTip": "_ls_tr_tip",
+    "setTitle": "_ls_tr_title",
+    "setWindowTitle": "_ls_tr_wintitle",
+    "setPlaceholderText": "_ls_tr_placeholder",
+    "setAccessibleName": "_ls_tr_an",
+    "setPrefix": "_ls_tr_prefix",
+    "setSuffix": "_ls_tr_suffix",
+}
+
+
+def bind_tr(widget: QtCore.QObject, key: str, *, setter: str = "setText") -> None:
+    """Bind a stable ``tr_key`` to a widget setter and apply the current language.
+
+    ``translate_widget_tree`` reapplies the key on language change and skips the
+    Chinese-source cache for that setter.
+    """
+    prop = _TR_BIND_SETTERS[setter]
+    widget.setProperty(prop, key)
+    apply = getattr(widget, setter)
+    apply(tr_key(key))
+
+
+def _apply_bound_tr(widget: QtCore.QObject, setter: str) -> bool:
+    prop = _TR_BIND_SETTERS[setter]
+    key = widget.property(prop)
+    if not isinstance(key, str) or not key:
+        return False
+    apply = getattr(widget, setter, None)
+    if not callable(apply):
+        return False
+    apply(tr_key(key))
+    return True
+
+
 def set_i18n_text(widget: QtCore.QObject, zh_text: str) -> None:
     """Update a dynamic widget's text while refreshing _ls_orig_text for language switches."""
     orig = str(zh_text)
@@ -1010,7 +1048,8 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
 
     # Window title on root dialog/window
     if isinstance(root, (QtWidgets.QDialog, QtWidgets.QMainWindow)):
-        _translate_cached(root, root.windowTitle(), "_ls_orig_wintitle", code, apply_fn=root.setWindowTitle)
+        if not _apply_bound_tr(root, "setWindowTitle"):
+            _translate_cached(root, root.windowTitle(), "_ls_orig_wintitle", code, apply_fn=root.setWindowTitle)
 
     for act in root.findChildren(QtGui.QAction):
         if act.text():
@@ -1023,25 +1062,31 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
         if HelpBadge is not None and isinstance(w, HelpBadge):
             w.apply_language(code)
             continue
-        if w.accessibleName():
+        if not _apply_bound_tr(w, "setAccessibleName") and w.accessibleName():
             _translate_cached(w, w.accessibleName(), "_ls_orig_an", code, apply_fn=w.setAccessibleName)
-        if w.toolTip() and not w.property("_ls_dynamic_tip"):
-            _translate_cached(w, w.toolTip(), "_ls_orig_tip", code, apply_fn=w.setToolTip)
+        if not w.property("_ls_dynamic_tip"):
+            if not _apply_bound_tr(w, "setToolTip") and w.toolTip():
+                _translate_cached(w, w.toolTip(), "_ls_orig_tip", code, apply_fn=w.setToolTip)
         if isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
-            _translate_cached(w, w.text(), "_ls_orig_text", code, apply_fn=w.setText)
+            if not _apply_bound_tr(w, "setText"):
+                _translate_cached(w, w.text(), "_ls_orig_text", code, apply_fn=w.setText)
         elif isinstance(w, QtWidgets.QGroupBox):
-            _translate_cached(w, w.title(), "_ls_orig_title", code, apply_fn=w.setTitle)
+            if not _apply_bound_tr(w, "setTitle"):
+                _translate_cached(w, w.title(), "_ls_orig_title", code, apply_fn=w.setTitle)
         elif isinstance(w, (QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit)):
-            _translate_cached(
-                w,
-                w.placeholderText(),
-                "_ls_orig_placeholder",
-                code,
-                apply_fn=w.setPlaceholderText,
-            )
+            if not _apply_bound_tr(w, "setPlaceholderText"):
+                _translate_cached(
+                    w,
+                    w.placeholderText(),
+                    "_ls_orig_placeholder",
+                    code,
+                    apply_fn=w.setPlaceholderText,
+                )
         elif isinstance(w, (QtWidgets.QSpinBox, QtWidgets.QDoubleSpinBox)):
-            _translate_cached(w, w.prefix(), "_ls_orig_prefix", code, apply_fn=w.setPrefix)
-            _translate_cached(w, w.suffix(), "_ls_orig_suffix", code, apply_fn=w.setSuffix)
+            if not _apply_bound_tr(w, "setPrefix"):
+                _translate_cached(w, w.prefix(), "_ls_orig_prefix", code, apply_fn=w.setPrefix)
+            if not _apply_bound_tr(w, "setSuffix"):
+                _translate_cached(w, w.suffix(), "_ls_orig_suffix", code, apply_fn=w.setSuffix)
         elif isinstance(w, QtWidgets.QTabWidget):
             for idx in range(w.count()):
                 _translate_cached(
