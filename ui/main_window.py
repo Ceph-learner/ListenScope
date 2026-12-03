@@ -2876,6 +2876,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.end_ago_spin.blockSignals(False)
         if not self._dragging_ab_region or clear_dirty:
             self._show_ab_region(s_ago, e_ago)
+        if hasattr(self, "spectrum_widget"):
+            self.spectrum_widget.sync_spec_region_from_ago(s_ago, e_ago)
 
     def show_snapped_ab(self, start_ago: float, end_ago: float) -> None:
         self.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=True)

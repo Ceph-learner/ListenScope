@@ -27,6 +27,7 @@ from ui.appearance import apply_plot_appearance, set_widget_tone
 from ui.chord_practice import ChordPracticeDialog
 from ui.frame_clock import Ballistics
 from ui.help_badge import HelpBadge
+from ui.piano_keyboard import PianoSpectrumKeyboard
 from ui.acid_style import (
     AcidGraphicOverlay,
     AcidSplitter,
@@ -698,6 +699,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         )
         self.chroma_bar_plot.addItem(self._chroma_peak_item)
         splitter.addWidget(self.chroma_bar_plot)
+        self._chroma_piano = PianoSpectrumKeyboard(midi_lo=48, midi_hi=83)
+        splitter.addWidget(self._chroma_piano)
         self._refresh_plot_tooltips(get_current_language())
 
         self.chroma_hist_plot = pg.PlotWidget(title="CHROMA HEATMAP // 有界时序热图 (30s)")
@@ -1387,6 +1390,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self._chroma_ballistics.set_target(snap.chroma_12)
             self._chroma_bar_heights[:] = snap.chroma_12
             self._bar_item.setOpts(height=self._chroma_bar_heights)
+            if hasattr(self, "_chroma_piano"):
+                self._chroma_piano.set_pitch_class_energies(snap.chroma_12)
 
         if chroma_history is not None and chroma_history.size > 0:
             arr = np.asarray(chroma_history, dtype=np.float32)
@@ -1410,6 +1415,12 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         cur, pk = self._chroma_ballistics.step(dt)
         self._bar_item.setOpts(height=cur)
         self._chroma_peak_item.setData(self._chroma_x_idx, pk, skipFiniteCheck=True)
+        if hasattr(self, "_chroma_piano"):
+            self._chroma_piano.set_pitch_class_energies(cur)
+
+    def connect_piano_preview(self, callback: Callable[[int], None]) -> None:
+        if hasattr(self, "_chroma_piano"):
+            self._chroma_piano._on_preview = callback
 
 
 ChromaChordWidget = ChromaAndHarmonyWidget

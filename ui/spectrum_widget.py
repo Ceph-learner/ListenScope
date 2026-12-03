@@ -11,7 +11,14 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from core.appearance import ANALYSIS_LAYOUTS, Appearance
-from core.i18n import get_current_language, translate_text
+from analysis.midi_spectrum import (
+    hz_array_to_midi,
+    midi_axis_ticks,
+    midi_to_hz,
+    semitone_energies_from_fft_db,
+)
+from core.i18n import get_current_language, set_i18n_text, translate_text
+from ui.piano_keyboard import PianoSpectrumKeyboard
 from core.models import AnalysisSnapshot
 from ui.appearance import apply_plot_appearance
 from ui.frame_clock import Ballistics
@@ -30,6 +37,35 @@ ANALYSIS_VIEWS = {
     "frequency": (((0, 1, 1, 1), (0, 0, 2, 1), (1, 1, 1, 1), (2, 0, 1, 2)), (2, 3, 2), (3, 2, 0)),
     "history": (((1, 0, 1, 1), (1, 1, 1, 1), (1, 2, 1, 1), (0, 0, 1, 3)), (5, 3, 0), (1, 1, 1)),
 }
+
+
+class _MidiLogFrequencyAxis(pg.AxisItem):
+    """Equal spacing per MIDI semitone; labels show Hz and note name."""
+
+    def tickValues(self, minVal, maxVal, size):
+        if maxVal <= minVal or size <= 0:
+            return []
+        span = maxVal - minVal
+        min_px = max(44.0, span / 8.0)
+        lo = int(math.floor(minVal))
+        hi = int(math.ceil(maxVal))
+        step = 1
+        while (hi - lo) / max(1, step) * min_px > size * 0.92:
+            step += 1
+        ticks = [float(m) for m in range(lo, hi + 1, step)]
+        if not ticks:
+            ticks = [(minVal + maxVal) / 2.0]
+        return [(float(step), ticks)]
+
+    def tickStrings(self, values, scale, spacing):
+        from analysis.pitch import freq_to_note_and_cents
+
+        out: list[str] = []
+        for v in values:
+            hz = midi_to_hz(float(v))
+            note, _ = freq_to_note_and_cents(hz)
+            out.append(f"{hz:.0f} Hz {note}")
+        return out
 
 
 class _FftFrequencyAxis(pg.AxisItem):
@@ -76,6 +112,8 @@ class _FftFrequencyAxis(pg.AxisItem):
 class SpectrumAnalysisWidget(QtWidgets.QWidget):
     """Lightweight GPU/CPU-friendly PyQtGraph display consuming precomputed AnalysisSnapshot only."""
 
+    fft_time_selection_requested = QtCore.Signal(float, float)
+
     def __init__(
         self,
         parent: QtWidgets.QWidget | None = None,
@@ -104,6 +142,12 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._compact_mode: bool = False
         self._eyebrow_labels: list[QtWidgets.QLabel] = []
         self._metric_cards: list[QtWidgets.QFrame] = []
+        self._fft_scale_mode: str = "hz_log"
+        self._fft_selection_active: bool = False
+        self._avg_fft_db: Optional[np.ndarray] = None
+        self._avg_fft_freqs: Optional[list[float]] = None
+        self._piano_midi_lo = 48
+        self._piano_midi_hi = 83
 
         root = QtWidgets.QVBoxLayout(self)
         self._root_layout = root
@@ -118,6 +162,12 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._slope_combo.addItem(lbl, slp)
         self._slope_combo.currentIndexChanged.connect(self._on_slope_changed)
         self._header.add_right_widget(self._slope_combo)
+        self._fft_scale_combo = QtWidgets.QComboBox()
+        self._fft_scale_combo.setToolTip("FFT 横轴刻度：传统 Hz 对数或 MIDI 等距半音")
+        self._fft_scale_combo.addItem("Hz 对数", "hz_log")
+        self._fft_scale_combo.addItem("MIDI 等距", "midi_log")
+        self._fft_scale_combo.currentIndexChanged.connect(self._on_fft_scale_changed)
+        self._header.add_right_widget(self._fft_scale_combo)
         self._clip_latch_btn = QtWidgets.QPushButton("CLIP")
         self._clip_latch_btn.setCheckable(True)
         self._clip_latch_btn.setEnabled(False)
@@ -289,7 +339,18 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         )
         self._spec_empty_item.setPos(-15.0, float(n_bins) * 0.5)
         self.spec_plot.addItem(self._spec_empty_item)
+        self._spec_sel_region = pg.LinearRegionItem(
+            values=(-8.0, -2.0),
+            brush=pg.mkBrush(0, 168, 120, 42),
+            movable=True,
+            pen=pg.mkPen("#00A878", width=1.2),
+        )
+        self._spec_sel_region.setZValue(8)
+        self._spec_sel_region.sigRegionChangeFinished.connect(self._on_spec_selection_finished)
+        self.spec_plot.addItem(self._spec_sel_region)
+        self._syncing_spec_region = False
         self._has_spec_data: bool = False
+        self._piano_keyboard = PianoSpectrumKeyboard(midi_lo=self._piano_midi_lo, midi_hi=self._piano_midi_hi)
         self._plots = (self.wave_plot, self.fft_plot, self.log_plot, self.spec_plot)
         for p in self._plots:
             try:
@@ -300,6 +361,9 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._FFT_HOLD_SEC = 1.5
         self._FFT_PEAK_FALL_RATE = 12.0
         self._refresh_plot_tooltips(get_current_language())
+        lang0 = get_current_language()
+        self._fft_scale_combo.setItemText(0, translate_text("Hz 对数", lang0))
+        self._fft_scale_combo.setItemText(1, translate_text("MIDI 等距", lang0))
         from core.config import AnalysisConfig
 
         spec_hist_sec = int(AnalysisConfig().spectrum_history_seconds)
@@ -313,20 +377,17 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._wave_gain_btn.setToolTip("切换波形自动增益与固定 ±1 振幅范围")
         self._wave_gain_btn.toggled.connect(self.set_wave_auto_gain)
 
-        self._chart_cards = tuple(
+        self._chart_cards = (
+            self._chart_card("CH-01", "实时波形", "AMP", self.wave_plot, extra_widget=self._wave_gain_btn),
             self._chart_card(
-                tag,
-                name,
-                unit,
-                plot,
-                extra_widget=(self._wave_gain_btn if tag == "CH-01" else None),
-            )
-            for tag, name, unit, plot in zip(
-                ("CH-01", "CH-02", "CH-03", "CH-04"),
-                ("实时波形", "FFT 频谱", "频带能量", "最近时频图"),
-                ("AMP", "dBFS", "LOG BANDS", f"{spec_hist_sec}S HISTORY"),
-                self._plots,
-            )
+                "CH-02",
+                "FFT 频谱",
+                "dBFS",
+                self.fft_plot,
+                footer_widget=self._piano_keyboard,
+            ),
+            self._chart_card("CH-03", "频带能量", "LOG BANDS", self.log_plot),
+            self._chart_card("CH-04", "最近时频图", f"{spec_hist_sec}S HISTORY", self.spec_plot),
         )
         self.view_combo.currentIndexChanged.connect(self._arrange_plots)
         self._arrange_plots()
@@ -362,6 +423,11 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._spec_empty_item.setText(translate_text("开始捕获后显示", appearance.language))
             self._spec_empty_item.setVisible(not self._has_spec_data)
         self._refresh_plot_tooltips(getattr(appearance, "language", get_current_language()))
+        lang = getattr(appearance, "language", get_current_language())
+        if hasattr(self, "_fft_scale_combo"):
+            self._fft_scale_combo.setItemText(0, translate_text("Hz 对数", lang))
+            self._fft_scale_combo.setItemText(1, translate_text("MIDI 等距", lang))
+            self._fft_scale_combo.setToolTip(translate_text("FFT 横轴刻度：传统 Hz 对数或 MIDI 等距半音", lang))
         if acid_variant in ("light", "dark"):
             p = get_acid_palette(acid_variant)
             self._pulse_strip.set_theme_color(p.accent)
@@ -609,6 +675,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         plot: pg.PlotWidget,
         *,
         extra_widget: Optional[QtWidgets.QWidget] = None,
+        footer_widget: Optional[QtWidgets.QWidget] = None,
     ) -> QtWidgets.QFrame:
         card = QtWidgets.QFrame()
         card.setObjectName("analysisChart")
@@ -632,6 +699,8 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         layout.addLayout(header)
         plot.setMinimumHeight(54)
         layout.addWidget(plot, 1)
+        if footer_widget is not None:
+            layout.addWidget(footer_widget)
         return card
 
     def _set_text_cached(self, key: str, lbl: QtWidgets.QLabel, text: str) -> None:
@@ -735,29 +804,39 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._wave_max_curve.setData(self._cached_wave_x, w_max, skipFiniteCheck=True)
             self._wave_min_curve.setData(self._cached_wave_x, w_min, skipFiniteCheck=True)
 
-        if snap.fft_freqs_hz and snap.fft_db:
+        if self._fft_selection_active and self._avg_fft_db is not None and self._avg_fft_freqs:
+            self._push_fft_curve(self._avg_fft_freqs, self._avg_fft_db)
+        elif snap.fft_freqs_hz and snap.fft_db:
             if self._cached_fft_freqs is not snap.fft_freqs_hz and self._cached_fft_freqs != snap.fft_freqs_hz:
                 freqs = np.asarray(snap.fft_freqs_hz, dtype=np.float32)
                 valid = freqs > 0
                 self._cached_fft_freqs = snap.fft_freqs_hz
                 self._fft_valid_mask = valid
-                self._fft_x = np.log10(freqs[valid]).astype(np.float32)
+                self._fft_x = self._fft_x_from_freqs(freqs, valid)
                 self._fft_slope_offset = None
-                self._fft_ballistics = Ballistics(
-                    int(self._fft_x.shape[0]),
-                    floor_val=-120.0,
-                    release_rate=20.0,
-                    hold_sec=self._FFT_HOLD_SEC,
-                    peak_fall_rate=self._FFT_PEAK_FALL_RATE,
-                    mode="db",
-                )
+                if self._fft_x is not None and self._fft_x.size > 0:
+                    self._fft_ballistics = Ballistics(
+                        int(self._fft_x.shape[0]),
+                        floor_val=-120.0,
+                        release_rate=20.0,
+                        hold_sec=self._FFT_HOLD_SEC,
+                        peak_fall_rate=self._FFT_PEAK_FALL_RATE,
+                        mode="db",
+                    )
+                if self._fft_scale_mode == "midi_log" and self._fft_x is not None and self._fft_x.size > 1:
+                    self.fft_plot.setXRange(float(np.min(self._fft_x)), float(np.max(self._fft_x)), padding=0.02)
             fft_y = np.asarray(snap.fft_db, dtype=np.float32)
             if self._fft_x is not None and fft_y.shape[0] == self._fft_valid_mask.shape[0]:
                 y_sel = fft_y[self._fft_valid_mask] if not np.all(self._fft_valid_mask) else fft_y
                 slope = float(self._slope_combo.currentData() or 0.0)
                 if slope > 0.0:
                     if self._fft_slope_offset is None:
-                        octaves = (self._fft_x - float(np.log10(1000.0))) / math.log10(2.0)
+                        if self._fft_scale_mode == "midi_log":
+                            hz_v = np.asarray(snap.fft_freqs_hz, dtype=np.float32)
+                            hz_v = hz_v[self._fft_valid_mask] if not np.all(self._fft_valid_mask) else hz_v
+                            octaves = np.log2(np.maximum(hz_v, 1e-6) / 1000.0)
+                        else:
+                            octaves = (self._fft_x - float(np.log10(1000.0))) / math.log10(2.0)
                         self._fft_slope_offset = (octaves * slope).astype(np.float32)
                     y_sel = y_sel + self._fft_slope_offset
                 if self._fft_ballistics is not None:
@@ -777,3 +856,108 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._spec_img.setRect(QtCore.QRectF(-dur_s, 0.0, dur_s, float(bins)))
         elif not self._has_spec_data:
             self._spec_empty_item.setVisible(True)
+
+        fft_for_piano = (
+            np.asarray(self._avg_fft_db, dtype=np.float32)
+            if self._fft_selection_active and self._avg_fft_db is not None
+            else (np.asarray(snap.fft_db, dtype=np.float32) if snap.fft_db else None)
+        )
+        freqs_for_piano = (
+            self._avg_fft_freqs
+            if self._fft_selection_active and self._avg_fft_freqs
+            else snap.fft_freqs_hz
+        )
+        if fft_for_piano is not None and freqs_for_piano:
+            energies = semitone_energies_from_fft_db(
+                fft_for_piano,
+                np.asarray(freqs_for_piano, dtype=np.float32),
+                self._piano_midi_lo,
+                self._piano_midi_hi,
+            )
+            self._piano_keyboard.set_energies(energies)
+
+    def set_fft_scale_mode(self, mode: str) -> None:
+        mode_key = "midi_log" if str(mode).strip().lower() == "midi_log" else "hz_log"
+        self._fft_scale_mode = mode_key
+        if hasattr(self, "_fft_scale_combo"):
+            idx = max(0, self._fft_scale_combo.findData(mode_key))
+            self._fft_scale_combo.blockSignals(True)
+            self._fft_scale_combo.setCurrentIndex(idx)
+            self._fft_scale_combo.blockSignals(False)
+        self._apply_fft_axis_mode()
+        self._cached_fft_freqs = None
+
+    def _on_fft_scale_changed(self, _idx: int = 0) -> None:
+        self.set_fft_scale_mode(str(self._fft_scale_combo.currentData() or "hz_log"))
+
+    def _apply_fft_axis_mode(self) -> None:
+        if self._fft_scale_mode == "midi_log":
+            axis = _MidiLogFrequencyAxis(orientation="bottom")
+        else:
+            axis = _FftFrequencyAxis(orientation="bottom")
+        self.fft_plot.setAxisItems({"bottom": axis})
+        lang = get_current_language()
+        bottom = translate_text("频率 (MIDI 等距)", lang) if self._fft_scale_mode == "midi_log" else translate_text("频率 (Hz)", lang)
+        self.fft_plot.setLabel("bottom", bottom, **{"font-size": "9pt"})
+
+    def _fft_x_from_freqs(self, freqs: np.ndarray, valid: np.ndarray) -> np.ndarray:
+        f = np.asarray(freqs, dtype=np.float32)
+        mask = np.asarray(valid, dtype=bool) if valid is not None else np.ones(f.shape, dtype=bool)
+        sel = f[mask]
+        if self._fft_scale_mode == "midi_log":
+            return hz_array_to_midi(sel)
+        return np.log10(np.maximum(sel, 1e-9)).astype(np.float32)
+
+    def set_fft_selection_average(self, freqs_hz: list[float], fft_db: list[float]) -> None:
+        self._fft_selection_active = True
+        self._avg_fft_freqs = list(freqs_hz)
+        self._avg_fft_db = np.asarray(fft_db, dtype=np.float32)
+        self._push_fft_curve(self._avg_fft_freqs, self._avg_fft_db)
+
+    def clear_fft_selection_average(self) -> None:
+        self._fft_selection_active = False
+        self._avg_fft_db = None
+        self._avg_fft_freqs = None
+
+    def sync_spec_region_from_ago(self, start_ago: float, end_ago: float) -> None:
+        self._syncing_spec_region = True
+        try:
+            self._spec_sel_region.setRegion((-max(0.05, float(start_ago)), -max(0.0, float(end_ago))))
+        finally:
+            self._syncing_spec_region = False
+
+    def _on_spec_selection_finished(self) -> None:
+        if self._syncing_spec_region:
+            return
+        lo, hi = self._spec_sel_region.getRegion()
+        start_ago = max(0.0, -float(lo))
+        end_ago = max(0.0, -float(hi))
+        if start_ago - end_ago < 0.08:
+            self.clear_fft_selection_average()
+            return
+        self.fft_time_selection_requested.emit(start_ago, end_ago)
+
+    def _push_fft_curve(self, freqs_hz: list[float], fft_db: np.ndarray) -> None:
+        freqs = np.asarray(freqs_hz, dtype=np.float32)
+        valid = freqs > 0
+        self._fft_x = self._fft_x_from_freqs(freqs, valid)
+        y_sel = np.asarray(fft_db, dtype=np.float32)
+        if y_sel.shape[0] == valid.shape[0] and not np.all(valid):
+            y_sel = y_sel[valid]
+        if self._fft_scale_mode == "midi_log" and self._fft_x is not None and self._fft_x.size > 1:
+            self.fft_plot.setXRange(float(np.min(self._fft_x)), float(np.max(self._fft_x)), padding=0.02)
+        slope = float(self._slope_combo.currentData() or 0.0)
+        if slope > 0.0 and self._fft_x is not None:
+            if self._fft_scale_mode == "midi_log":
+                hz_v = freqs[valid] if not np.all(valid) else freqs
+                octaves = (np.log2(np.maximum(hz_v, 1e-6) / 1000.0))
+            else:
+                octaves = (self._fft_x - float(np.log10(1000.0))) / math.log10(2.0)
+            self._fft_slope_offset = (octaves * slope).astype(np.float32)
+            y_sel = y_sel + self._fft_slope_offset
+        if self._fft_ballistics is not None:
+            self._fft_ballistics.set_target(y_sel)
+        self._fft_curve.setData(self._fft_x, y_sel, skipFiniteCheck=True)
+
+    def connect_piano_preview(self, callback) -> None:
+        self._piano_keyboard._on_preview = callback

@@ -16,6 +16,8 @@ from core.models import AnalysisSnapshot
 
 from .chords import ChordDetector
 from .chroma import ChromaExtractor
+from analysis.midi_spectrum import average_fft_db_from_mono
+
 from .fft import SpectrumAnalyzer
 from .key_detection import KeyDetector
 from .pitch import PitchEstimator
@@ -304,6 +306,45 @@ class AnalysisWorker:
         """Synchronously compute one analysis snapshot from recent ring buffer audio."""
         with self._analysis_lock:
             return self._analyze_latest_locked()
+
+    def average_display_fft_for_ago(self, start_ago_sec: float, end_ago_sec: float) -> tuple[list[float], list[float]] | None:
+        """Mean FFT display curve for A/B ago interval (``start_ago`` older than ``end_ago``)."""
+        start_ago_sec = max(0.0, float(start_ago_sec))
+        end_ago_sec = max(0.0, float(end_ago_sec))
+        if start_ago_sec - end_ago_sec < 0.08:
+            return None
+        sr = self.audio_config.sample_rate
+        newest = self.ring_buffer.total_written_frames
+        oldest = self.ring_buffer.oldest_abs_frame
+        raw_a = newest - int(round(start_ago_sec * sr))
+        raw_b = newest - int(round(end_ago_sec * sr))
+        a = max(oldest, min(raw_a, raw_b))
+        b = min(newest, max(raw_a, raw_b))
+        if b - a < int(0.08 * sr):
+            return None
+        pcm = self.ring_buffer.read_range(a, b)
+        if pcm.shape[0] < self.config.fft_size:
+            return None
+        if pcm.shape[1] == 2:
+            mono = (0.5 * (pcm[:, 0] + pcm[:, 1])).astype(np.float32, copy=False)
+        else:
+            mono = np.mean(pcm, axis=1, dtype=np.float32)
+        spec = self.spectrum
+        fft_db = average_fft_db_from_mono(
+            mono,
+            fft_size=spec.fft_size,
+            window=spec._window,
+            window_norm=spec._window_norm,
+        )
+        fft_freqs = spec.fft_freqs
+        disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
+        if self._disp_interp_idx_arr.size > 0:
+            disp_db[self._disp_interp_idx_arr] = np.interp(
+                self._disp_interp_f_arr, fft_freqs, fft_db
+            ).astype(np.float32)
+        for out_i, lo_i, hi_i in self._disp_max_ranges:
+            disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+        return self._disp_f_list, disp_db.tolist()
 
     def _analyze_latest_locked(self) -> AnalysisSnapshot:
         t0 = time.perf_counter()

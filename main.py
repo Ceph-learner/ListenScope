@@ -51,7 +51,9 @@ from analysis.stem_analyzer import analyze_stems_offline, export_transcription_s
 from analysis.worker import AnalysisWorker
 from audio.bookmarks import ABBookmarkManager
 from audio.capture_base import AudioCaptureBackend
+from analysis.midi_spectrum import midi_to_hz
 from audio.drum_preview import DrumPreviewPlayer, render_drum_preview
+from audio.reference_tone import render_reference_sine
 from audio.metronome import PracticeMetronome
 from audio.pcm_utils import decode_wave_bytes, normalize_to_canonical_pcm
 from audio.playback import AB_PAUSE_PLAYER_HINT, HistoryABPlayer, StemMixerEngine
@@ -320,6 +322,7 @@ class ListenScopeController:
         )
         self.drum_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
         self.chord_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
+        self.tone_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
         self.bookmark_manager = ABBookmarkManager(max_bookmarks=12)
         self.ab_player = HistoryABPlayer(
             self.ring_buffer,
@@ -433,6 +436,11 @@ class ListenScopeController:
             preview_player=self.chord_preview,
             before_play=self._on_before_chord_preview,
         )
+        self.window.spectrum_widget.set_fft_scale_mode(getattr(saved_settings, "fft_freq_scale_mode", "hz_log"))
+        preview_cb = self._on_piano_reference_tone
+        self.window.spectrum_widget.connect_piano_preview(preview_cb)
+        self.window.chroma_widget.connect_piano_preview(preview_cb)
+        self.window.spectrum_widget._fft_scale_combo.currentIndexChanged.connect(self._on_fft_scale_persist)
 
         self.window.set_closing_handler(self.shutdown)
         self._connect_signals()
@@ -540,6 +548,7 @@ class ListenScopeController:
         w.capture_toggle_requested.connect(self._on_capture_toggle)
         w.ab_select_recent_requested.connect(self._on_ab_select_recent)
         w.ab_set_range_sec_requested.connect(self._on_ab_set_range)
+        w.spectrum_widget.fft_time_selection_requested.connect(self._on_fft_time_selection)
         w.ab_nudge_requested.connect(self._on_ab_nudge)
         w._ab_nudge_handled_by_controller = True
         w.ab_snap_requested.connect(self._on_ab_snap)
@@ -960,6 +969,38 @@ class ListenScopeController:
         self.window.show_banner_message(
             f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(b - a) / float(sr):.1f}s）。"
         )
+        self._refresh_spectrum_fft_average(actual_start_ago, actual_end_ago)
+
+    def _on_fft_time_selection(self, start_ago_sec: float, end_ago_sec: float) -> None:
+        self._refresh_spectrum_fft_average(float(start_ago_sec), float(end_ago_sec))
+
+    def _refresh_spectrum_fft_average(self, start_ago_sec: float, end_ago_sec: float) -> None:
+        if start_ago_sec - end_ago_sec < 0.08:
+            self.window.spectrum_widget.clear_fft_selection_average()
+            return
+        avg = self.analysis_worker.average_display_fft_for_ago(start_ago_sec, end_ago_sec)
+        if avg is None:
+            self.window.spectrum_widget.clear_fft_selection_average()
+            return
+        freqs, db = avg
+        self.window.spectrum_widget.set_fft_selection_average(freqs, db)
+
+    def _on_piano_reference_tone(self, midi: int) -> None:
+        freq = midi_to_hz(int(midi))
+        pcm = render_reference_sine(
+            freq,
+            self.audio_config.sample_rate,
+            self.audio_config.channels,
+        )
+        if pcm.size == 0:
+            return
+        self.tone_preview.play(pcm)
+
+    def _on_fft_scale_persist(self, _idx: int = 0) -> None:
+        try:
+            save_settings(self._build_persisted_settings(), self._settings_path)
+        except Exception:
+            logger.exception("Failed to persist fft_freq_scale_mode")
 
     def _on_ab_snap(self) -> None:
         try:
@@ -2109,6 +2150,7 @@ class ListenScopeController:
             update_mirror_prefix=str(getattr(self.window, "update_mirror_prefix", "") or "").strip(),
             skipped_update_version=str(getattr(self.window, "skipped_update_version", "") or "").strip(),
             last_update_check_ts=float(getattr(self.window, "last_update_check_ts", 0.0) or 0.0),
+            fft_freq_scale_mode=str(getattr(self.window.spectrum_widget, "_fft_scale_mode", "hz_log")),
         )
 
     def check_for_updates(self, *, manual: bool = False) -> None:
