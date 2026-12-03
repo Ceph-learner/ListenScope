@@ -10,7 +10,9 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HAN = re.compile(r"[\u4e00-\u9fff]")
-ALLOWED_CALLEES = frozenset({"tr", "tr_key", "tr_telemetry", "tr_status", "bind_tr"})
+ALLOWED_CALLEES = frozenset(
+    {"tr", "tr_key", "tr_telemetry", "tr_status", "bind_tr", "bind_tab", "bind_combo_item", "bind_header"}
+)
 
 
 def test_main_imports_tr_key() -> None:
@@ -90,6 +92,23 @@ def _ast_han_uncovered(path: Path) -> list[str]:
     return issues
 
 
+def test_tr_key_text_can_switch_away_from_japanese() -> None:
+    """A label built while the language is Japanese must still become English later."""
+    from PySide6 import QtWidgets
+
+    from core.i18n import set_current_language, tr_key, translate_widget_tree
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    set_current_language("ja")
+    label = QtWidgets.QLabel(tr_key("tab_spectrum"))
+    assert "スペクトル" in label.text()
+    translate_widget_tree(label, "en")
+    assert label.text() == "Spectrum · Waveform"
+    set_current_language("zh")
+    label.deleteLater()
+    app.processEvents()
+
+
 def test_bind_tr_reapplies_on_language_change() -> None:
     from PySide6 import QtWidgets
 
@@ -106,6 +125,19 @@ def test_bind_tr_reapplies_on_language_change() -> None:
     set_current_language("zh")
     translate_widget_tree(label, "zh")
     assert "频谱" in label.text()
+    tabs = QtWidgets.QTabWidget()
+    page = QtWidgets.QWidget()
+    tabs.addTab(page, "temp")
+    from core.i18n import bind_tab
+
+    bind_tab(tabs, 0, "tab_spectrum")
+    set_current_language("en")
+    translate_widget_tree(tabs, "en")
+    assert tabs.tabText(0) == "Spectrum · Waveform"
+    set_current_language("zh")
+    translate_widget_tree(tabs, "zh")
+    assert tabs.tabText(0) == "实时频谱与波形"
+    tabs.deleteLater()
     label.deleteLater()
     app.processEvents()
 
@@ -118,6 +150,9 @@ def test_bind_tr_reapplies_on_language_change() -> None:
         "ui/spectrum_widget.py",
         "ui/chroma_widget.py",
         "ui/resource_widget.py",
+        "ui/main_window.py",
+        "ui/settings_dialog.py",
+        "ui/mixer_widget.py",
     ],
 )
 def test_ast_chinese_only_in_tr_calls(rel: str) -> None:

@@ -11,7 +11,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from core.appearance import ANALYSIS_LAYOUTS, Appearance
-from core.i18n import bind_tr, get_current_language, tr, tr_key
+from core.i18n import bind_tr, get_current_language, tr, tr_key, tr_key_lang
 from core.models import AnalysisSnapshot
 from ui.appearance import apply_plot_appearance
 from ui.frame_clock import Ballistics
@@ -432,7 +432,13 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         top_row.addWidget(eb)
         top_row.addWidget(title, 1)
         if help_key:
-            top_row.addWidget(HelpBadge(f"{eyebrow} · {tr_key(caption_key)}", tr_key(help_key)))
+            # Store the Chinese source so a later language switch can use the catalog.
+            top_row.addWidget(
+                HelpBadge(
+                    f"{eyebrow} · {tr_key_lang(caption_key, 'zh')}",
+                    tr_key_lang(help_key, "zh"),
+                )
+            )
         layout.addLayout(top_row)
         if not value.objectName():
             value.setObjectName("analysisValue")

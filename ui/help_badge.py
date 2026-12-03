@@ -327,11 +327,16 @@ class HelpBadge(QtWidgets.QAbstractButton):
 
     def __init__(
         self,
-        title: str,
+        title: str = "",
         explanation: str = "",
         parent: QtWidgets.QWidget | None = None,
+        *,
+        title_key: str = "",
+        explanation_key: str = "",
     ) -> None:
         super().__init__(parent)
+        self._title_key = str(title_key or "")
+        self._explanation_key = str(explanation_key or "")
         self._orig_title = str(title).strip()
         self._orig_explanation = str(explanation).strip() or self._orig_title
         self._title = self._orig_title
@@ -384,7 +389,18 @@ class HelpBadge(QtWidgets.QAbstractButton):
         return super().event(event)
 
     def apply_language(self, lang: str) -> None:
-        t, e = _translate_help_pair(self._orig_title, self._orig_explanation, lang)
+        from core.i18n import key_for_rendered, tr_key_lang
+
+        title_key = self._title_key or key_for_rendered(self._orig_title)
+        explanation_key = self._explanation_key or key_for_rendered(self._orig_explanation)
+        if title_key:
+            t = tr_key_lang(title_key, lang)
+        else:
+            t, _unused = _translate_help_pair(self._orig_title, self._orig_explanation, lang)
+        if explanation_key:
+            e = tr_key_lang(explanation_key, lang)
+        else:
+            _unused, e = _translate_help_pair(self._orig_title, self._orig_explanation, lang)
         self._title = t
         self._explanation = e
         self.setAccessibleName(f"{self._title} Help" if lang == "en" else f"{self._title}")

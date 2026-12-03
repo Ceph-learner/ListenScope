@@ -30,7 +30,17 @@ from core.bootstrap_manager import (
     get_bootstrap_manager,
 )
 from core.config import AIConfig, ResourceLimits, TargetHardwareSpec
-from core.i18n import LANGUAGES, set_i18n_text, translate_widget_tree
+from core.i18n import (
+    LANGUAGES,
+    bind_combo_item,
+    bind_header,
+    bind_tab,
+    bind_tr,
+    set_i18n_text,
+    tr_key,
+    translate_text,
+    translate_widget_tree,
+)
 from core.logging import active_log_dir
 from core.models import SystemHardwareReport
 from core.paths import (
@@ -74,10 +84,22 @@ _clean_bootstrap_line = clean_bootstrap_line
 _discover_installed_runtime_pythons = discover_installed_runtime_pythons
 
 SETTINGS_CATEGORIES = {
-    "appearance": ("外观与布局", "切换工作区、黑夜/白天/跟随系统主题、语言、数据路径与开源项目反馈"),
-    "resources": ("资源保护", "配置内存、显存阈值和分轨模型参数"),
-    "midi": ("AI 与 MIDI 环境", "扫描本机 PyTorch 或一键自动配置独立 Python 运行环境"),
-    "status": ("系统诊断", "查看硬件、捕获能力和运行环境"),
+    "appearance": (
+        "settings.appearance_layout",
+        "settings.configure_theme_mode_workspace_layout_language_help_",
+    ),
+    "resources": (
+        "settings.resource_guardrails",
+        "settings.configure_ram_vram_guardrails_and_stem_separation_pa",
+    ),
+    "midi": (
+        "settings.ai_midi_runtimes",
+        "settings.scan_local_pytorch_or_auto-configure_isolated_python",
+    ),
+    "status": (
+        "settings.system_diagnostics",
+        "settings.view_hardware_capture_capabilities_and_runtime_paths",
+    ),
 }
 
 SETTINGS_EYEBROWS = {
@@ -117,7 +139,7 @@ def _open_web_url(url: str) -> None:
 
 
 class SettingsDialog(QtWidgets.QDialog):
-    """Shows real SystemHardwareReport (`设置 -> 系统状态`), local PyTorch scanner, turnkey environment setup, and ResourceLimits/AIConfig."""
+    """Shows SystemHardwareReport, local PyTorch scanner, turnkey environment setup, and ResourceLimits/AIConfig."""
 
     _probe_finished = QtCore.Signal(object)
     _midi_probe_finished = QtCore.Signal(object)
@@ -145,7 +167,8 @@ class SettingsDialog(QtWidgets.QDialog):
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("ListenScope 设置")
+        self.setWindowTitle("")
+        bind_tr(self, "settings.listenscope_settings", setter="setWindowTitle")
         self.resize(920, 750)
 
         if acid_variant is not None:
@@ -195,19 +218,13 @@ class SettingsDialog(QtWidgets.QDialog):
 
         self._header = TelemetryHeader(
             "SYSTEM PREFERENCES // TELEMETRY CONFIG",
-            "系统设置与运行环境管理",
+            tr_key("settings.system_settings_runtime_management"),
             badge_text="PORTABLE // LOCAL",
         )
         self._drag_header = self._header
         self._chrome = FramelessDialogChrome(self, self._shell_frame, self._header, resizable=True)
         self._header.add_right_widget(
-            HelpBadge(
-                "系统设置总览",
-                "• 外观与布局：切换默认酸性遥测浅色白天主题、中/英/韩/日四语、无边框圆角窗口、自定义背景图（非酸性主题）及同级存储目录。\n"
-                "• 资源保护：针对 RTX 5060 Ti 8GB 显存与 16GB 内存设定预检护栏与流式分块。\n"
-                "• AI 与 MIDI 环境：一键扫描本机已安装的 PyTorch 环境（若未安装自动提供官方下载地址），或一键配置隔离运行时。\n"
-                "• 系统诊断：查看真实 GPU、CUDA sm_120、ONNX Runtime 与 WASAPI 捕获能力。",
-            )
+            HelpBadge(title_key='settings.f932af', explanation_key='settings.5efe56')
         )
         self._header.add_right_widget(self._chrome.close_btn)
         root.addWidget(self._header)
@@ -224,10 +241,11 @@ class SettingsDialog(QtWidgets.QDialog):
         self._nav_group = QtWidgets.QButtonGroup(self)
         self._nav_group.setExclusive(True)
         self._category_buttons = {}
-        for key, (label, description) in SETTINGS_CATEGORIES.items():
-            button = QtWidgets.QPushButton(label)
+        for key, (label_key, description_key) in SETTINGS_CATEGORIES.items():
+            button = QtWidgets.QPushButton("")
+            bind_tr(button, label_key)
             button.setObjectName("settingsNavButton")
-            button.setAccessibleDescription(description)
+            button.setAccessibleDescription(tr_key(description_key))
             button.setCheckable(True)
             button.setAutoDefault(False)
             button.setMinimumHeight(39)
@@ -277,16 +295,16 @@ class SettingsDialog(QtWidgets.QDialog):
         appearance_layout.setContentsMargins(0, 4, 6, 0)
         appearance_layout.setSpacing(12)
 
-        appearance_box = QtWidgets.QGroupBox("APPEARANCE // 当前外观、多语言与壳体配置")
+        appearance_box = QtWidgets.QGroupBox(tr_key("settings.appearance_theme_language_window_shell"))
         appearance_form = QtWidgets.QFormLayout(appearance_box)
         appearance_form.setHorizontalSpacing(14)
         appearance_form.setVerticalSpacing(11)
         self._theme_summary = QtWidgets.QLabel()
         self._layout_summary = QtWidgets.QLabel()
         self._font_summary = QtWidgets.QLabel()
-        appearance_form.addRow("主题与模式", self._theme_summary)
-        appearance_form.addRow("工作区", self._layout_summary)
-        appearance_form.addRow("字体与字号", self._font_summary)
+        appearance_form.addRow(tr_key("settings.theme_mode"), self._theme_summary)
+        appearance_form.addRow(tr_key("settings.workspace"), self._layout_summary)
+        appearance_form.addRow(tr_key("settings.font_size"), self._font_summary)
 
         quick_lang_row = QtWidgets.QHBoxLayout()
         quick_lang_row.setSpacing(10)
@@ -299,27 +317,26 @@ class SettingsDialog(QtWidgets.QDialog):
         self.language_combo.setCurrentIndex(max(0, lang_idx))
         self.language_combo.currentIndexChanged.connect(self._on_quick_appearance_changed)
 
-        self.frameless_chk = QtWidgets.QCheckBox("无边框圆角窗口")
+        self.frameless_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.frameless_chk, "settings.frameless_rounded_window", setter="setText")
         self.frameless_chk.setChecked(bool(appearance.frameless))
         self.frameless_chk.toggled.connect(self._on_quick_appearance_changed)
 
         quick_lang_row.addWidget(self.language_combo, 1)
         quick_lang_row.addWidget(self.frameless_chk)
         quick_lang_row.addWidget(
-            HelpBadge(
-                "多语言与无边框圆角窗口",
-                "• 界面语言支持简体中文、English、한국어、日本語（内置英文代号保持固定；English 模式下仅显示英文，不重复出现）。\n"
-                "• 无边框圆角窗口消除生硬的系统窗口边框，自动适配屏幕分辨率并居中。",
-            )
+            HelpBadge(title_key='settings.21d33f', explanation_key='settings.87536f')
         )
-        appearance_form.addRow("界面语言与壳体:", quick_lang_row)
+        appearance_form.addRow(tr_key("settings.language_frame"), quick_lang_row)
 
         assist_row = QtWidgets.QHBoxLayout()
         assist_row.setSpacing(10)
-        self.help_mode_chk = QtWidgets.QCheckBox("说明模式 (显示 [?] 悬浮说明)")
+        self.help_mode_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.help_mode_chk, "settings.help_mode_show_hover_tips", setter="setText")
         self.help_mode_chk.setChecked(bool(appearance.help_mode))
         self.help_mode_chk.toggled.connect(self._on_quick_appearance_changed)
-        self.focus_anim_chk = QtWidgets.QCheckBox("交互聚焦动画")
+        self.focus_anim_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.focus_anim_chk, "settings.focus_hover_animations", setter="setText")
         self.focus_anim_chk.setChecked(bool(appearance.focus_animations))
         self.focus_anim_chk.toggled.connect(self._on_quick_appearance_changed)
         self.focus_style_combo = QtWidgets.QComboBox()
@@ -333,13 +350,9 @@ class SettingsDialog(QtWidgets.QDialog):
         assist_row.addWidget(self.focus_style_combo)
         assist_row.addStretch(1)
         assist_row.addWidget(
-            HelpBadge(
-                "说明模式与交互聚焦动画",
-                "• 说明模式：开启后在各功能旁显示 [?] 徽标，鼠标悬浮即可即时弹出功能解释；关闭后全局隐藏所有问号并禁止一切悬浮提示。\n"
-                "• 交互聚焦动画：支持「极细描边 / 护栏角框 / 底线脉冲」，仅对按钮与下拉框克制绘制（零显存占用）。",
-            )
+            HelpBadge(title_key='settings.d05bdc', explanation_key='settings.cf1d01')
         )
-        appearance_form.addRow("交互与聚焦:", assist_row)
+        appearance_form.addRow(tr_key("settings.interaction_focus"), assist_row)
 
         surface_row = QtWidgets.QHBoxLayout()
         surface_row.setSpacing(10)
@@ -348,38 +361,46 @@ class SettingsDialog(QtWidgets.QDialog):
             self.surface_style_combo.addItem(slabel, skey)
         self.surface_style_combo.setCurrentIndex(max(0, self.surface_style_combo.findData(appearance.ui_surface_style)))
         self.surface_style_combo.currentIndexChanged.connect(self._on_quick_appearance_changed)
-        self.close_to_tray_chk = QtWidgets.QCheckBox("点击右上角 × 时最小化到系统托盘")
+        self.close_to_tray_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.close_to_tray_chk, "settings.minimize_to_tray_on_close", setter="setText")
         self.close_to_tray_chk.setChecked(bool(appearance.close_to_tray))
         self.close_to_tray_chk.toggled.connect(self._on_quick_appearance_changed)
         surface_row.addWidget(self.surface_style_combo)
         surface_row.addWidget(self.close_to_tray_chk, 1)
-        appearance_form.addRow("质感与托盘:", surface_row)
+        appearance_form.addRow(tr_key("settings.finish_tray"), surface_row)
 
         self.close_behavior_combo = QtWidgets.QComboBox()
-        self.close_behavior_combo.addItem("每次询问", "ask")
-        self.close_behavior_combo.addItem("最小化到托盘", "tray")
-        self.close_behavior_combo.addItem("退出程序", "quit")
+        self.close_behavior_combo.addItem("", "ask")
+        bind_combo_item(self.close_behavior_combo, self.close_behavior_combo.count() - 1, "settings.ask_every_time")
+        self.close_behavior_combo.addItem("", "tray")
+        bind_combo_item(self.close_behavior_combo, self.close_behavior_combo.count() - 1, "main.minimize_to_tray")
+        self.close_behavior_combo.addItem("", "quit")
+        bind_combo_item(self.close_behavior_combo, self.close_behavior_combo.count() - 1, "main.quit_application")
         cb_idx = self.close_behavior_combo.findData(self._updated_close_behavior)
         self.close_behavior_combo.setCurrentIndex(max(0, cb_idx))
-        appearance_form.addRow("关闭按钮行为:", self.close_behavior_combo)
+        appearance_form.addRow(tr_key("settings.close_button"), self.close_behavior_combo)
 
         upd_row = QtWidgets.QHBoxLayout()
         upd_row.setSpacing(8)
-        self.auto_check_updates_chk = QtWidgets.QCheckBox("自动检查更新（每 24 小时最多一次）")
+        self.auto_check_updates_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.auto_check_updates_chk, "settings.check_for_updates_automatically_at_most_once_every_2", setter="setText")
         self.auto_check_updates_chk.setChecked(self._updated_auto_check_updates)
-        self.include_prerelease_chk = QtWidgets.QCheckBox("包含预发布版本")
+        self.include_prerelease_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.include_prerelease_chk, "settings.include_prerelease_versions", setter="setText")
         self.include_prerelease_chk.setChecked(self._updated_include_prerelease_updates)
-        self.check_updates_now_btn = QtWidgets.QPushButton("立即检查")
+        self.check_updates_now_btn = QtWidgets.QPushButton("")
+        bind_tr(self.check_updates_now_btn, "settings.check_now", setter="setText")
         self.check_updates_now_btn.clicked.connect(self.check_updates_requested.emit)
         upd_row.addWidget(self.auto_check_updates_chk)
         upd_row.addWidget(self.include_prerelease_chk)
         upd_row.addStretch(1)
         upd_row.addWidget(self.check_updates_now_btn)
-        appearance_form.addRow("在线更新:", upd_row)
+        appearance_form.addRow(tr_key("settings.online_updates"), upd_row)
 
         self.update_mirror_edit = QtWidgets.QLineEdit(self._updated_update_mirror_prefix)
-        self.update_mirror_edit.setPlaceholderText("可选：GitHub 下载失败时使用的镜像前缀（如 https://gh-proxy.example.com/）")
-        appearance_form.addRow("更新下载镜像:", self.update_mirror_edit)
+        self.update_mirror_edit.setPlaceholderText("")
+        bind_tr(self.update_mirror_edit, "settings.optional_mirror_prefix_used_if_github_download_fails", setter="setPlaceholderText")
+        appearance_form.addRow(tr_key("settings.update_mirror"), self.update_mirror_edit)
 
         telem_row = QtWidgets.QHBoxLayout()
         telem_row.setSpacing(10)
@@ -389,7 +410,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.telemetry_strength_slider.valueChanged.connect(self._on_quick_appearance_changed)
         self.telemetry_strength_lbl = QtWidgets.QLabel(f"{int(appearance.telemetry_animation_strength)}%")
         self.telemetry_strength_lbl.setMinimumWidth(36)
-        self.music_reactive_chk = QtWidgets.QCheckBox("随音乐高潮动态变化")
+        self.music_reactive_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.music_reactive_chk, "settings.react_to_music_dynamics_climax", setter="setText")
         self.music_reactive_chk.setChecked(bool(appearance.music_reactive_animations))
         self.music_reactive_chk.setEnabled(int(appearance.telemetry_animation_strength) > 0)
         self.music_reactive_chk.toggled.connect(self._on_quick_appearance_changed)
@@ -398,26 +420,26 @@ class SettingsDialog(QtWidgets.QDialog):
         telem_row.addWidget(self.music_reactive_chk)
         telem_row.addWidget(
             HelpBadge(
-                "遥测微动画强度与音乐联动",
-                "控制点阵、顶部信号条与分段电池进度条的呼吸强度（0% = 完全静态，100% = 饱满动态），并可选是否随音乐音量与高潮起伏；也可点主界面底部 [STATIC_LOCK] 一键冻结。",
+                tr_key("settings.c4d33d"),
+                tr_key("settings.78df01"),
             )
         )
-        appearance_form.addRow("遥测微动画:", telem_row)
+        appearance_form.addRow(tr_key("settings.telemetry_animations"), telem_row)
 
-        edit_appearance = QtWidgets.QPushButton("编辑外观与字体…")
+        edit_appearance = QtWidgets.QPushButton(tr_key("settings.customize_appearance_fonts"))
         edit_appearance.setObjectName("appearanceEntry")
         edit_appearance.setAutoDefault(False)
         edit_appearance.clicked.connect(lambda: self.appearance_requested.emit(self))
         appearance_form.addRow(
             wrap_with_help(
                 edit_appearance,
-                "自定义外观与实时预览",
-                "默认采用酸性遥测浅色白天主题（锁定标准工业字体与官方配色，字号 11–20px 可调）；切换到其他主题后可自由调节颜色、系统字体并上传自定义背景壁纸。",
+                tr_key("settings.custom_appearance_live_preview"),
+                tr_key("settings.uses_acid_telemetry_light_by_default_locked_industri"),
             )[0]
         )
         appearance_layout.addWidget(appearance_box)
 
-        storage_box = QtWidgets.QGroupBox("PORTABLE STORAGE // 同级目录保存位置（默认不写入 C 盘）")
+        storage_box = QtWidgets.QGroupBox(tr_key("settings.portable_storage_app-adjacent_paths_no_c_drive_clutt"))
         storage_form = QtWidgets.QFormLayout(storage_box)
         storage_form.setVerticalSpacing(6)
         app_root = get_app_root()
@@ -432,25 +454,25 @@ class SettingsDialog(QtWidgets.QDialog):
         self._export_dir_lbl = QtWidgets.QLabel(str(export_dir))
         self._export_dir_lbl.setWordWrap(True)
         self._export_dir_lbl.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        storage_form.addRow("应用目录:", self._app_root_lbl)
-        storage_form.addRow("工作缓存与设置:", self._work_dir_lbl)
+        storage_form.addRow(tr_key("settings.app_directory"), self._app_root_lbl)
+        storage_form.addRow(tr_key("settings.cache_settings"), self._work_dir_lbl)
         storage_form.addRow(
-            "默认导出目录:",
+            tr_key("settings.default_export_dir"),
             wrap_with_help(
                 self._export_dir_lbl,
-                "同级便携存储机制",
-                "只要软件所在目录可写，设置(settings.json)、离线分轨临时目录与 WAV/MIDI 导出均直接放在软件同级目录下，"
-                "不主动写入 C 盘；仅当安装目录为只读系统盘时才安全回退至用户目录。",
+                tr_key("settings.portable_beside-app_storage"),
+                tr_key("settings.when_the_app_folder_is_writable_settings_json_temp_d"),
             )[0],
         )
         dir_btns = QtWidgets.QHBoxLayout()
-        open_app_btn = QtWidgets.QPushButton("打开应用目录")
+        open_app_btn = QtWidgets.QPushButton(tr_key("settings.open_app_folder"))
         open_app_btn.setAutoDefault(False)
         open_app_btn.clicked.connect(lambda: _open_directory(app_root))
-        open_export_btn = QtWidgets.QPushButton("打开导出目录")
+        open_export_btn = QtWidgets.QPushButton(tr_key("settings.open_export_folder"))
         open_export_btn.setAutoDefault(False)
         open_export_btn.clicked.connect(lambda: _open_directory(export_dir))
-        self.open_logs_btn = QtWidgets.QPushButton("打开日志目录")
+        self.open_logs_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_logs_btn, "resource.open_logs_folder", setter="setText")
         self.open_logs_btn.setAutoDefault(False)
         self.open_logs_btn.clicked.connect(lambda: _open_directory(active_log_dir()))
         dir_btns.addWidget(open_app_btn)
@@ -461,36 +483,38 @@ class SettingsDialog(QtWidgets.QDialog):
         appearance_layout.addWidget(storage_box)
 
         # Open-Source Project Links, Star & Feedback Card
-        community_box = QtWidgets.QGroupBox("OPEN SOURCE && FEEDBACK // 开源项目地址与问题反馈")
+        community_box = QtWidgets.QGroupBox(tr_key("settings.open_source_feedback_repository_issues"))
         community_layout = QtWidgets.QVBoxLayout(community_box)
         community_layout.setSpacing(6)
         community_head = QtWidgets.QHBoxLayout()
         self.community_intro_lbl = QtWidgets.QLabel(
-            f"如果 ListenScope 对你的扒谱、贝斯分析或和弦练习有帮助，欢迎前往 GitHub 点个 ⭐ Star 支持！\n"
-            f"• 项目仓库: {GITHUB_REPO_URL}  |  问题反馈: {GITHUB_ISSUES_URL} （暂为私有占位，转公开后可直提 Issue）"
+            tr_key('settings.38a1d4', v0=GITHUB_REPO_URL, v1=GITHUB_ISSUES_URL)
         )
         self.community_intro_lbl.setWordWrap(True)
         self.community_intro_lbl.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
         community_head.addWidget(self.community_intro_lbl, 1)
         community_head.addWidget(
             HelpBadge(
-                "项目仓库与反馈说明",
-                "点击下方按钮可在浏览器中直达 GitHub 仓库主页或 Issues 反馈页面，也可一键复制仓库地址分享给朋友。",
+                tr_key("settings.57442e"),
+                tr_key("settings.723b88"),
             )
         )
         community_layout.addLayout(community_head)
 
         community_btns = QtWidgets.QHBoxLayout()
-        self.open_repo_btn = QtWidgets.QPushButton("⭐ 点个 Star / 项目主页")
+        self.open_repo_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_repo_btn, "settings.star_on_github", setter="setText")
         self.open_repo_btn.setObjectName("analysisAction")
         self.open_repo_btn.setAutoDefault(False)
         self.open_repo_btn.clicked.connect(lambda: _open_web_url(GITHUB_REPO_URL))
 
-        self.open_issues_btn = QtWidgets.QPushButton("反馈问题 (GitHub Issues)")
+        self.open_issues_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_issues_btn, "settings.report_issue_github_issues", setter="setText")
         self.open_issues_btn.setAutoDefault(False)
         self.open_issues_btn.clicked.connect(lambda: _open_web_url(GITHUB_ISSUES_URL))
 
-        self.copy_repo_url_btn = QtWidgets.QPushButton("复制项目链接")
+        self.copy_repo_url_btn = QtWidgets.QPushButton("")
+        bind_tr(self.copy_repo_url_btn, "settings.copy_repo_url", setter="setText")
         self.copy_repo_url_btn.setAutoDefault(False)
         self.copy_repo_url_btn.clicked.connect(self._copy_github_url)
 
@@ -512,24 +536,19 @@ class SettingsDialog(QtWidgets.QDialog):
         target = TargetHardwareSpec()
         target_row = QtWidgets.QHBoxLayout()
         target_lbl = QtWidgets.QLabel(
-            f"目标真机基线规格: Windows 11 (Build >= {target.min_windows_build_for_process_loopback}，Win10 可用系统环回) | "
-            f"GPU: {target.gpu_name} | 显存: {target.vram_gb}GB VRAM (非 16GB) | 系统内存: {target.ram_gb}GB RAM"
+            tr_key('settings.e9b506', v0=target.min_windows_build_for_process_loopback, v1=target.gpu_name, v2=target.vram_gb, v3=target.ram_gb)
         )
         target_lbl.setWordWrap(True)
         target_lbl.setObjectName("bannerNotice")
         set_widget_tone(target_lbl, "info")
         target_row.addWidget(target_lbl, 1)
         target_row.addWidget(
-            HelpBadge(
-                "系统诊断表说明",
-                "显示当前电脑的操作系统 Build、可用 RAM、NVIDIA 显卡与空闲 VRAM、以及隔离 AI 环境中的 PyTorch CUDA / Blackwell sm_120 支持状态。\n"
-                "主界面进程默认不加载 PyTorch（保持轻量低内存），在「AI 与 MIDI 环境」页验证或扫描本机 PyTorch 后此表会同步更新。",
-            )
+            HelpBadge(title_key='settings.00f53a', explanation_key='settings.98894d')
         )
         st_layout.addLayout(target_row)
 
         self.status_table = QtWidgets.QTableWidget(0, 2)
-        self.status_table.setHorizontalHeaderLabels(["检测项", "当前环境实测状态"])
+        self.status_table.setHorizontalHeaderLabels([tr_key("settings.check_item"), tr_key("settings.detected_status")])
         self.status_table.horizontalHeader().setStretchLastSection(True)
         self.status_table.setColumnWidth(0, 250)
         self.status_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -543,11 +562,13 @@ class SettingsDialog(QtWidgets.QDialog):
         st_layout.addWidget(self.status_alert_lbl)
 
         self._status_diag_actions = QtWidgets.QHBoxLayout()
-        self.status_goto_env_btn = QtWidgets.QPushButton("前往 AI 与 MIDI 环境 →")
+        self.status_goto_env_btn = QtWidgets.QPushButton("")
+        bind_tr(self.status_goto_env_btn, "settings.go_to_ai_midi_setup", setter="setText")
         self.status_goto_env_btn.setObjectName("analysisAction")
         self.status_goto_env_btn.setAutoDefault(False)
         self.status_goto_env_btn.clicked.connect(lambda: self.open_category("midi"))
-        self.status_open_logs_btn = QtWidgets.QPushButton("打开日志目录")
+        self.status_open_logs_btn = QtWidgets.QPushButton("")
+        bind_tr(self.status_open_logs_btn, "resource.open_logs_folder", setter="setText")
         self.status_open_logs_btn.setAutoDefault(False)
         self.status_open_logs_btn.clicked.connect(lambda: _open_directory(active_log_dir()))
         self._status_diag_actions.addWidget(self.status_goto_env_btn)
@@ -565,7 +586,7 @@ class SettingsDialog(QtWidgets.QDialog):
         cfg_outer.setContentsMargins(0, 4, 0, 0)
         cfg_outer.setSpacing(12)
 
-        guard_box = QtWidgets.QGroupBox("GUARDRAILS // 8GB 显存与 16GB 系统内存保护阈值")
+        guard_box = QtWidgets.QGroupBox(tr_key("settings.guardrails_8gb_vram_16gb_ram_safety_thresholds"))
         form = QtWidgets.QFormLayout(guard_box)
         form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setHorizontalSpacing(18)
@@ -611,92 +632,93 @@ class SettingsDialog(QtWidgets.QDialog):
         self.demucs_seg_spin.setSuffix(" s")
         self.demucs_seg_spin.setValue(ai_config.demucs_default_segment_sec)
 
-        self.roformer_chk = QtWidgets.QCheckBox("允许实验性 BS-RoFormer 模型 (仅在 RTX 5060 Ti 8GB 实测峰值通过后手动启用)")
+        self.roformer_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.roformer_chk, "settings.allow_experimental_bs-roformer_enable_only_after_ver", setter="setText")
         self.roformer_chk.setChecked(ai_config.allow_experimental_roformer)
 
         form.addRow(
-            "分轨前内存提醒",
+            tr_key("settings.pre-split_ram_warning"),
             wrap_with_help(
                 self.min_ram_spin,
-                "分轨前内存提醒阈值",
-                "当系统可用内存 (psutil.available) 低于此值时给出黄色提示，但仍允许继续启动分轨（默认 5120 MB）。",
+                tr_key("settings.pre-split_ram_warn"),
+                tr_key("settings.shows_a_yellow_warning_when_available_ram_falls_belo"),
             )[0],
         )
         form.addRow(
-            "拒绝新分轨的内存阈值",
+            tr_key("settings.refuse_new_split_ram_floor"),
             wrap_with_help(
                 self.pause_ram_spin,
-                "拒绝新分轨阈值",
-                "当系统可用内存低于此值时拒绝启动新的 AI 分轨任务，防止系统卡死或浏览器崩溃（默认 3072 MB）。",
+                tr_key("settings.reject_new_ai_ram_floor"),
+                tr_key("settings.blocks_new_ai_jobs_when_available_ram_falls_below_th"),
             )[0],
         )
         form.addRow(
-            "紧急停止的内存阈值",
+            tr_key("settings.e-stop_critical_ram_floor"),
             wrap_with_help(
                 self.crit_ram_spin,
-                "紧急停止 (E-STOP) 内存阈值",
-                "分轨运行期间若系统可用内存跌破此水位（默认 2048 MB），主程序会立即终止 AI 子进程并回收内存。",
+                tr_key("settings.e-stop_ram_floor"),
+                tr_key("settings.if_available_ram_drops_below_this_floor_default_2048"),
             )[0],
         )
         form.addRow(
-            "GPU 2-Stem 最低空闲显存:",
+            tr_key("settings.gpu_2-stem_min_free_vram"),
             wrap_with_help(
                 self.vram_2s_spin,
-                "2 轨快速分离显存预检",
-                "启动 2 轨 (人声 + 伴奏 MDX ONNX) 前要求的最低空闲显存（默认 2560 MB）。",
+                tr_key("settings.2-stem_quick_split_vram_gate"),
+                tr_key("settings.minimum_free_vram_required_before_starting_2-stem_md"),
             )[0],
         )
         form.addRow(
-            "GPU 4-Stem 最低空闲显存:",
+            tr_key("settings.gpu_4-stem_min_free_vram"),
             wrap_with_help(
                 self.vram_4s_spin,
-                "4 轨精细分离显存预检",
-                "启动 4 轨 (人声/鼓/贝斯/其他 HTDemucs) 前要求的最低空闲显存（默认 4300 MB）。",
+                tr_key("settings.4-stem_hq_split_vram_gate"),
+                tr_key("settings.minimum_free_vram_required_before_starting_4-stem_ht"),
             )[0],
         )
         form.addRow(
-            "桌面/播放器保留最低空闲显存:",
+            tr_key("settings.reserved_desktop_player_vram"),
             wrap_with_help(
                 self.crit_vram_spin,
-                "桌面与音乐播放器保底显存",
-                "始终为 Windows 桌面合成器 (DWM)、QQ 音乐/网易云音乐与浏览器预留的显存安全垫（默认 1200 MB）。",
+                tr_key("settings.dwm_player_vram_cushion"),
+                tr_key("settings.vram_headroom_always_reserved_for_windows_dwm_music_"),
             )[0],
         )
         cfg_outer.addWidget(guard_box)
 
-        chunk_box = QtWidgets.QGroupBox("CHUNKING && MODELS // 流式分块与实验模型")
+        chunk_box = QtWidgets.QGroupBox(tr_key("settings.chunking_models_streaming_chunks_experimental_models"))
         chunk_form = QtWidgets.QFormLayout(chunk_box)
         chunk_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         chunk_form.setHorizontalSpacing(18)
         chunk_form.setVerticalSpacing(11)
         chunk_form.addRow(
-            "离线音频流式分块长度:",
+            tr_key("settings.streaming_chunk_length"),
             wrap_with_help(
                 self.chunk_sec_spin,
-                "流式分块与 8GB 显存保护",
-                "长音频会切分为固定秒数重叠分块依次送入 AI 子进程，防止 8GB 显存 / 16GB 内存峰值溢出；实测推荐 6.0s。",
+                tr_key("settings.streaming_chunking_8gb_vram_guard"),
+                tr_key("settings.splits_long_audio_into_overlapping_fixed-second_chun"),
             )[0],
         )
         chunk_form.addRow(
-            "HTDemucs 4-Stem 模型分段:",
+            tr_key("settings.htdemucs_4-stem_segment"),
             wrap_with_help(
                 self.demucs_seg_spin,
-                "HTDemucs 内部模型分段",
-                "仅控制 4 轨 HTDemucs 单段推理窗口长度（4–10s，实测默认 6s）。若偶发显存紧张会自动回落，不影响 MDX 二轨。",
+                tr_key("settings.htdemucs_internal_segment"),
+                tr_key("settings.controls_4-stem_htdemucs_segment_window_4-10s_defaul"),
             )[0],
         )
         chunk_form.addRow(
-            "高显存模型解锁:",
+            tr_key("settings.high-vram_model_unlock"),
             wrap_with_help(
                 self.roformer_chk,
-                "实验性 BS-RoFormer 模型开关",
-                "BS-RoFormer 音质细腻但显存开销显著高于 MDX/HTDemucs；默认关闭以保护 8GB 显存，确认空闲显存充足时可手动勾选。",
+                tr_key("settings.experimental_bs-roformer_toggle"),
+                tr_key("settings.bs-roformer_offers_finer_quality_at_much_higher_vram"),
             )[0],
         )
         cfg_outer.addWidget(chunk_box)
 
         # Hybrid iGPU + dGPU heterogeneous acceleration (Plan A & Plan B)
-        hybrid_box = QtWidgets.QGroupBox("HYBRID GPU OFFLOAD // 集显 + 独显异构协同加速（可选）")
+        hybrid_box = QtWidgets.QGroupBox(tr_key("settings.hybrid_gpu_offload_igpu_dgpu_heterogeneous_accelerat"))
         hybrid_form = QtWidgets.QFormLayout(hybrid_box)
         hybrid_form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
         hybrid_form.setHorizontalSpacing(18)
@@ -705,7 +727,8 @@ class SettingsDialog(QtWidgets.QDialog):
         plan_a_col = QtWidgets.QVBoxLayout()
         plan_a_col.setContentsMargins(0, 0, 0, 0)
         plan_a_col.setSpacing(6)
-        self.igpu_dml_chk = QtWidgets.QCheckBox("启用方案 A：核显 DirectML 接管轻量 2-Stem ONNX 分离")
+        self.igpu_dml_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.igpu_dml_chk, "settings.enable_plan_a_directml_igpu_for_lightweight_2-stem_o", setter="setText")
         self.igpu_dml_chk.setChecked(bool(ai_config.igpu_directml_2stem))
         self.igpu_dml_id_spin = QtWidgets.QSpinBox()
         self.igpu_dml_id_spin.setRange(0, 7)
@@ -717,24 +740,21 @@ class SettingsDialog(QtWidgets.QDialog):
         plan_a_sub.setSpacing(10)
         plan_a_sub.addWidget(self.igpu_dml_id_spin)
         plan_a_sub.addWidget(
-            HelpBadge(
-                "方案 A：核显 DirectML + 独显 CUDA 异构分工",
-                "• NVIDIA 独显 (cuda:0) 专职重负载 4-Stem HTDemucs 与 MIDI 扒谱。\n"
-                "• AMD/Intel 核显通过 onnxruntime-directml (DmlExecutionProvider) 接管轻量 2-Stem MDX-Net ONNX 与准实时人声分离，独显满载或运行游戏时仍可在核显后台完成二轨分离。\n"
-                "• 若环境未安装 onnxruntime-directml，会自动安全回退至 CUDA / CPU，不会报错崩溃。",
-            )
+            HelpBadge(title_key='settings.d65a43', explanation_key='settings.fa3896')
         )
         plan_a_sub.addStretch(1)
         plan_a_col.addWidget(self.igpu_dml_chk)
         plan_a_col.addLayout(plan_a_sub)
-        hybrid_form.addRow("方案 A (异构计算):", plan_a_col)
+        hybrid_form.addRow(tr_key("settings.plan_a_heterogeneous"), plan_a_col)
 
         plan_b_col = QtWidgets.QVBoxLayout()
         plan_b_col.setContentsMargins(0, 0, 0, 0)
         plan_b_col.setSpacing(6)
-        self.gui_offload_chk = QtWidgets.QCheckBox("启用方案 B：GUI 渲染卸载核显 + AI 子进程锁定独显 (CUDA_VISIBLE_DEVICES=0)")
+        self.gui_offload_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.gui_offload_chk, "settings.enable_plan_b_offload_gui_to_igpu_pin_ai_worker_to_d", setter="setText")
         self.gui_offload_chk.setChecked(bool(ai_config.offload_gui_to_igpu))
-        self.open_win_graphics_btn = QtWidgets.QPushButton("Windows 图形设置")
+        self.open_win_graphics_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_win_graphics_btn, "settings.windows_graphics_settings", setter="setText")
         self.open_win_graphics_btn.setAutoDefault(False)
         self.open_win_graphics_btn.clicked.connect(
             lambda: QtGui.QDesktopServices.openUrl(QtCore.QUrl("ms-settings:display-advancedgraphics"))
@@ -743,16 +763,12 @@ class SettingsDialog(QtWidgets.QDialog):
         plan_b_sub.setSpacing(10)
         plan_b_sub.addWidget(self.open_win_graphics_btn)
         plan_b_sub.addWidget(
-            HelpBadge(
-                "方案 B：图形渲染与 AI 推理物理隔离",
-                "• 开启后，后台 AI 子进程将强制绑定 CUDA_VISIBLE_DEVICES=0 (PCI_BUS_ID) 独占 NVIDIA 独显算力。\n"
-                "• 点击右侧「Windows 图形设置」可将 ListenScope 主程序设为「节能 (AMD/Intel 核显)」渲染 Qt 界面与 PyQtGraph 波形，彻底杜绝 AI 满载时桌面掉帧。",
-            )
+            HelpBadge(title_key='settings.09c978', explanation_key='settings.a2c8e7')
         )
         plan_b_sub.addStretch(1)
         plan_b_col.addWidget(self.gui_offload_chk)
         plan_b_col.addLayout(plan_b_sub)
-        hybrid_form.addRow("方案 B (渲染隔离):", plan_b_col)
+        hybrid_form.addRow(tr_key("settings.plan_b_render_isolation"), plan_b_col)
         cfg_outer.addWidget(hybrid_box)
 
         cfg_outer.addStretch(1)
@@ -764,13 +780,13 @@ class SettingsDialog(QtWidgets.QDialog):
         env_layout.setContentsMargins(0, 4, 0, 0)
         env_layout.setSpacing(14)
 
-        bootstrap_group = QtWidgets.QGroupBox("TURNKEY BOOTSTRAP // 零配置集成、本机 PyTorch 扫描与一键修复")
+        bootstrap_group = QtWidgets.QGroupBox(tr_key("settings.turnkey_bootstrap_local_pytorch_scanner_one-click_se"))
         bootstrap_layout = QtWidgets.QVBoxLayout(bootstrap_group)
         bootstrap_layout.setSpacing(6)
         ff_path = find_ffmpeg_executable()
-        ff_note = "FFmpeg 已就绪" if ff_path else "FFmpeg 未发现 (WAV 可直接分析)"
+        ff_note = tr_key("settings.ffmpeg_ready") if ff_path else tr_key("settings.ffmpeg_not_found_wav_still_supported")
         bootstrap_intro = QtWidgets.QLabel(
-            f"自动扫描同级 runtime/ai、短路径 m、.venv-ai/.venv-midi 及本机 Conda / 系统 Python 中的 PyTorch（{ff_note}）。"
+            tr_key('settings.6de803', v0=ff_note)
         )
         bootstrap_intro.setObjectName("mutedCaption")
         bootstrap_intro.setWordWrap(True)
@@ -778,37 +794,39 @@ class SettingsDialog(QtWidgets.QDialog):
 
         wheel_row = QtWidgets.QHBoxLayout()
         self.setup_wheel_dir_edit = QtWidgets.QLineEdit()
-        self.setup_wheel_dir_edit.setPlaceholderText("可选：本地 cu128 wheel 目录（留空则在线安装 PyTorch cu128）")
-        self.setup_wheel_browse_btn = QtWidgets.QPushButton("选本地 wheel…")
+        self.setup_wheel_dir_edit.setPlaceholderText("")
+        bind_tr(self.setup_wheel_dir_edit, "settings.optional_local_cu128_wheel_folder_leave_blank_to_dow", setter="setPlaceholderText")
+        self.setup_wheel_browse_btn = QtWidgets.QPushButton("")
+        bind_tr(self.setup_wheel_browse_btn, "settings.local_wheels", setter="setText")
         self.setup_wheel_browse_btn.setAutoDefault(False)
         self.setup_wheel_browse_btn.clicked.connect(self._browse_wheel_dir)
         wheel_row.addWidget(self.setup_wheel_dir_edit, 1)
         wheel_row.addWidget(self.setup_wheel_browse_btn)
         wheel_row.addWidget(
-            HelpBadge(
-                "本地 cu128 Wheel 与短路径安装",
-                "如果网络下载 2.75GB PyTorch cu128 较慢，可先将匹配版本的 torch/torchaudio/torchvision .whl 放入同一目录后在此选择。\n"
-                "MIDI 环境使用短路径 `m` 或 `.venv-midi`，可避免 Windows 长路径限制导致 TensorFlow 2.15 安装失败。",
-            )
+            HelpBadge(title_key='settings.30df2c', explanation_key='settings.27d8ca')
         )
         bootstrap_layout.addLayout(wheel_row)
 
         boot_btns1 = QtWidgets.QHBoxLayout()
-        self.scan_pytorch_btn = QtWidgets.QPushButton("扫描本机 PyTorch 环境")
+        self.scan_pytorch_btn = QtWidgets.QPushButton("")
+        bind_tr(self.scan_pytorch_btn, "settings.scan_local_pytorch", setter="setText")
         self.scan_pytorch_btn.setObjectName("analysisAction")
         self.scan_pytorch_btn.setAutoDefault(False)
         self.scan_pytorch_btn.clicked.connect(self._scan_local_pytorch)
 
-        self.setup_all_btn = QtWidgets.QPushButton("一键自动配置 AI + MIDI")
+        self.setup_all_btn = QtWidgets.QPushButton("")
+        bind_tr(self.setup_all_btn, "settings.one-click_setup_ai_midi", setter="setText")
         self.setup_all_btn.setObjectName("analysisAction")
         self.setup_all_btn.setAutoDefault(False)
         self.setup_all_btn.clicked.connect(lambda: self._run_turnkey_bootstrap(skip_ai=False))
 
-        self.setup_midi_only_btn = QtWidgets.QPushButton("仅自动配置 CPU MIDI")
+        self.setup_midi_only_btn = QtWidgets.QPushButton("")
+        bind_tr(self.setup_midi_only_btn, "settings.setup_cpu_midi_only", setter="setText")
         self.setup_midi_only_btn.setAutoDefault(False)
         self.setup_midi_only_btn.clicked.connect(lambda: self._run_turnkey_bootstrap(skip_ai=True))
 
-        self.cancel_bootstrap_btn = QtWidgets.QPushButton("取消安装")
+        self.cancel_bootstrap_btn = QtWidgets.QPushButton("")
+        bind_tr(self.cancel_bootstrap_btn, "settings.cancel_setup", setter="setText")
         self.cancel_bootstrap_btn.setAutoDefault(False)
         self.cancel_bootstrap_btn.setEnabled(False)
         self.cancel_bootstrap_btn.clicked.connect(self._cancel_bootstrap)
@@ -821,15 +839,18 @@ class SettingsDialog(QtWidgets.QDialog):
         bootstrap_layout.addLayout(boot_btns1)
 
         boot_btns2 = QtWidgets.QHBoxLayout()
-        self.open_pytorch_url_btn = QtWidgets.QPushButton("PyTorch 官方下载页 (pytorch.org)")
+        self.open_pytorch_url_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_pytorch_url_btn, "settings.pytorch_download_pytorch_org", setter="setText")
         self.open_pytorch_url_btn.setAutoDefault(False)
         self.open_pytorch_url_btn.clicked.connect(lambda: _open_web_url(PYTORCH_OFFICIAL_URL))
 
-        self.open_cu128_url_btn = QtWidgets.QPushButton("CUDA 12.8 Wheel 官方镜像")
+        self.open_cu128_url_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_cu128_url_btn, "settings.cuda_12_8_wheel_index", setter="setText")
         self.open_cu128_url_btn.setAutoDefault(False)
         self.open_cu128_url_btn.clicked.connect(lambda: _open_web_url(PYTORCH_CU128_INDEX_URL))
 
-        self.open_python_url_btn = QtWidgets.QPushButton("Python 3.12 官方下载")
+        self.open_python_url_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_python_url_btn, "settings.download_python_3_12", setter="setText")
         self.open_python_url_btn.setAutoDefault(False)
         self.open_python_url_btn.clicked.connect(lambda: _open_web_url(PYTHON_WINDOWS_DOWNLOAD_URL))
 
@@ -840,9 +861,11 @@ class SettingsDialog(QtWidgets.QDialog):
         bootstrap_layout.addLayout(boot_btns2)
 
         chk_restart_row = QtWidgets.QHBoxLayout()
-        self.auto_install_py_chk = QtWidgets.QCheckBox("缺 Python 3.12/3.11 时自动用 winget 安装")
+        self.auto_install_py_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.auto_install_py_chk, "settings.auto-install_missing_python_3_12_3_11_via_winget", setter="setText")
         self.auto_install_py_chk.setChecked(True)
-        self.restart_app_btn = QtWidgets.QPushButton("立即重启 ListenScope 生效")
+        self.restart_app_btn = QtWidgets.QPushButton("")
+        bind_tr(self.restart_app_btn, "settings.restart_listenscope_now", setter="setText")
         self.restart_app_btn.setObjectName("acidPrimaryBtn")
         self.restart_app_btn.setAutoDefault(False)
         self.restart_app_btn.setVisible(False)
@@ -859,7 +882,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.bootstrap_progress.setValue(0)
         self.bootstrap_progress.setFixedHeight(22)
         self.bootstrap_progress.setMinimumWidth(220)
-        self.bootstrap_meta_lbl = QtWidgets.QLabel("待命：支持多源下载，低速或断流时自动切换高速镜像")
+        self.bootstrap_meta_lbl = QtWidgets.QLabel("")
+        bind_tr(self.bootstrap_meta_lbl, "settings.standby_multi-mirror_download_enabled_with_automatic", setter="setText")
         self.bootstrap_meta_lbl.setObjectName("mutedCaption")
         self.bootstrap_meta_lbl.setWordWrap(True)
         prog_row.addWidget(self.bootstrap_progress)
@@ -867,7 +891,7 @@ class SettingsDialog(QtWidgets.QDialog):
         bootstrap_layout.addLayout(prog_row)
 
         self.bootstrap_status_lbl = QtWidgets.QLabel(
-            "准备就绪：点击「扫描本机 PyTorch 环境」自动查找电脑已安装的 PyTorch；若未安装可点击「一键自动配置 AI + MIDI」在同级目录自动配置（切换页面不会中断）。"
+            tr_key("settings.ready_scan_local_pytorch_installations_or_click_one-")
         )
         self.bootstrap_status_lbl.setWordWrap(True)
         self.bootstrap_status_lbl.setObjectName("bannerNotice")
@@ -880,23 +904,27 @@ class SettingsDialog(QtWidgets.QDialog):
         self.bootstrap_log_view.setReadOnly(True)
         self.bootstrap_log_view.setMaximumBlockCount(150)
         self.bootstrap_log_view.setFixedHeight(104)
-        self.bootstrap_log_view.setPlaceholderText("一键环境初始化进度与镜像切换日志将显示在这里...")
+        self.bootstrap_log_view.setPlaceholderText("")
+        bind_tr(self.bootstrap_log_view, "settings.turnkey_setup_progress_and_mirror-switch_logs_will_a", setter="setPlaceholderText")
         bootstrap_layout.addWidget(self.bootstrap_log_view)
         env_layout.addWidget(bootstrap_group)
 
         py_row = QtWidgets.QVBoxLayout()
         self.ai_python_edit = QtWidgets.QLineEdit(ai_python_executable)
         self.ai_python_edit.setAccessibleName("AI Worker Python")
-        self.ai_python_edit.setPlaceholderText("自动识别 runtime\\ai 或 .venv-ai\\Scripts\\python.exe（也可扫描本机或手动指定）")
-        self.browse_ai_py_btn = QtWidgets.QPushButton("浏览...")
+        self.ai_python_edit.setPlaceholderText("")
+        bind_tr(self.ai_python_edit, "settings.auto-detects_runtime_ai_or_venv-ai_scripts_python_ex", setter="setPlaceholderText")
+        self.browse_ai_py_btn = QtWidgets.QPushButton("")
+        bind_tr(self.browse_ai_py_btn, "settings.browse", setter="setText")
         self.browse_ai_py_btn.clicked.connect(self._browse_ai_python)
-        self.verify_ai_env_btn = QtWidgets.QPushButton("验证 AI 环境")
+        self.verify_ai_env_btn = QtWidgets.QPushButton("")
+        bind_tr(self.verify_ai_env_btn, "settings.verify_ai_env", setter="setText")
         self.verify_ai_env_btn.clicked.connect(self._verify_ai_environment)
         py_row.addWidget(self.ai_python_edit)
         py_row.addLayout(self._environment_actions(self.browse_ai_py_btn, self.verify_ai_env_btn))
 
         self.ai_probe_result_lbl = QtWidgets.QLabel(
-            f"验证 CUDA、ONNX、Demucs 和 FFmpeg。若本机未安装 PyTorch，请访问 {PYTORCH_OFFICIAL_URL} 下载。"
+            tr_key('settings.3fa4ed', v0=PYTORCH_OFFICIAL_URL)
         )
         self.ai_probe_result_lbl.setWordWrap(True)
         self.ai_probe_result_lbl.setObjectName("bannerNotice")
@@ -906,16 +934,23 @@ class SettingsDialog(QtWidgets.QDialog):
         midi_py_row = QtWidgets.QVBoxLayout()
         self.midi_python_edit = QtWidgets.QLineEdit(midi_python_executable)
         self.midi_python_edit.setAccessibleName("MIDI Python 3.11")
-        self.midi_python_edit.setPlaceholderText("自动识别同级 m / runtime\\midi / .venv-midi\\Scripts\\python.exe")
-        self.browse_midi_py_btn = QtWidgets.QPushButton("浏览...")
+        self.midi_python_edit.setPlaceholderText("")
+        bind_tr(
+            self.midi_python_edit,
+            "settings.auto-detects_adjacent_m_runtime_midi_venv-midi_scrip",
+            setter="setPlaceholderText",
+        )
+        self.browse_midi_py_btn = QtWidgets.QPushButton("")
+        bind_tr(self.browse_midi_py_btn, "settings.browse", setter="setText")
         self.browse_midi_py_btn.clicked.connect(self._browse_midi_python)
-        self.verify_midi_env_btn = QtWidgets.QPushButton("验证 MIDI 环境")
+        self.verify_midi_env_btn = QtWidgets.QPushButton("")
+        bind_tr(self.verify_midi_env_btn, "settings.verify_midi_env", setter="setText")
         self.verify_midi_env_btn.clicked.connect(self._verify_midi_environment)
         midi_py_row.addWidget(self.midi_python_edit)
         midi_py_row.addLayout(self._environment_actions(self.browse_midi_py_btn, self.verify_midi_env_btn))
 
         self.midi_probe_result_lbl = QtWidgets.QLabel(
-            "Basic Pitch 使用独立的 Python 3.11 CPU 环境。安装版内置短路径 m/ 或同级 .venv-midi 时会自动启用。"
+            tr_key("settings.basic_pitch_runs_in_an_isolated_python_3_11_cpu_envi")
         )
         self.midi_probe_result_lbl.setWordWrap(True)
         self.midi_probe_result_lbl.setObjectName("bannerNotice")
@@ -924,18 +959,18 @@ class SettingsDialog(QtWidgets.QDialog):
 
         for gtitle, glabel, htitle, hbody, controls, feedback in (
             (
-                "AI WORKER // 分轨运行环境 (PyTorch CUDA + ONNX)",
+                tr_key("settings.ai_worker_separation_runtime_pytorch_cuda_onnx"),
                 "AI Worker Python",
-                "独立 AI 分轨环境说明",
-                "为什么独立隔离？将数 GB 的 PyTorch CUDA 放在独立子进程环境中，平时不启动 AI 分轨时主程序内存极低、零显存占用；分轨结束后子进程退出即可 100% 释放显存。",
+                tr_key("settings.isolated_ai_environment"),
+                tr_key("settings.why_isolate_keeping_multi-gb_pytorch_cuda_in_an_exte"),
                 py_row,
                 self.ai_probe_result_lbl,
             ),
             (
-                "MIDI WORKER // 转录运行环境 (Python 3.11 Basic Pitch CPU)",
+                tr_key("settings.midi_worker_transcription_runtime_python_3_11_basic_"),
                 "MIDI Python 3.11",
-                "独立 CPU MIDI 环境说明",
-                "Spotify Basic Pitch 依赖 TensorFlow 2.15（仅支持 Python 3.11），隔离在独立 CPU 环境中既避免与 PyTorch CUDA 冲突，也不会争抢 8GB 显卡显存。",
+                tr_key("settings.isolated_cpu_midi_environment"),
+                tr_key("settings.spotify_basic_pitch_requires_tensorflow_2_15_python_"),
                 midi_py_row,
                 self.midi_probe_result_lbl,
             ),
@@ -959,11 +994,13 @@ class SettingsDialog(QtWidgets.QDialog):
         btns.accepted.connect(self._on_accept)
         btns.rejected.connect(self.reject)
         save = btns.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
-        save.setText("保存设置")
+        save.setText("")
+        bind_tr(save, "settings.save_settings", setter="setText")
         save.setObjectName("settingsSave")
         save.setAutoDefault(False)
         save.setDefault(False)
-        btns.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        btns.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("")
+        bind_tr(btns.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel), "settings.cancel", setter="setText")
         root.addWidget(btns)
 
         self._orig_limits = resource_limits
@@ -1069,11 +1106,11 @@ class SettingsDialog(QtWidgets.QDialog):
     def update_appearance_summary(self, appearance: Appearance, *, _translate: bool = True) -> None:
         self._appearance = appearance
         self._updated_appearance = appearance
-        mode_lbl = THEME_MODES.get(appearance.theme_mode, "白天")
-        lang_lbl = LANGUAGES.get(appearance.language, "简体中文")
+        mode_lbl = THEME_MODES.get(appearance.theme_mode, tr_key("main.light"))
+        lang_lbl = LANGUAGES.get(appearance.language, tr_key("settings.d688a3"))
         self._theme_summary.setText(f"{PRESETS[appearance.preset][0]} · {mode_lbl} · {lang_lbl}")
         self._layout_summary.setText(LAYOUTS[appearance.layout][0])
-        font_label = "工业标准字体 (已锁定)" if appearance.is_acid_locked() else (appearance.font_family or "系统默认")
+        font_label = tr_key("settings.industrial_standard_font_locked") if appearance.is_acid_locked() else (appearance.font_family or tr_key("settings.system_default"))
         self._font_summary.setText(f"{font_label} · {appearance.font_size} px")
         sync_widgets = [
             getattr(self, name, None)
@@ -1174,18 +1211,21 @@ class SettingsDialog(QtWidgets.QDialog):
         cb = QtWidgets.QApplication.clipboard()
         if cb is not None:
             cb.setText(GITHUB_REPO_URL)
-        self.copy_repo_url_btn.setText("已复制项目链接 ✓")
+        self.copy_repo_url_btn.setText("")
+        bind_tr(self.copy_repo_url_btn, "settings.repo_url_copied", setter="setText")
 
     def open_category(self, key: str) -> None:
         self._active_category = key
         self._category_buttons[key].setChecked(True)
         self._pages.setCurrentWidget(self._page_map[key])
-        title, subtitle = SETTINGS_CATEGORIES[key]
+        title_key, subtitle_key = SETTINGS_CATEGORIES[key]
         self._page_eyebrow.setText(SETTINGS_EYEBROWS.get(key, "CONFIG // TELEMETRY"))
-        self._title.setProperty("_ls_orig_text", title)
-        self._title.setText(title)
-        self._subtitle.setProperty("_ls_orig_text", subtitle)
-        self._subtitle.setText(subtitle)
+        title_txt = tr_key(title_key)
+        subtitle_txt = tr_key(subtitle_key)
+        self._title.setProperty("_ls_orig_text", title_txt)
+        self._title.setText(title_txt)
+        self._subtitle.setProperty("_ls_orig_text", subtitle_txt)
+        self._subtitle.setText(subtitle_txt)
         translate_widget_tree(self, self._appearance.language)
 
     def focus_midi(self) -> None:
@@ -1228,12 +1268,12 @@ class SettingsDialog(QtWidgets.QDialog):
             parts: list[str] = []
             if not r.is_windows:
                 parts.append(
-                    f"[WARN] 当前在 {r.os_system} 运行：WASAPI Process Loopback 与 RTX 5060 Ti CUDA 未在 Windows 真机验证。"
+                    tr_key('settings.48e0c4', v0=r.os_system)
                 )
             if not r.gpu_ai_ready:
-                reason = r.gpu_ai_block_reason or "尚未检测到可用的 PyTorch GPU 环境"
+                reason = r.gpu_ai_block_reason or tr_key("settings.faeb2e")
                 parts.append(
-                    f"[WARN] GPU AI 暂未就绪：{reason}。请点击下方按钮前往「AI 与 MIDI 环境」页扫描本机 PyTorch 或一键自动配置。"
+                    tr_key('settings.96ce24', v0=reason)
                 )
             self.status_alert_lbl.setText("\n".join(parts))
             set_widget_tone(self.status_alert_lbl, "warn")
@@ -1247,7 +1287,8 @@ class SettingsDialog(QtWidgets.QDialog):
     def _scan_local_pytorch(self) -> None:
         self.scan_pytorch_btn.setEnabled(False)
         set_widget_tone(self.bootstrap_status_lbl, "info")
-        self.bootstrap_status_lbl.setText("[BUSY] 正在扫描本机所有 Python / Conda / 虚拟环境中的 PyTorch 安装情况...")
+        self.bootstrap_status_lbl.setText("")
+        bind_tr(self.bootstrap_status_lbl, "settings.busy_scanning_local_python_conda_venvs_for_pytorch_i", setter="setText")
 
         def _worker() -> None:
             found = scan_local_pytorch_installations((get_app_root(), get_bundle_root()))
@@ -1276,15 +1317,15 @@ class SettingsDialog(QtWidgets.QDialog):
         best_exe = str(best.get("python_executable", "")).strip()
         if best_exe:
             self.ai_python_edit.setText(best_exe)
-        summary_lines = [f"[OK] 在本机扫描到 {len(found_list)} 个包含 PyTorch 的 Python 环境（已自动填入最优路径）："]
+        summary_lines = [tr_key('settings.07a239', v0=len(found_list))]
         for item in found_list[:4]:
             ver = item.get("torch_version", "unknown")
-            cuda_ok = "CUDA 可用" if item.get("cuda_available") else "仅 CPU"
-            sm120 = ", 支持 sm_120" if item.get("supports_sm_120") else ""
+            cuda_ok = tr_key("settings.cuda_ready") if item.get("cuda_available") else tr_key("settings.cpu_only")
+            sm120 = tr_key("settings.sm_120_supported") if item.get("supports_sm_120") else ""
             summary_lines.append(f"• {item.get('python_executable')} -> PyTorch {ver} ({cuda_ok}{sm120})")
         if not best.get("cuda_available"):
             summary_lines.append(
-                f"提示：当前扫描到的 PyTorch 不含 CUDA 加速，建议前往 {PYTORCH_OFFICIAL_URL} 或使用 {PYTORCH_CU128_INDEX_URL} 安装 CUDA 12.8 版本。"
+                tr_key('settings.c5f042', v0=PYTORCH_OFFICIAL_URL, v1=PYTORCH_CU128_INDEX_URL)
             )
         set_widget_tone(self.bootstrap_status_lbl, "ok" if best.get("cuda_available") else "warn")
         self.bootstrap_status_lbl.setText("\n".join(summary_lines))
@@ -1294,7 +1335,7 @@ class SettingsDialog(QtWidgets.QDialog):
     def _browse_wheel_dir(self) -> None:
         chosen = QtWidgets.QFileDialog.getExistingDirectory(
             self,
-            "选择本地 CUDA cu128 Wheel 目录",
+            tr_key("settings.select_local_cuda_cu128_wheel_directory"),
             self.setup_wheel_dir_edit.text().strip() or str(get_app_root()),
         )
         if chosen:
@@ -1305,10 +1346,7 @@ class SettingsDialog(QtWidgets.QDialog):
             return
         if sys.platform != "win32":
             set_widget_tone(self.bootstrap_status_lbl, "warn")
-            self.bootstrap_status_lbl.setText(
-                "[WARN] 当前非 Windows 系统，不能直接执行 Windows 一键脚本 `scripts/setup_windows.ps1`；"
-                "在 Windows 11 本机上点击此按钮即可自动安装到软件同级目录。"
-            )
+            self.bootstrap_status_lbl.setText(tr_key("settings.warn_non-windows_os_cannot_run_scripts_setup_windows"))
             return
 
         script_path = get_bundle_root() / "scripts" / "setup_windows.ps1"
@@ -1316,13 +1354,14 @@ class SettingsDialog(QtWidgets.QDialog):
             script_path = get_app_root() / "scripts" / "setup_windows.ps1"
         if not script_path.exists():
             set_widget_tone(self.bootstrap_status_lbl, "error")
-            self.bootstrap_status_lbl.setText(f"[ERR] 找不到初始化脚本: {script_path}")
+            self.bootstrap_status_lbl.setText(tr_key('settings.1dcd02', v0=script_path))
             return
 
         pwsh_exe = shutil.which("pwsh") or shutil.which("powershell")
         if not pwsh_exe:
             set_widget_tone(self.bootstrap_status_lbl, "error")
-            self.bootstrap_status_lbl.setText("[ERR] 找不到 PowerShell (`pwsh` / `powershell`)。")
+            self.bootstrap_status_lbl.setText("")
+            bind_tr(self.bootstrap_status_lbl, "settings.err_powershell_pwsh_powershell_not_found", setter="setText")
             return
 
         app_root = get_app_root()
@@ -1396,10 +1435,10 @@ class SettingsDialog(QtWidgets.QDialog):
             stage = str(snap.get("stage", "") or "").strip()
             speed = str(snap.get("speed", "") or "").strip()
             mirror = str(snap.get("mirror", "") or "").strip()
-            parts = [p for p in (stage, speed, f"源: {mirror}" if mirror else "") if p]
+            parts = [p for p in (stage, speed, tr_key('settings.2b2d63', v0=mirror) if mirror else "") if p]
             set_i18n_text(
                 self.bootstrap_meta_lbl,
-                " | ".join(parts) if parts else "待命：支持多源下载，低速或断流时自动切换高速镜像",
+                " | ".join(parts) if parts else tr_key("settings.standby_multi-mirror_download_enabled_with_automatic"),
             )
         tone = str(snap.get("tone", "info") or "info")
         set_widget_tone(self.bootstrap_status_lbl, tone)
@@ -1463,7 +1502,7 @@ class SettingsDialog(QtWidgets.QDialog):
         )
         selected, _ = QtWidgets.QFileDialog.getOpenFileName(
             self,
-            "选择独立 AI Worker Python 解释器",
+            tr_key("settings.select_isolated_ai_worker_python_interpreter"),
             start_dir,
             "Python Executable (python.exe python python3*);;All Files (*)",
         )
@@ -1478,7 +1517,7 @@ class SettingsDialog(QtWidgets.QDialog):
         )
         selected, _ = QtWidgets.QFileDialog.getOpenFileName(
             self,
-            "选择独立 CPU MIDI Python 解释器 (建议 Python 3.11 .venv-midi)",
+            tr_key("settings.select_isolated_cpu_midi_python_interpreter_python_3"),
             start_dir,
             "Python Executable (python.exe python python3*);;All Files (*)",
         )
@@ -1489,7 +1528,8 @@ class SettingsDialog(QtWidgets.QDialog):
         target_py = self.ai_python_edit.text().strip()
         self.verify_ai_env_btn.setEnabled(False)
         set_widget_tone(self.ai_probe_result_lbl, "info")
-        self.ai_probe_result_lbl.setText("[BUSY] 正在启动子进程检测 AI Python 环境 (CUDA / sm_120 / ONNX / Demucs / FFmpeg)...")
+        self.ai_probe_result_lbl.setText("")
+        bind_tr(self.ai_probe_result_lbl, "settings.busy_probing_ai_python_environment_cuda_sm_120_onnx_", setter="setText")
 
         def _worker() -> None:
             res = probe_external_ai_environment(target_py)
@@ -1506,7 +1546,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self.verify_midi_env_btn.setEnabled(False)
         set_widget_tone(self.midi_probe_result_lbl, "info")
         self.midi_probe_result_lbl.setText(
-            "[BUSY] 正在启动子进程检测独立 CPU MIDI 环境 (Basic Pitch / TensorFlow / pkg_resources / mido)..."
+            tr_key("settings.busy_probing_cpu_midi_environment_basic_pitch_tensor")
         )
 
         def _worker() -> None:
@@ -1526,8 +1566,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self.verify_ai_env_btn.setEnabled(True)
         if not isinstance(result, dict) or not result.get("ok"):
             self._verified_ai_probe = None
-            err = result.get("error", "未知错误") if isinstance(result, dict) else str(result)
-            self.ai_probe_result_lbl.setText(f"[ERR] 检测失败: {err}\n{PYTORCH_DOWNLOAD_GUIDE}")
+            err = result.get("error", tr_key("settings.unknown_error")) if isinstance(result, dict) else str(result)
+            self.ai_probe_result_lbl.setText(tr_key('settings.645adc', v0=err, v1=PYTORCH_DOWNLOAD_GUIDE))
             set_widget_tone(self.ai_probe_result_lbl, "error")
             return
 
@@ -1549,27 +1589,23 @@ class SettingsDialog(QtWidgets.QDialog):
             if d.get("installed"):
                 return f"{name}=OK"
             if d.get("optional"):
-                return f"{name}=OPT(独立MIDI)"
+                return tr_key('settings.18bbfe', v0=name)
             return f"{name}=MISS"
 
         pkg_summary = ", ".join(_fmt_pkg(k, v) for k, v in pkgs.items())
-        ff_txt = f"OK ({ff_info.get('path')})" if ff_info.get("installed") else "MISS (仅 WAV 可直读)"
+        ff_txt = f"OK ({ff_info.get('path')})" if ff_info.get("installed") else tr_key("settings.miss_wav_only")
         summary = (
-            f"Python: {result.get('python_executable')}\n"
-            f"PyTorch: {pt.get('version') or '未安装'} (CUDA={pt.get('cuda_available')}, sm_120={pt.get('supports_sm_120')}) | "
-            f"ONNX CUDA: {ort.get('cuda_provider_available')}\n"
-            f"AI 包: {pkg_summary} | FFmpeg: {ff_txt}\n"
-            f"GPU AI 准入: {'READY' if gpu_ready else f'BLOCKED ({block_reason})'}"
+            tr_key('settings.f63452', v0=result.get('python_executable'), v1=pt.get('version') or tr_key('settings.not_installed'), v2=pt.get('cuda_available'), v3=pt.get('supports_sm_120'), v4=ort.get('cuda_provider_available'), v5=pkg_summary, v6=ff_txt, v7='READY' if gpu_ready else f'BLOCKED ({block_reason})')
         )
         if not pt.get("installed"):
             summary += f"\n\n{PYTORCH_DOWNLOAD_GUIDE}"
         self.ai_probe_result_lbl.setText(summary)
         set_widget_tone(self.ai_probe_result_lbl, "ok" if gpu_ready else "warn")
-        if hasattr(self, "bootstrap_status_lbl") and "正在刷新验证环境" in self.bootstrap_status_lbl.text():
+        if hasattr(self, "bootstrap_status_lbl") and tr_key("settings.refreshing_verifying_environments") in self.bootstrap_status_lbl.text():
             if gpu_ready:
                 set_widget_tone(self.bootstrap_status_lbl, "ok")
                 self.bootstrap_status_lbl.setText(
-                    "[OK] 环境配置与验证全部完成（GPU AI 已就绪），点下方「保存设置」即可立即开始分轨！"
+                    tr_key("settings.ok_environment_setup_and_verification_succeeded_gpu_")
                 )
             elif hasattr(self, "restart_app_btn"):
                 self.restart_app_btn.setVisible(True)
@@ -1580,10 +1616,10 @@ class SettingsDialog(QtWidgets.QDialog):
             return
         self.verify_midi_env_btn.setEnabled(True)
         if not isinstance(result, dict) or not result.get("ok"):
-            err = result.get("error", "未知错误") if isinstance(result, dict) else str(result)
+            err = result.get("error", tr_key("settings.unknown_error")) if isinstance(result, dict) else str(result)
             guide = result.get("setup_guide", MIDI_ENV_SETUP_GUIDE) if isinstance(result, dict) else MIDI_ENV_SETUP_GUIDE
             msg = err if guide in err else f"{err}\n{guide}"
-            self.midi_probe_result_lbl.setText(f"[ERR] MIDI 环境不可用: {msg}")
+            self.midi_probe_result_lbl.setText(tr_key('settings.7d3e5d', v0=msg))
             set_widget_tone(self.midi_probe_result_lbl, "error")
             return
 
@@ -1595,9 +1631,7 @@ class SettingsDialog(QtWidgets.QDialog):
         midi_ready = bool(result.get("midi_ready"))
         block_reason = str(result.get("midi_block_reason") or "")
         summary = (
-            f"Python: {result.get('python_executable')} (ver={result.get('python_version') or 'N/A'})\n"
-            f"MIDI 包: {pkg_summary}\n"
-            f"Basic Pitch CPU 准入: {'READY' if midi_ready else f'BLOCKED ({block_reason})'}"
+            tr_key('settings.1c9c74', v0=result.get('python_executable'), v1=result.get('python_version') or 'N/A', v2=pkg_summary, v3='READY' if midi_ready else f'BLOCKED ({block_reason})')
         )
         self.midi_probe_result_lbl.setText(summary)
         set_widget_tone(self.midi_probe_result_lbl, "ok" if midi_ready else "warn")
@@ -1605,43 +1639,46 @@ class SettingsDialog(QtWidgets.QDialog):
     def _populate_status_table(self, r: SystemHardwareReport) -> None:
         gpu0 = r.gpus[0] if r.gpus else None
         rows = [
-            ("操作系统", f"{r.os_system} {r.os_release} ({r.architecture})"),
+            (tr_key("settings.operating_system"), f"{r.os_system} {r.os_release} ({r.architecture})"),
             (
-                "Windows Build / WASAPI 进程捕获",
-                f"{r.windows_build or 'N/A'} / {'支持' if r.wasapi_process_loopback_supported else '不可用 / 未在 Windows 真机验证'}",
+                tr_key("settings.windows_build_wasapi_process_loopback"),
+                f"{r.windows_build or 'N/A'} / {tr_key('settings.wasapi.supported') if r.wasapi_process_loopback_supported else tr_key('settings.wasapi.unverified')}",
             ),
             (
-                "系统 RAM (总量 / 当前可用)",
+                tr_key("settings.system_ram_total_free"),
                 f"{r.ram_total_mb / 1024.0:.2f} GB ({r.ram_total_mb:.0f} MB) / {r.ram_available_mb:.0f} MB",
             ),
-            ("GPU 型号", gpu0.name if gpu0 else "未检测到 NVIDIA GPU"),
+            (tr_key("settings.gpu_model"), gpu0.name if gpu0 else tr_key("settings.67ad4b")),
             (
-                "VRAM (总量 / 空闲)",
+                tr_key("settings.vram_total_free"),
                 f"{gpu0.total_vram_mb:.0f} MB / {gpu0.free_vram_mb:.0f} MB"
                 if gpu0
-                else "N/A (目标真机为 8GB VRAM)",
+                else tr_key("settings.51d291"),
             ),
-            ("NVIDIA Driver / NVML", f"{r.nvidia_driver_version or '未检测到'} / {'可用' if r.nvml_available else '不可用'}"),
+            (
+                "NVIDIA Driver / NVML",
+                f"{r.nvidia_driver_version or tr_key('settings.not_detected_short')} / {tr_key('settings.available') if r.nvml_available else tr_key('settings.unavailable')}",
+            ),
             (
                 "PyTorch",
                 f"{r.pytorch.version} (CUDA build={r.pytorch.cuda_build})"
                 if r.pytorch.installed
-                else f"未检测到 (可点击「扫描本机 PyTorch」或前往 {PYTORCH_OFFICIAL_URL} 下载)",
+                else tr_key('settings.a1f70b', v0=PYTORCH_OFFICIAL_URL),
             ),
             (
                 "torch.cuda.is_available() / Compute Cap",
-                f"{'可用' if r.pytorch.cuda_available else '不可用'} / {r.pytorch.compute_capability or 'N/A'}",
+                f"{tr_key('settings.available') if r.pytorch.cuda_available else tr_key('settings.unavailable')} / {r.pytorch.compute_capability or 'N/A'}",
             ),
             (
-                "RTX 5060 Ti sm_120 支持 / Kernel 测试",
+                tr_key("settings.rtx_5060_ti_sm_120_support_kernel_test"),
                 f"{r.pytorch.supports_sm_120} / {r.pytorch.kernel_smoke_test_passed}",
             ),
             (
                 "ONNX Runtime / CUDAExecutionProvider",
-                f"{r.onnxruntime.version or '未安装'} / {'存在' if r.onnxruntime.cuda_provider_available else '不存在'} ({r.onnxruntime.providers})",
+                f"{r.onnxruntime.version or tr_key('settings.not_installed')} / {tr_key('settings.present') if r.onnxruntime.cuda_provider_available else tr_key('settings.absent')} ({r.onnxruntime.providers})",
             ),
             (
-                "GPU AI 准入状态 (gpu_ai_ready)",
+                tr_key("settings.gpu_ai_readiness_gpu_ai_ready"),
                 f"{'READY' if r.gpu_ai_ready else 'BLOCKED'} {f'({r.gpu_ai_block_reason})' if r.gpu_ai_block_reason else ''}",
             ),
         ]
@@ -1734,7 +1771,7 @@ class SettingsDialog(QtWidgets.QDialog):
             if self._verified_ai_probe is not None and str(self._verified_ai_probe.get("python_executable", "")) != entered_py:
                 self._verified_ai_probe = None
         except ValueError as exc:
-            QtWidgets.QMessageBox.warning(self, "参数无效", str(exc))
+            QtWidgets.QMessageBox.warning(self, tr_key("settings.450263"), str(exc))
             return
         self.accept()
 

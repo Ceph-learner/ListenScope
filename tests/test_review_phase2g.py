@@ -152,6 +152,7 @@ def test_g1_ast_static_chinese_strings_covered_by_i18n() -> None:
                 "i18n_catalog_p2g.py",
                 "i18n_named_keys_batch1.py",
                 "i18n_named_keys_batch2.py",
+                "i18n_named_keys_batch3.py",
                 "system_probe.py",
             ):
                 continue
