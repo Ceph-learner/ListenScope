@@ -1,22 +1,31 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
+- **日期**：2026-12-03
+- **当前分支与基线**：`cursor/p3-alg-6-phase-vocoder-8c27` @ `1a51afaed8a745c40fdb012e75c5bce153650858`
+- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen`（**非** Windows 11 RTX 5060 Ti 真机音频实测）
 
-## 本轮已完成内容
+## 本轮已完成内容（Issue #90）
 
-1. **Issue #31（Phase 1，30 条）**：已合并至 `main`（`d3d2edc`，PR #34）。
-2. **Issue #32（Phase 2A/2B/2C + `U-B34`）**：已合并至 `main`（`e4c49e8` / `86938ef` / `1601344` / `6fe01c5`）。
-3. **Issue #40（Phase 2D，Windows 实测回归修复 W1–W15）**：已合并至 `main`（`8285509`，PR #41，来源分支 `fix/review-p2d-windows` @ `8e1f220`）：
-   - **Round 1（W1–W9）**：默认输出设备热切换重连、托盘退出看门狗与 `_ACTIVE_SUBPROCS` 清理（含 `WasapiProcessLoopbackBackend.start()` 重置 `_closing`）、bass MIDI 八度鬼音后处理与 30–400 Hz 约束、系统动画开关同步、频谱自适应纵轴刻度与 `1093×566` `_history_box` 修复、Windows CI 6 项 pytest 失败修复、`windows-latest` offscreen CI 作业、Snap Layouts 延期说明、安全音频测试规格与 `core/version.py` 开发版本号。
-   - **Round 2（W10–W15 + W2 关闭按钮行为）**：`handle_ai_result` 枚举修复 + AST 守护 + `_on_ui_tick` 分队列异常隔离（W10）；新增冻结 `tests/bench/realistic_mix.py` 与 `baseline_6fe01c5_realistic.json`，`analysis/tempo.py` 调优后 `realistic_mix` BPM Acc1 `40.0% → 86.67%`、Acc2 `66.67% → 100.0%`、非节奏负样本 `100.0%` 返回 `None`，原有 `A-BENCH` 无退化（W11）；多声部 175 Hz 低通 + ×8 降采样低音回退与静音防误判（W12）；2×2 `ViewBox` 数据区高度 `>= 80 px`、默认精简 A/B、波形自动增益/固定 `±1` 切换按钮与 Chroma 秒轴（W13）；`close_behavior` 全链路持久化 + 设置页入口 + Inno Setup `CloseApplications/AppMutex`（W2）；AI 空闲低内存（2048–3072 MB）显示琥珀色「内存偏低」并留存 `docs/WINDOWS_TEST_REPORT.md`（W14）；水印/顶栏拉伸/SMTC 精简/轨名省略/页脚字距打磨（W15）。
-   - **Issue #37 R4-1 备注**：已补充发布时统一 `pyproject.toml`、`scripts/installer.iss` 和 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
-4. **测试与 CI 基线**：
-   - GitHub Actions Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073)（`8e1f220`）：`pytest`（`ubuntu-latest`，4m9s）与 `pytest-windows`（`windows-latest`，7m41s）双绿；
-   - `tests/test_review_phase2d.py`：`20 passed`；`tests/bench/` 冻结基准零退化。
+1. **许可证结论**：Rubber Band R3 为 GPL-2.0+ / 商业双许可，与 MIT 发行不兼容；**不**添加依赖、**不** vendor、**不**调用。已写入 [`docs/PROVENANCE.md`](PROVENANCE.md) 与 [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) §5。
+2. **实现**：新增 [`audio/phase_vocoder.py`](../audio/phase_vocoder.py) — `phase_locked_stretch(pcm, sample_rate, speed)`，纯 NumPy STFT、identity phase locking（Laroche & Dolson 思想）、时轴重采样 + 瞬时频率相位传播；长输入按块分析（`_MAX_ANALYSIS_FRAMES`），避免无界光谱列表。
+3. **播放路径未变**：[`audio/playback.py`](../audio/playback.py) 仍默认 `StreamingTimeStretcher`（WSOLA），仅注释标注可选 phase vocoder 离线路径。
+4. **测试**：[`tests/test_p3_alg6_phase_vocoder.py`](../tests/test_p3_alg6_phase_vocoder.py) — 440 Hz 单音 0.5/1.0/1.25×、220+554 Hz 多音 0.5×、立体声噪 0.75× 耗时、生产树无 `rubberband`。
 
-## 下一步计划
+## 测试命令与结果（Linux/offscreen）
 
-1. 在目标机（Windows 11 + RTX 5060 Ti 8 GB + 16 GB RAM）按 [`docs/review/WINDOWS_RETEST.md`](review/WINDOWS_RETEST.md) 完成待实测项：**`W1`、`W2`、`W3`、`W5`、`W11`（本机音乐）、`W12`、`W13`（125%/150% 截图）、`W14`**。
-2. 真机全部通过后关闭 Issue #40、#31、#32，再按 Issue #37 进入发布准备（含 R4-1 统一 `1.1.0` 版本号）。
+```text
+QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg6_phase_vocoder.py
+6 passed in ~3.3s
+```
+
+立体声 2 s @ 0.75× 在本机约 1.5 s（断言上限 8 s）。审阅复跑 **6 passed**。
+
+## 目标机复测（Windows，待用户）
+
+1. 同上 pytest 命令（可选全量 `pytest -q`）。
+2. 确认未安装 `rubberband` 时应用与测试仍通过。
+3. **未**验证 Windows 实时播放是否切换为 phase vocoder（设计为不切换，仍 WSOLA）。
+
+## 下一步
+
+- 合并 PR 前在 Windows 目标机按需复测；若需更高多音保真，可再调 `n_fft` / hop 或分轨 WSOLA 与 phase vocoder 切换策略（须保持 MIT、无 GPL 依赖）。
