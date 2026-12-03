@@ -141,7 +141,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                           'ja': ' · 当前指型偏移 {v0:+d} 半音',
                           'ko': '· {v0:+d}',
                           'zh': ' · 当前指型偏移 {v0:+d} 半音'},
- 'chord_practice.RJ378': {'en': '{v0}', 'ja': '{v0} 步', 'ko': '{v0}', 'zh': '{v0} 步'},
+ 'chord_practice.RJ378': {'en': '{v0} steps', 'ja': '{v0}ステップ', 'ko': '{v0}스텝', 'zh': '{v0} 步'},
  'chord_practice.RJ407': {'en': 'Voicing table ({v0}); preview/MIDI at concert pitch ({v1}) · '
                                 '{v2:.1f} BPM · {v3} beats/chord',
                           'ja': '指型表 ({v0}); 試聴/MIDI 実音 ({v1}) · {v2:.1f} BPM · 各コード {v3} 拍',
