@@ -28,6 +28,7 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from core.paths import (
+    default_export_dir,
     default_work_dir,
     ensure_current_process_in_kill_job,
     get_bundle_root,
@@ -332,6 +333,24 @@ class ListenScopeController:
             metronome=self.metronome,
         )
         self.perf_logger = PerformanceLogger(log_dir=self.work_dir / "logs" / "performance")
+
+        def _startup_storage_janitor() -> None:
+            try:
+                from core.storage_janitor import StorageJanitor
+
+                StorageJanitor.sweep(
+                    work_dir=self.work_dir,
+                    export_dir=default_export_dir(),
+                    performance_log_dir=self.work_dir / "logs" / "performance",
+                )
+            except Exception:
+                logging.getLogger(__name__).debug("Startup storage janitor failed", exc_info=True)
+
+        threading.Thread(
+            target=_startup_storage_janitor,
+            name="ListenScope-StorageJanitor",
+            daemon=True,
+        ).start()
 
         self.ai_job_manager = AIJobManager(
             self.resource_manager,

@@ -39,6 +39,7 @@ from ai.models import MODEL_REGISTRY
 from ai.resource_guard import release_torch_and_memory
 from audio.ring_buffer import FixedRingBuffer
 from core.config import AIConfig, AudioConfig, TargetHardwareSpec
+from core.worker_lifecycle import BackgroundThreadLifecycle
 from core.models import LiveSeparationMetrics, ResourceStatus
 from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
 from core.resource_manager import ResourceManager
@@ -274,6 +275,7 @@ class ExperimentalLiveSeparator:
         self._starting = False
         self._cancel_start_requested = False
         self._stop_event = threading.Event()
+        self._feed_lifecycle = BackgroundThreadLifecycle()
         self._feed_thread: Optional[threading.Thread] = None
         self._stream: Any = None
 
@@ -773,13 +775,11 @@ class ExperimentalLiveSeparator:
                         ai_worker_pid=worker_pid or self._worker_pid,
                         ai_buffer_seconds=0.0,
                     )
-                    self._feed_thread = threading.Thread(
-                        target=self._run_loop,
-                        args=(run_stop,),
-                        name="ListenScope-LiveSepCoordinator",
-                        daemon=True,
-                    )
-                    self._feed_thread.start()
+                    def _feed_run(_lc_stop: threading.Event) -> None:
+                        self._run_loop(run_stop)
+
+                    self._feed_lifecycle.begin_run(_feed_run, name="ListenScope-LiveSepCoordinator")
+                    self._feed_thread = self._feed_lifecycle.thread
 
             if not ready_ok:
                 self._cleanup_worker_only()

@@ -1,8 +1,40 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
+- **日期**：2026-12-03
+- **当前分支与基线**：`cursor/p3-arch-4-storage-threads-8c27`（Issue #74：统一后台线程生命周期与磁盘预算）
+- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机实测**；线程 join 与磁盘清扫行为未在 Windows 上复测）
+
+## Issue #74（P3-ARCH-4）
+
+1. **`core/worker_lifecycle.BackgroundThreadLifecycle`**：每次 `begin_run` 新建 stop event 并递增 generation；不在重启时 `clear()` 旧 event；提供 `request_stop` / `join_async` / 同步 `stop`。
+2. **接入**：`analysis/worker.AnalysisWorker`、`audio/system_loopback.WasapiSystemLoopbackBackend`、`audio/process_loopback.WasapiProcessLoopbackBackend` 主循环/看门狗、`streaming/live_separator` feed 协调线程。
+3. **`core/storage_janitor.StorageJanitor`**：`stems/` ≤ 2 GiB（1 h 内目录不删）、`exports/` > 4 GiB 时删最旧文件（24 h 内不删）、`ai_perf_*.jsonl` ≤ 14 天且 ≤ 32 MiB；启动时 daemon 清扫 + `PerformanceLogger.log_job` 后轻量 perf 清扫。
+4. **CI**：`.github/workflows/tests.yml` 新增独立 `arch4-gates` 作业（A-BENCH、i18n AST、`pip install . --dry-run`）。
+5. **测试**：`tests/test_p3_arch4_lifecycle_storage.py`。
+
+**Linux 测试命令（本环境已跑）**：
+
+```bash
+QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=line -m "not perf"
+```
+
+结果：`478 passed, 12 skipped, 1 deselected`，另有 2 条失败。`test_w1_system_loopback_follows_default_device_change_without_stream_error` 因 `_capture_loop` 签名被拆行而扫不到函数体，已把 `self` 放回定义行后复测通过。`test_benchmark_cancel_event_and_chunk_stem_alignment` 的子进程设置了 `PYTHONNOUSERSITE=1`，本机 scipy 只在用户目录，子进程报 `No module named scipy`；这不是本次线程改动引入的，CI 把 scipy 装进环境后应能导入。
+
+聚焦复测：
+
+```bash
+QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short \
+  tests/test_p3_arch4_lifecycle_storage.py \
+  tests/test_review_phase2d.py::test_w1_system_loopback_follows_default_device_change_without_stream_error \
+  tests/test_review_phase1.py::test_e5_system_loopback_retries_up_to_max_device_reconnects \
+  tests/test_review_phase2a.py::test_e15_live_separator_does_not_reuse_cleared_stop_event \
+  tests/test_phase2_ring_buffer.py::test_performance_logger_writes_bounded_jsonl
+```
+
+---
+
+- **历史基线**：`main` @ `8285509`（PR #41）
+- **历史验证环境**：GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿）
 
 ## 本轮已完成内容
 
