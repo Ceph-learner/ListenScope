@@ -3,7 +3,7 @@
 ## Issue #73（P3-ARCH-3 共享内存 PCM IPC）
 
 - **日期**：2026-12-03
-- **分支**：`cursor/p3-arch-3-binary-ipc-8c27`（自 `origin/main`）
+- **分支**：`cursor/p3-arch-3-binary-ipc-8c27` @ `9e7cff2bf51af96e3016d76b458b2105a14503cb`
 - **变更摘要**：
   - 新增 `core/pcm_transport.py`：`PcmSharedBuffer`、`register` / `release_name` / `release_all`，输入/输出分轨块以短 JSON 控制行 + `multiprocessing.shared_memory` 传输（无 base64、无 PyTorch）。
   - `streaming/live_separator.py` 外部 `.venv-ai` worker 的大块 PCM 改走共享内存。输入段保留到同一 `seq` 的分轨回复被拷贝之后再 unlink。Worker 先 `close(unlink=False)` 再发送分轨控制行。保留 `os.dup`/`os.dup2` 与 `ready`/`stop`/`error` JSON 行。`_cleanup_worker_only` 调用 `release_all()`。
