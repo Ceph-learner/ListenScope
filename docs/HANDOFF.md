@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-shell-8c27`（Issue #75 第三批 shell：`main_window` / `settings_dialog` / `mixer_widget`；工作区未提交）
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-shell-8c27` @ `775a7aaca87726f3177a6cfe9f1f343dabfa49db`（Issue #75 第三批，基于第二批）
 
 ## Issue #75 第三批（`bind_tr` + `tr_key` shell 三文件）
 
