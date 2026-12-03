@@ -1,5 +1,14 @@
 # ListenScope 最近开发交接（HANDOFF）
 
+## Issue #89（`cursor/p3-alg-5-deep-models-8c27`，未合并）
+
+- **结论**：madmom / CREPE / BeatNet **不集成**；见 [`docs/PROVENANCE.md`](PROVENANCE.md) 第四节。
+- **代码**：`ai/optional_deep_backends.py`；`ai/worker.py` 在加载分轨后端前拒绝上述 `model_id`。
+- **测试**：`tests/test_p3_alg5_deep_backends.py` 与 `test_h3_ast_expanded_packages_chinese_strings_covered_by_i18n`，审阅复跑 **5 passed**。拒绝原因用英文，避免 `ai/` 包里的中文被文案扫描拦住。
+- **未验证**：Windows 11 / RTX 5060 Ti 真机与 GPU 分轨。
+
+---
+
 - **日期**：2026-11-23
 - **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
 - **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
