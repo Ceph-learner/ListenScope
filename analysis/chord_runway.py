@@ -132,6 +132,13 @@ class ChordProgressionHistory:
     def recent_chords(self) -> list[str]:
         return [e.chord for e in self._entries]
 
+    def extend(self, chords: Iterable[str]) -> None:
+        """Append a sequence of chord symbols with monotonic synthetic timestamps."""
+        t = float(self._entries[-1].time_sec) + 1.0 if self._entries else 0.0
+        for chord in chords:
+            self.append(t, str(chord))
+            t += 1.0
+
     def export_plain_text(self) -> str:
         lines = ["time_sec\tchord\tcorrected"]
         for e in self._entries:
@@ -199,7 +206,7 @@ def export_timeline_chords_midi(
 ) -> int:
     """Export timeline segment chords as block chords in Cubase-compliant SMF."""
     if not segments:
-        raise ValueError("没有可导出的和弦时间轴段落。")
+        raise ValueError("empty_chord_timeline")
     valid_bpm = max(20.0, min(300.0, float(bpm)))
     ticks_per_beat = 480
     beats_per_sec = valid_bpm / 60.0

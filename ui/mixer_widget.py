@@ -1195,8 +1195,17 @@ class StemMixerWidget(QtWidgets.QWidget):
                 key_signature=key_sig,
             )
             QtWidgets.QMessageBox.information(self, "导出和弦 MIDI", f"已导出 {len(effective)} 段和弦: {file_path}")
+        except ValueError as exc:
+            msg = str(exc)
+            if msg == "empty_chord_timeline":
+                msg = translate_text("没有可导出的和弦时间轴段落。", get_current_language())
+            QtWidgets.QMessageBox.warning(self, translate_text("导出和弦 MIDI", get_current_language()), msg)
         except Exception as exc:
-            QtWidgets.QMessageBox.warning(self, "导出和弦 MIDI", str(exc))
+            QtWidgets.QMessageBox.warning(
+                self,
+                translate_text("导出和弦 MIDI", get_current_language()),
+                str(exc),
+            )
 
     def _on_export_sheet_clicked(self) -> None:
         from core.paths import default_export_dir

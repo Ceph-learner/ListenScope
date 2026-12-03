@@ -596,11 +596,13 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.show_runway_fingering_chk = QtWidgets.QCheckBox("显示吉他指法")
         self.show_runway_fingering_chk.setChecked(True)
         self.show_runway_fingering_chk.toggled.connect(self._on_show_runway_fingering_toggled)
-        runway_row = QtWidgets.QHBoxLayout()
+        self._runway_row_widget = QtWidgets.QWidget()
+        runway_row = QtWidgets.QHBoxLayout(self._runway_row_widget)
+        runway_row.setContentsMargins(0, 0, 0, 0)
         runway_row.setSpacing(8)
         runway_row.addWidget(self.chord_runway_panel, 1)
         runway_row.addWidget(self.show_runway_fingering_chk, 0, QtCore.Qt.AlignmentFlag.AlignTop)
-        root.addLayout(runway_row)
+        root.addWidget(self._runway_row_widget)
 
         # Recent bounded chord transition strip + Practice action + Capo/Reset toolbar
         prog_bar = QtWidgets.QHBoxLayout()
@@ -658,8 +660,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         prog_history_scroll.setWidget(self._progression_history)
         prog_history_scroll.setMinimumHeight(58)
         prog_history_scroll.setMaximumHeight(128)
+        self._prog_history_scroll = prog_history_scroll
         root.addLayout(prog_bar)
-        root.addWidget(prog_history_scroll)
+        root.addWidget(self._prog_history_scroll)
 
         self.transpose_combo.setToolTip(
             "移调 / Capo 与转调保护：Capo/移调仅改变和弦、调性与记谱提示的指型展示，底层检测始终锚定实音与实际 MIDI 音高，避免转调后错位；遇到转调歌曲时「调性推测」卡片会亮出 [可能转调] 警告。"
@@ -1132,6 +1135,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         for lay in (self._chord_l, self._key_l, self._rhythm_l):
             lay.setContentsMargins(7 if compact else 10, 2 if compact else 6, 7 if compact else 10, 2 if compact else 6)
             lay.setSpacing(1 if compact else 3)
+        self._runway_row_widget.setVisible(not compact)
+        self._prog_history_scroll.setVisible(not compact)
         for w in (
             self.chord_tones_lbl,
             self.chord_degree_lbl,

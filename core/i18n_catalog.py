@@ -283,6 +283,11 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "코드 타임라인 MIDI 내보내기",
         "ja": "コードタイムライン MIDI 書出",
     },
+    "没有可导出的和弦时间轴段落。": {
+        "en": "No chord timeline segments available to export.",
+        "ko": "내보낼 코드 타임라인 구간이 없습니다.",
+        "ja": "書き出せるコードタイムライン区間がありません。",
+    },
     "Loop Scope: 全曲": {"en": "Loop Scope: Full Track", "ko": "루프 범위: 전체", "ja": "ループ範囲: 全曲"},
     # --- Resource & Live Engine ---
     "主进程 RAM:": {"en": "Core Process RAM:", "ko": "메인 프로세스 RAM:", "ja": "メインプロセス RAM:"},
@@ -724,13 +729,37 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
             "ja": "プロセスキャプチャ待機中（手動で「曲変更リセット」も可能）",
         },
     ),
-    # Recent progression header with fullwidth or ASCII parentheses
+    # Recent progression header with fullwidth or ASCII parentheses (any step cap)
     (
-        re.compile(r"^最近和弦进行\s*[（(]最多\s*12\s*步[)）]:"),
+        re.compile(r"^最近和弦进行\s*[（(]最多\s*(\d+)\s*步[)）]:\s*(.*)$"),
         {
-            "en": "Recent Progression (<=12 steps):",
-            "ko": "최근 코드 진행 (최대 12스텝):",
-            "ja": "直近コード進行 (最大12ステップ):",
+            "en": r"Recent Progression (max \1 steps): \2",
+            "ko": r"최근 코드 진행 (최대 \1스텝): \2",
+            "ja": r"直近コード進行 (最大\1ステップ): \2",
+        },
+    ),
+    (
+        re.compile(r"^完整最近和弦进行\s*\((\d+)/(\d+)\s*步\):\n(.*)$", re.DOTALL),
+        {
+            "en": r"Full recent progression (\1/\2 steps):\n\3",
+            "ko": r"전체 최근 코드 진행 (\1/\2 스텝):\n\3",
+            "ja": r"直近コード進行の全履歴 (\1/\2 ステップ):\n\3",
+        },
+    ),
+    (
+        re.compile(r"^当前:\s*(.+)$"),
+        {
+            "en": r"Current: \1",
+            "ko": r"현재: \1",
+            "ja": r"現在: \1",
+        },
+    ),
+    (
+        re.compile(r"^下一和弦:\s*(.+)$"),
+        {
+            "en": r"Next: \1",
+            "ko": r"다음 코드: \1",
+            "ja": r"次コード: \1",
         },
     ),
     # ChordPracticeDialog dynamic labels
