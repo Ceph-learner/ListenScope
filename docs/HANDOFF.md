@@ -2,7 +2,7 @@
 
 ## Issue #86（P3-ALG-2）
 
-- **分支**：`cursor/p3-alg-2-chord-hmm-8c27`（基于 `origin/main`）
+- **分支**：`cursor/p3-alg-2-chord-hmm-8c27` @ `f0932995d4aa5d7e8d297c66e1fa256a84b281c8`
 - **内容**：`ChordDetector` 用 6 帧缓冲区上的对数域 Viterbi 替代色度 EMA，输出最新一帧的最优路径状态。`ema_alpha` 仍保留并影响自环强度。低音根音仍用原来的滑动平均。新增 `beat_synchronous_chroma`，`analyze_harmony_and_chords(beat_times_sec=...)` 在传入节拍时按拍平均色度。默认不传节拍时窗口行为不变。
 - **验证**：Linux offscreen 复跑 `tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`，**14 passed**。未在 Windows 11 目标机验证。未改 `tests/bench/`。
 
