@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-win-snap-layouts-8c27`（自 `origin/main`）；Issue **#76** Snap Layouts
+- **当前分支与基线**：`cursor/p3-win-snap-layouts-8c27` @ `dad920d8730ff2b4030070db92839485eb1d17bd`；Issue **#76** Snap Layouts
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 真机**；Snap Layouts 悬停菜单与多显示器拖动 **未在 Windows 实机验收**）
 
 ## Issue #76（进行中，offscreen 已验）
