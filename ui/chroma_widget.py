@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable
 import math
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from analysis.chord_runway import CHORD_HISTORY_MAX, ChordProgressionHistory, KeyLockState
 from analysis.chords import (
     chord_scale_degree,
     spell_chord_tones,
@@ -26,6 +27,7 @@ from core.models import AnalysisSnapshot
 from ui.appearance import apply_plot_appearance, set_widget_tone
 from ui.chord_practice import ChordPracticeDialog
 from ui.frame_clock import Ballistics
+from ui.chord_runway_panel import ChordRunwayPanel
 from ui.help_badge import HelpBadge
 from ui.acid_style import (
     AcidGraphicOverlay,
@@ -298,10 +300,15 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     metronome_count_in_toggled = QtCore.Signal(bool)
     metronome_volume_changed = QtCore.Signal(float)
     transpose_semitones_changed = QtCore.Signal(int)
+    key_lock_changed = QtCore.Signal(bool)
+    key_locked_label_changed = QtCore.Signal(str)
+    show_runway_fingering_changed = QtCore.Signal(bool)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        self._chord_history: deque[str] = deque(maxlen=12)
+        self._chord_history = ChordProgressionHistory(maxlen=CHORD_HISTORY_MAX)
+        self._progression_clock_sec: float = 0.0
+        self._key_lock = KeyLockState()
         self._tap_tracker = TapTempoTracker()
         self._latest_detected_bpm: float | None = None
         self._transpose_semitones: int = 0
@@ -441,6 +448,10 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         key_l.addWidget(self.key_secondary_lbl)
         key_l.addWidget(self.key_relation_lbl)
         key_l.addWidget(self.key_sig_note_lbl)
+        self.key_lock_chk = QtWidgets.QCheckBox("锁定调性")
+        self.key_lock_chk.setToolTip("锁定后，新推测的调性将不会覆盖当前锁定值；取消勾选后恢复实时更新。")
+        self.key_lock_chk.toggled.connect(self._on_key_lock_toggled)
+        key_l.addWidget(self.key_lock_chk)
         key_l.addStretch(1)
         key_ov = AcidGraphicOverlay(key_box, stencil="02")
         key_ov.setVisible(False)
@@ -581,11 +592,23 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
 
         root.addLayout(cards)
 
+        self.chord_runway_panel = ChordRunwayPanel()
+        self.show_runway_fingering_chk = QtWidgets.QCheckBox("显示吉他指法")
+        self.show_runway_fingering_chk.setChecked(True)
+        self.show_runway_fingering_chk.toggled.connect(self._on_show_runway_fingering_toggled)
+        self._runway_row_widget = QtWidgets.QWidget()
+        runway_row = QtWidgets.QHBoxLayout(self._runway_row_widget)
+        runway_row.setContentsMargins(0, 0, 0, 0)
+        runway_row.setSpacing(8)
+        runway_row.addWidget(self.chord_runway_panel, 1)
+        runway_row.addWidget(self.show_runway_fingering_chk, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+        root.addWidget(self._runway_row_widget)
+
         # Recent bounded chord transition strip + Practice action + Capo/Reset toolbar
         prog_bar = QtWidgets.QHBoxLayout()
         self._prog_bar = prog_bar
         prog_bar.setSpacing(8)
-        self.chord_progression_lbl = MarqueeLabel("最近和弦进行 (最多 12 步): -")
+        self.chord_progression_lbl = MarqueeLabel(f"最近和弦进行 (最多 {CHORD_HISTORY_MAX} 步): -")
         self.chord_progression_lbl.setObjectName("chromaProgression")
         self.chord_progression_lbl.setWordWrap(False)
         self.chord_progression_lbl.setSizePolicy(
@@ -609,6 +632,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.auto_reset_chk.setChecked(True)
         self.auto_reset_chk.toggled.connect(self.auto_reset_toggled.emit)
 
+        self.export_progression_btn = QtWidgets.QPushButton("导出和弦轨迹")
+        self.export_progression_btn.clicked.connect(self._on_export_progression_clicked)
         self.reset_harmony_btn = QtWidgets.QPushButton("换歌重置 (和弦/调性/BPM)")
         self.reset_harmony_btn.clicked.connect(self._on_reset_clicked)
         prog_bar.addWidget(self.chord_progression_lbl, 1)
@@ -622,8 +647,22 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.practice_chords_btn = QtWidgets.QPushButton("练习和弦")
         self.practice_chords_btn.setObjectName("analysisAction")
         self.practice_chords_btn.clicked.connect(self._open_chord_practice)
+        prog_bar.addWidget(self.export_progression_btn)
         prog_bar.addWidget(self.practice_chords_btn)
+
+        self._progression_history = QtWidgets.QListWidget()
+        self._progression_history.setMinimumHeight(56)
+        self._progression_history.setMaximumHeight(120)
+        self._progression_history.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        prog_history_scroll = QtWidgets.QScrollArea()
+        prog_history_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        prog_history_scroll.setWidgetResizable(True)
+        prog_history_scroll.setWidget(self._progression_history)
+        prog_history_scroll.setMinimumHeight(58)
+        prog_history_scroll.setMaximumHeight(128)
+        self._prog_history_scroll = prog_history_scroll
         root.addLayout(prog_bar)
+        root.addWidget(self._prog_history_scroll)
 
         self.transpose_combo.setToolTip(
             "移调 / Capo 与转调保护：Capo/移调仅改变和弦、调性与记谱提示的指型展示，底层检测始终锚定实音与实际 MIDI 音高，避免转调后错位；遇到转调歌曲时「调性推测」卡片会亮出 [可能转调] 警告。"
@@ -760,7 +799,23 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
 
     @property
     def recent_progression(self) -> list[str]:
-        return list(self._chord_history)
+        return self._chord_history.recent_chords()
+
+    @property
+    def progression_history(self) -> ChordProgressionHistory:
+        return self._chord_history
+
+    @property
+    def key_lock_enabled(self) -> bool:
+        return self._key_lock.enabled
+
+    @property
+    def key_locked_label(self) -> str:
+        return self._key_lock.locked_primary
+
+    @property
+    def show_runway_fingering(self) -> bool:
+        return self.show_runway_fingering_chk.isChecked()
 
     def _on_transpose_changed(self) -> None:
         semi = int(self.transpose_combo.currentData() or 0)
@@ -798,11 +853,72 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._render_recent_progression()
         self.progression_mode_changed.emit(self.progression_mode)
 
+    def _effective_key_primary(self) -> str:
+        if self._last_snapshot is None:
+            return self._key_lock.resolve_primary("Unknown")
+        return self._key_lock.resolve_primary(self._last_snapshot.key.primary)
+
+    def sync_key_lock_ui(self, *, enabled: bool, locked_label: str = "") -> None:
+        self.key_lock_chk.blockSignals(True)
+        self.key_lock_chk.setChecked(bool(enabled))
+        self.key_lock_chk.blockSignals(False)
+        self._key_lock.enabled = bool(enabled)
+        clean = (locked_label or "").strip()
+        if clean:
+            self._key_lock.locked_primary = clean
+        elif enabled and self._last_snapshot is not None:
+            self._key_lock.arm(self._last_snapshot.key.primary)
+        if not enabled:
+            self._key_lock.clear()
+        if self._last_snapshot is not None:
+            self._render_harmonic_labels(self._last_snapshot)
+
+    def sync_runway_fingering_ui(self, *, enabled: bool) -> None:
+        self.show_runway_fingering_chk.blockSignals(True)
+        self.show_runway_fingering_chk.setChecked(bool(enabled))
+        self.show_runway_fingering_chk.blockSignals(False)
+        self.chord_runway_panel.set_show_fingering(bool(enabled))
+        self.chord_runway_panel.refresh()
+
+    def _on_key_lock_toggled(self, checked: bool) -> None:
+        self._key_lock.enabled = bool(checked)
+        if checked:
+            if self._last_snapshot is not None:
+                self._key_lock.arm(self._last_snapshot.key.primary)
+        else:
+            self._key_lock.clear()
+        if self._last_snapshot is not None:
+            self._render_harmonic_labels(self._last_snapshot)
+        self.key_lock_changed.emit(bool(checked))
+        self.key_locked_label_changed.emit(self._key_lock.locked_primary)
+
+    def _on_show_runway_fingering_toggled(self, checked: bool) -> None:
+        self.chord_runway_panel.set_show_fingering(bool(checked))
+        self.chord_runway_panel.refresh()
+        self.show_runway_fingering_changed.emit(bool(checked))
+
+    def _on_export_progression_clicked(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self,
+            "导出和弦轨迹",
+            "chord_progression.csv",
+            translate_text("CSV (*.csv);;纯文本 (*.txt)", get_current_language()),
+        )
+        if not path:
+            return
+        if path.lower().endswith(".txt"):
+            dest = Path(path)
+            dest.write_text(self._chord_history.export_plain_text(), encoding="utf-8")
+        else:
+            out = path if path.lower().endswith(".csv") else f"{path}.csv"
+            self._chord_history.export_csv(out)
+
     def _render_recent_progression(self) -> None:
-        key = self._last_snapshot.key.primary if self._last_snapshot is not None else ""
+        hist = self._chord_history.recent_chords()
+        key = self._effective_key_primary()
         mode = self.progression_mode
         full_labels: list[str] = []
-        for chord in self._chord_history:
+        for chord in hist:
             name = transpose_chord_symbol(chord, self._transpose_semitones)
             degree = chord_scale_degree(chord, key) if mode != "chords" else "-"
             if degree == "-":
@@ -817,10 +933,16 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             disp_text = "… → " + " → ".join(full_labels[-8:])
         else:
             disp_text = full_text
-        self._set_cached_text(self.chord_progression_lbl, f"最近和弦进行 (最多 12 步): {disp_text}")
+        cap = self._chord_history.maxlen
+        self._set_cached_text(self.chord_progression_lbl, f"最近和弦进行 (最多 {cap} 步): {disp_text}")
         self.chord_progression_lbl.setToolTip(
-            translate_text(f"完整最近和弦进行 ({len(full_labels)}/12 步):\n{full_text}", get_current_language())
+            translate_text(f"完整最近和弦进行 ({len(full_labels)}/{cap} 步):\n{full_text}", get_current_language())
         )
+        self._progression_history.clear()
+        for entry in self._chord_history.entries[-120:]:
+            tag = " *" if entry.corrected else ""
+            item = QtWidgets.QListWidgetItem(f"{entry.time_sec:7.2f}s  {entry.chord}{tag}")
+            self._progression_history.addItem(item)
 
     def configure_chord_practice(
         self,
@@ -1013,6 +1135,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         for lay in (self._chord_l, self._key_l, self._rhythm_l):
             lay.setContentsMargins(7 if compact else 10, 2 if compact else 6, 7 if compact else 10, 2 if compact else 6)
             lay.setSpacing(1 if compact else 3)
+        self._runway_row_widget.setVisible(not compact)
+        self._prog_history_scroll.setVisible(not compact)
         for w in (
             self.chord_tones_lbl,
             self.chord_degree_lbl,
@@ -1216,7 +1340,12 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._last_snapshot = None
         self.adopt_bpm_btn.setEnabled(False)
         self._set_cached_text(self.tap_status_lbl, "")
-        self._set_cached_text(self.chord_progression_lbl, "最近和弦进行 (最多 12 步): -")
+        self._set_cached_text(self.chord_progression_lbl, f"最近和弦进行 (最多 {CHORD_HISTORY_MAX} 步): -")
+        self._progression_history.clear()
+        self._progression_clock_sec = 0.0
+        self._key_lock.clear()
+        self.key_lock_chk.setChecked(False)
+        self.chord_runway_panel.update_runway("-", "")
         self._set_cached_text(self.chord_primary_lbl, "N (静音)")
         self._set_cached_text(self.chord_echo_lbl, "")
         self._set_cached_text(self.chord_tones_lbl, "构成音: -")
@@ -1260,7 +1389,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         ky_margin = _safe_finite_float(getattr(ky, "margin", 0.0), 0.0)
         ky_sig_note = _safe_text(getattr(ky, "key_signature_note", None), "-")
 
-        degree = "-" if ch.is_silent else _safe_text(chord_scale_degree(ch_primary, ky_primary), "-")
+        eff_key = self._key_lock.resolve_primary(ky_primary)
+        degree = "-" if ch.is_silent else _safe_text(chord_scale_degree(ch_primary, eff_key), "-")
         if semi == 0 or ch.is_silent:
             disp_chord = ch_primary
             disp_sec = ch_secondary
@@ -1286,21 +1416,26 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._set_cached_text(self.chord_degree_lbl, f"相对级数: {degree}")
         key_pips = (
             0
-            if ky_primary in ("", "Unknown", "Insufficient")
+            if eff_key in ("", "Unknown", "Insufficient")
             else {"High": 5, "Medium": 3, "Low": 2}.get(ky_stability, 1)
         )
         self._key_dots.set_state(key_pips)
+        lock_tag = translate_text(" [已锁定]", get_current_language()) if self._key_lock.enabled else ""
         if semi == 0:
-            self._set_cached_text(self.key_primary_lbl, _format_key_display(ky_primary))
+            self._set_cached_text(self.key_primary_lbl, f"{_format_key_display(eff_key)}{lock_tag}")
             self._set_cached_text(self.key_secondary_lbl, f"第二候选: {_format_key_display(ky_secondary)}")
         else:
-            disp_key = _format_key_display(transpose_key_label(ky_primary, semi))
+            disp_key = _format_key_display(transpose_key_label(eff_key, semi))
             disp_key_sec = _format_key_display(transpose_key_label(ky_secondary, semi))
             self._set_cached_text(
                 self.key_primary_lbl,
-                f"{disp_key} (实音 {ky_primary})" if disp_key != _format_key_display(ky_primary) else disp_key,
+                f"{disp_key} (实音 {eff_key}){lock_tag}" if disp_key != _format_key_display(eff_key) else f"{disp_key}{lock_tag}",
             )
             self._set_cached_text(self.key_secondary_lbl, f"第二候选: {disp_key_sec}")
+        next_runway = ""
+        if not ch.is_silent and ch_secondary not in ("-", "Unknown", disp_chord):
+            next_runway = disp_sec
+        self.chord_runway_panel.update_runway(disp_chord if not ch.is_silent else "N (静音)", next_runway)
         mod_tag = " [可能转调]" if ky.modulation_hint else ""
         set_widget_tone(self.key_relation_lbl, "warn" if ky.modulation_hint else "info")
         rel_note = _safe_text(getattr(ky, "relation_note", ""), "")
@@ -1351,13 +1486,16 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._last_snapshot = snap
         self._render_harmonic_labels(snap)
         ch = snap.chord
+        recent = self._chord_history.recent_chords()
         new_chord = (
             not ch.is_silent and ch.primary not in ("Unknown", "N (静音)", "-")
-            and (not self._chord_history or self._chord_history[-1] != ch.primary)
+            and (not recent or recent[-1] != ch.primary)
         )
         if new_chord:
-            self._chord_history.append(ch.primary)
-        if new_chord or previous_key != snap.key.primary:
+            self._chord_history.append(float(getattr(snap, "timestamp", self._progression_clock_sec)), ch.primary)
+            self._progression_clock_sec = float(getattr(snap, "timestamp", self._progression_clock_sec)) + 0.05
+        eff_key = self._key_lock.resolve_primary(snap.key.primary)
+        if new_chord or previous_key != eff_key:
             self._render_recent_progression()
 
         tp = getattr(snap, "tempo", None)
