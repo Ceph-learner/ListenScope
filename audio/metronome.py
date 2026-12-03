@@ -115,6 +115,7 @@ class PracticeMetronome:
         # Beat grid & active tail cursors
         self._sample_in_beat: float = 0.0
         self._beat_idx: int = 0
+        self._beat_tick: int = 0
         self._first_beat_pending: bool = True
         self._active_click: Optional[np.ndarray] = None
         self._active_pos: int = 0
@@ -158,6 +159,12 @@ class PracticeMetronome:
     def standalone_playing(self) -> bool:
         with self._lock:
             return self._standalone_playing
+
+    @property
+    def beat_tick(self) -> int:
+        """Monotonic beat counter for UI practice feedback (increments on each click)."""
+        with self._lock:
+            return int(self._beat_tick)
 
     def set_bpm(self, bpm: float) -> float:
         f = float(bpm)
@@ -236,6 +243,7 @@ class PracticeMetronome:
     def _reset_phase_locked(self) -> None:
         self._sample_in_beat = 0.0
         self._beat_idx = 0
+        self._beat_tick = 0
         self._first_beat_pending = True
         self._active_click = None
         self._active_pos = 0
@@ -269,6 +277,7 @@ class PracticeMetronome:
                     self._active_click = self._accent_click if (self._beat_idx % beats_bar == 0) else self._beat_click
                     self._active_pos = 0
                     self._beat_idx = (self._beat_idx + 1) % beats_bar
+                    self._beat_tick += 1
                     self._count_in_beats_started += 1
                 self._sample_in_beat = 0.0
                 self._first_beat_pending = False
@@ -298,6 +307,7 @@ class PracticeMetronome:
                     self._active_click = self._accent_click if (self._beat_idx % beats_bar == 0) else self._beat_click
                     self._active_pos = 0
                     self._beat_idx = (self._beat_idx + 1) % beats_bar
+                    self._beat_tick += 1
                     self._count_in_beats_started += 1
 
         np.clip(out, -1.0, 1.0, out=out)

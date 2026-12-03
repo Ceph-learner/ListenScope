@@ -86,6 +86,7 @@ from core.models import (
     AIJobRequest,
     AIJobResult,
     AIJobState,
+    AnalysisSnapshot,
     CaptureMode,
     MidiNoteCandidate,
     MidiTranscriptionResult,
@@ -93,6 +94,7 @@ from core.models import (
     StemDeepAnalysisReport,
 )
 from core.resource_manager import ResourceManager
+from core.practice_stats import PracticeStatsState, tick_practice_stats
 from core.settings_store import PersistedSettings, default_settings_path, load_settings, save_settings
 from core.system_probe import (
     MIDI_ENV_SETUP_GUIDE,
@@ -378,6 +380,12 @@ class ListenScopeController:
         self._stem_generation = 0
         self._cleared_ai_task_id = ""
         self._practice_dirty = False
+        self._practice_stats = PracticeStatsState(
+            practice_total_seconds=float(saved_settings.practice_total_seconds),
+            practice_streak_days=int(saved_settings.practice_streak_days),
+            practice_last_local_day=str(saved_settings.practice_last_local_day or ""),
+        )
+        self._first_run_coach_dismissed = bool(saved_settings.first_run_coach_dismissed)
         self._auto_reset_on_track_change = bool(saved_settings.auto_reset_on_track_change)
         self._auto_track_reset_count = 0
         self._track_tracker = TrackChangeTracker(confirm_polls=2)
@@ -433,6 +441,11 @@ class ListenScopeController:
             preview_player=self.chord_preview,
             before_play=self._on_before_chord_preview,
         )
+        self.window.chroma_widget.sync_practice_stats(
+            self._practice_stats.practice_total_seconds,
+            self._practice_stats.practice_streak_days,
+        )
+        self.window.configure_first_run_coach(visible=not self._first_run_coach_dismissed)
 
         self.window.set_closing_handler(self.shutdown)
         self._connect_signals()
@@ -591,6 +604,32 @@ class ListenScopeController:
         w.resource_panel.export_diagnostics_requested.connect(self._on_export_diagnostic_bundle)
         w.restart_requested.connect(self.restart_application)
         get_bootstrap_manager().completed.connect(self._on_bootstrap_completed)
+        w.first_run_coach_dismissed.connect(self._on_first_run_coach_dismissed)
+
+    def _on_first_run_coach_dismissed(self) -> None:
+        self._first_run_coach_dismissed = True
+        self._practice_dirty = True
+        try:
+            save_settings(self._build_persisted_settings(), self._settings_path)
+            self._practice_dirty = False
+        except OSError:
+            pass
+
+    def _practice_beat_generation(self, asnap: AnalysisSnapshot) -> int | None:
+        tick = int(self.metronome.beat_tick)
+        metro_active = bool(self.metronome.standalone_playing) or (
+            self.metronome.overlay_enabled and (self.ab_player.is_playing or self.mixer_engine.is_playing)
+        )
+        if metro_active and tick > 0:
+            return tick
+        bpm = getattr(getattr(asnap, "tempo", None), "bpm", None)
+        try:
+            bpm_f = float(bpm) if bpm is not None else 0.0
+        except Exception:
+            bpm_f = 0.0
+        if bpm_f > 0.0:
+            return int(float(asnap.timestamp) * bpm_f / 60.0)
+        return None
 
     def refresh_sources(self) -> None:
         procs = enumerate_audio_processes(include_all_running=False)
@@ -2109,6 +2148,11 @@ class ListenScopeController:
             update_mirror_prefix=str(getattr(self.window, "update_mirror_prefix", "") or "").strip(),
             skipped_update_version=str(getattr(self.window, "skipped_update_version", "") or "").strip(),
             last_update_check_ts=float(getattr(self.window, "last_update_check_ts", 0.0) or 0.0),
+            practice_total_seconds=float(self._practice_stats.practice_total_seconds),
+            practice_streak_days=int(self._practice_stats.practice_streak_days),
+            practice_last_local_day=str(self._practice_stats.practice_last_local_day or ""),
+            first_run_coach_dismissed=bool(getattr(self, "_first_run_coach_dismissed", False)),
+            schema_version=2,
         )
 
     def check_for_updates(self, *, manual: bool = False) -> None:
@@ -2568,6 +2612,9 @@ class ListenScopeController:
                 else None
             )
             self.window.update_analysis_snapshot(asnap, spectrogram=spec_hist, chroma_history=chroma_hist)
+            beat_gen = self._practice_beat_generation(asnap)
+            if beat_gen is not None:
+                self.window.chroma_widget.on_practice_beat_generation(beat_gen, asnap)
             raw_e = max(0.0, min(1.0, (float(asnap.rms_dbfs) + 52.0) / 46.0)) if asnap.rms_dbfs > -68.0 else 0.0
             raw_p = max(0.0, min(1.0, (float(asnap.peak_dbfs) + 38.0) / 36.0)) if asnap.peak_dbfs > -60.0 else 0.0
             self._telem_energy = 0.55 * self._telem_energy + 0.45 * raw_e
@@ -2581,6 +2628,23 @@ class ListenScopeController:
             self._telem_climax *= 0.85
             if self._tick_counter % 2 == 0:
                 self.window.update_music_telemetry(self._telem_energy, self._telem_climax)
+
+        practice_active = (
+            self._capture_backend is not None or self.ab_player.is_playing or self.mixer_engine.is_playing
+        )
+        if practice_active:
+            interval_s = max(0.001, float(self._timer.interval()) / 1000.0)
+            self._practice_stats = tick_practice_stats(
+                self._practice_stats,
+                delta_seconds=interval_s,
+                active=True,
+            )
+            self._practice_dirty = True
+        if self._tick_counter % 8 == 0:
+            self.window.chroma_widget.sync_practice_stats(
+                self._practice_stats.practice_total_seconds,
+                self._practice_stats.practice_streak_days,
+            )
 
         # Update capture stats, 120s history overview waveform & cached resource monitor on tick 1 and every ~4 ticks (~200ms)
         if self._tick_counter == 1 or self._tick_counter % 4 == 0:

@@ -12,7 +12,10 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from analysis.chords import (
+    chord_follow_feedback_color,
+    chord_follow_target_template,
     chord_scale_degree,
+    chroma_template_correlation,
     spell_chord_tones,
     transpose_chord_symbol,
     transpose_key_label,
@@ -313,6 +316,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._acid_variant: Optional[str] = None
         self._acid_overlays: list[AcidGraphicOverlay] = []
         self._dot_matrices: list[DotMatrixWidget] = []
+        self._latest_beat_feedback_color: str = "red"
+        self._follow_target_chord: str | None = None
+        self._last_beat_gen: int | None = None
 
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -357,6 +363,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         )
         chord_l.addWidget(chord_hdr)
         chord_hero_row = QtWidgets.QHBoxLayout()
+        self._chord_hero_row = chord_hero_row
         chord_hero_row.setContentsMargins(0, 0, 0, 0)
         chord_hero_row.setSpacing(8)
         self.chord_primary_lbl = QtWidgets.QLabel("N (静音)")
@@ -389,6 +396,18 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         chord_l.addLayout(tones_deg_row)
         chord_l.addWidget(self.chord_secondary_lbl)
         chord_l.addWidget(self.chord_stability_lbl)
+        follow_row = QtWidgets.QHBoxLayout()
+        self._follow_row = follow_row
+        follow_row.setSpacing(6)
+        self.chord_follow_beat_lbl = QtWidgets.QLabel("跟弹节拍: —")
+        self.chord_follow_beat_lbl.setObjectName("chromaCaption")
+        self.chord_follow_swatch = QtWidgets.QLabel()
+        self.chord_follow_swatch.setFixedSize(18, 18)
+        self.chord_follow_swatch.setToolTip("当前拍跟弹反馈色：绿=高相关，琥珀=中等，红=偏低")
+        follow_row.addWidget(self.chord_follow_beat_lbl)
+        follow_row.addWidget(self.chord_follow_swatch)
+        follow_row.addStretch(1)
+        chord_l.addLayout(follow_row)
         chord_l.addStretch(1)
         chord_ov = AcidGraphicOverlay(chord_box, stencil="01")
         chord_ov.setVisible(False)
@@ -650,6 +669,16 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         self.track_status_lbl.setObjectName("chromaTrackStatus")
+        self.practice_stats_lbl = QtWidgets.QLabel("练习统计: 0 s · 连续 0 天")
+        self.practice_stats_lbl.setObjectName("chromaCaption")
+        self.practice_stats_lbl.setToolTip("本地累计练习时长与连续练习天数（不上传任何遥测）")
+        cap_h = QtGui.QFontMetrics(self.practice_stats_lbl.font()).height()
+        self.practice_stats_lbl.setMaximumHeight(cap_h)
+        self.practice_stats_lbl.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Preferred,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        tools_bar.addWidget(self.practice_stats_lbl)
         tools_bar.addWidget(self.track_status_lbl, 1)
         root.addLayout(tools_bar)
 
@@ -994,16 +1023,63 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         return max(76, 4 * tick_h + 20)
 
     def full_mode_min_height(self) -> int:
-        cards_h = max(
-            self._chord_box.sizeHint().height(),
-            self._key_box.sizeHint().height(),
-            self._rhythm_box.sizeHint().height(),
-        )
+        key_h = self._key_box.sizeHint().height()
+        rhythm_h = self._rhythm_box.sizeHint().height()
+        chord_h = self._chord_box.sizeHint().height()
+        peer = max(key_h, rhythm_h)
+        # Caption-only chord rows (practice follow) must not raise the compact threshold.
+        cards_h = max(peer, min(chord_h, peer + 24))
         return max(430, cards_h + self.chroma_bar_min_height() + 170)
+
+    def _relocate_chord_follow(self, *, compact: bool) -> None:
+        if compact == getattr(self, "_follow_row_compact", False):
+            return
+        self._follow_row_compact = bool(compact)
+        hero = self._chord_hero_row
+        if compact:
+            while self._follow_row.count():
+                item = self._follow_row.takeAt(0)
+                wdg = item.widget()
+                if wdg is not None:
+                    self._follow_row.removeWidget(wdg)
+            dot_idx = hero.indexOf(self._chord_dots)
+            if dot_idx < 0:
+                dot_idx = hero.count()
+            hero.insertWidget(dot_idx, self.chord_follow_swatch, 0)
+            hero.insertWidget(dot_idx, self.chord_follow_beat_lbl, 0)
+        else:
+            hero.removeWidget(self.chord_follow_beat_lbl)
+            hero.removeWidget(self.chord_follow_swatch)
+            self.chord_follow_beat_lbl.setParent(self._chord_box)
+            self.chord_follow_swatch.setParent(self._chord_box)
+            self._follow_row.addWidget(self.chord_follow_beat_lbl)
+            self._follow_row.addWidget(self.chord_follow_swatch)
+            self._follow_row.addStretch(1)
+
+    def _relocate_practice_stats(self, *, compact: bool) -> None:
+        if compact == getattr(self, "_practice_stats_compact", False):
+            return
+        self._practice_stats_compact = bool(compact)
+        stats = self.practice_stats_lbl
+        if compact:
+            if self._tools_bar.indexOf(stats) >= 0:
+                self._tools_bar.removeWidget(stats)
+            insert = max(0, self._prog_bar.indexOf(self.practice_chords_btn) + 1)
+            self._prog_bar.insertWidget(insert, stats)
+        else:
+            if self._prog_bar.indexOf(stats) >= 0:
+                self._prog_bar.removeWidget(stats)
+            idx = max(0, self._tools_bar.indexOf(self.track_status_lbl))
+            self._tools_bar.insertWidget(idx, stats)
 
     def set_compact_mode(self, compact: bool) -> None:
         compact = bool(compact)
         self._compact_mode = compact
+        self._relocate_chord_follow(compact=compact)
+        self._relocate_practice_stats(compact=compact)
+        # Long English captions widen the horizontal cards past a 874px window.
+        self.practice_stats_lbl.setVisible(not compact)
+        self.chord_follow_beat_lbl.setVisible(not compact)
         self._root_layout.setContentsMargins(6 if compact else 10, 2 if compact else 6, 6 if compact else 10, 2 if compact else 6)
         self._root_layout.setSpacing(2 if compact else 4)
         self._cards_layout.setSpacing(5 if compact else 8)
@@ -1345,6 +1421,58 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
                 fallback_label = _safe_text(getattr(pt, "note_name", None), "-")
                 self._set_cached_text(self.pitch_lbl, f"主音高: {fallback_label}")
             self.tuning_bar.set_pitch(None, 0.0)
+
+    def set_beat_feedback_color(self, color: str, *, correlation: float | None = None) -> None:
+        tier = str(color or "red").strip().lower()
+        if tier not in ("green", "amber", "red"):
+            tier = "red"
+        self._latest_beat_feedback_color = tier
+        css = {
+            "green": "#22c55e",
+            "amber": "#f59e0b",
+            "red": "#ef4444",
+        }[tier]
+        self.chord_follow_swatch.setStyleSheet(
+            f"background-color: {css}; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px;"
+        )
+        from core.i18n import tr
+
+        lang = get_current_language()
+        names = {
+            "green": tr("绿", "Green", "초록", "緑", lang=lang),
+            "amber": tr("琥珀", "Amber", "호박", "琥珀", lang=lang),
+            "red": tr("红", "Red", "빨강", "赤", lang=lang),
+        }
+        corr_txt = f" ({correlation:.2f})" if correlation is not None and math.isfinite(correlation) else ""
+        self._set_cached_text(self.chord_follow_beat_lbl, f"跟弹节拍: {names[tier]}{corr_txt}")
+
+    def update_chord_follow_beat(self, snap: AnalysisSnapshot) -> None:
+        sym = getattr(snap.chord, "primary", None)
+        if sym in (None, "Unknown", "N (静音)", "-", "") or getattr(snap.chord, "is_silent", False):
+            sym = self._follow_target_chord
+        else:
+            self._follow_target_chord = str(sym)
+        template = chord_follow_target_template(str(sym or ""))
+        if template is None or not snap.chroma_12 or len(snap.chroma_12) != 12:
+            self.set_beat_feedback_color("red", correlation=0.0)
+            return
+        corr = chroma_template_correlation(np.asarray(snap.chroma_12, dtype=np.float32), template)
+        color = chord_follow_feedback_color(corr)
+        self.set_beat_feedback_color(color, correlation=corr)
+
+    def on_practice_beat_generation(self, beat_gen: int, snap: AnalysisSnapshot) -> None:
+        if beat_gen == self._last_beat_gen:
+            return
+        self._last_beat_gen = int(beat_gen)
+        self.update_chord_follow_beat(snap)
+
+    def sync_practice_stats(self, total_seconds: float, streak_days: int) -> None:
+        ts = max(0.0, float(total_seconds))
+        streak = max(0, int(streak_days))
+        self._set_cached_text(
+            self.practice_stats_lbl,
+            f"练习统计: {int(round(ts))} s · 连续 {streak} 天",
+        )
 
     def update_analysis(self, snap: AnalysisSnapshot, chroma_history: np.ndarray | None = None) -> None:
         previous_key = self._last_snapshot.key.primary if self._last_snapshot is not None else None

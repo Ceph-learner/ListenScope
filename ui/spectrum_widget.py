@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from core.appearance import ANALYSIS_LAYOUTS, Appearance
 from core.i18n import get_current_language, translate_text
+from analysis.pitch import pitch_practice_score
 from core.models import AnalysisSnapshot
 from ui.appearance import apply_plot_appearance
 from ui.frame_clock import Ballistics
@@ -147,6 +148,9 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self.pitch_label = QtWidgets.QLabel("—")
         self.pitch_label.setObjectName("analysisPitch")
         self.pitch_detail = QtWidgets.QLabel("等待有效音高")
+        self.pitch_practice_score_lbl = QtWidgets.QLabel("音准评分: —")
+        self.pitch_practice_score_lbl.setObjectName("chromaCaption")
+        self.pitch_practice_score_lbl.setToolTip("音准练习评分 0–100（±10 音分以内满分；无有效音高时不显示假分数）")
         self.rms_label = QtWidgets.QLabel("−120.0 dBFS")
         self.peak_label = QtWidgets.QLabel("−120.0 dBFS")
         self.window_label = QtWidgets.QLabel("0.0 / 120 s")
@@ -202,6 +206,11 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._metric_overlays.append(ov)
             metrics.addWidget(card, stretch)
         root.addLayout(metrics)
+        score_row = QtWidgets.QHBoxLayout()
+        score_row.setContentsMargins(4, 0, 4, 0)
+        score_row.addWidget(self.pitch_practice_score_lbl)
+        score_row.addStretch(1)
+        root.addLayout(score_row)
         self._plot_stack = QtWidgets.QStackedWidget()
         self._grid_page = QtWidgets.QWidget()
         self._plot_grid = QtWidgets.QGridLayout(self._grid_page)
@@ -698,6 +707,16 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         if lvl != self._last_level_val:
             self._last_level_val = lvl
             self.level_meter.setValue(lvl)
+        pscore = pitch_practice_score(
+            snap.pitch.cents_offset,
+            snap.pitch.frequency_hz,
+            is_polyphonic=bool(getattr(snap.pitch, "is_polyphonic", False)),
+        )
+        if pscore is None:
+            self._set_text_cached("pitch_practice", self.pitch_practice_score_lbl, "音准评分: —")
+        else:
+            self._set_text_cached("pitch_practice", self.pitch_practice_score_lbl, f"音准评分: {pscore}")
+
         if snap.pitch.frequency_hz is not None:
             if getattr(snap.pitch, "source_band", "full") == "bass":
                 self._set_text_cached(
