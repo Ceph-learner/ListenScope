@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-arch-2-split-services-8c27`（Issue #72 P3-ARCH-2，行为保持拆分；**未在 Windows 11 真机验证**）
+- **当前分支与基线**：`cursor/p3-arch-2-split-services-8c27` @ `ccf9c01c87a726fe3a631041cafaf4797709d40b`（Issue #72，行为保持拆分；**未在 Windows 11 真机验证**）
 - **验证环境**：Linux cloud agent + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机实测**）
 
 ## Issue #72（P3-ARCH-2）本轮
