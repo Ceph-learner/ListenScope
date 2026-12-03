@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-alg-6-phase-vocoder-8c27`（自 `origin/main`）
+- **当前分支与基线**：`cursor/p3-alg-6-phase-vocoder-8c27` @ `1a51afaed8a745c40fdb012e75c5bce153650858`
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen`（**非** Windows 11 RTX 5060 Ti 真机音频实测）
 
 ## 本轮已完成内容（Issue #90）
