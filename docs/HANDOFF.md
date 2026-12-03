@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-8c27`（Issue #75 第一批 i18n 键值迁移，未推送）
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-8c27` @ `a87fa2ecc1918824ea6cd570a726f6f3e733e22f`（Issue #75 第一批）
 
 ## Issue #75 第一批（`tr_key` / `tr_status`）
 
