@@ -78,6 +78,42 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "북마크 이름 (예: 후렴/솔로, 선택)",
         "ja": "ブックマーク名 (例: サビ/ソロ・任意)",
     },
+    "段落/小节名 (可选)": {
+        "en": "Section/bar name (optional)",
+        "ko": "단락/마디 이름 (선택)",
+        "ja": "段落/小節名 (任意)",
+    },
+    "书签颜色（十六进制，可选，用于列表区分）": {
+        "en": "Bookmark color (hex, optional, for list distinction)",
+        "ko": "북마크 색상 (16진수, 선택, 목록 구분용)",
+        "ja": "ブックマーク色 (16進数・任意・一覧の識別用)",
+    },
+    "渐进提速训练": {
+        "en": "Gradual speed trainer",
+        "ko": "점진 속도 트레이너",
+        "ja": "段階的速度トレーニング",
+    },
+    "A/B 循环播放时按步自动提速：从起始倍率线性增至目标倍率": {
+        "en": "While A/B looping, advance speed each step linearly from start to target rate",
+        "ko": "A/B 루프 재생 시 단계마다 시작 배속에서 목표 배속까지 선형 증가",
+        "ja": "A/Bループ再生中に各ステップで開始倍率から目標倍率へ線形に加速",
+    },
+    "渐进提速训练当前步倍率（与下拉框不一致时表示精确训练速度）": {
+        "en": "Current trainer step speed (shown when it differs from the combo preset)",
+        "ko": "현재 훈련 단계 배속 (콤보와 다를 때 정밀 배속 표시)",
+        "ja": "現在のトレーニング段階倍率 (コンボと異なるときの精密速度)",
+    },
+    "起 ": {"en": "Start ", "ko": "시작 ", "ja": "開始 "},
+    "终 ": {"en": "End ", "ko": "종료 ", "ja": "終了 "},
+    "步数 ": {"en": "Steps ", "ko": "단계 ", "ja": "段数 "},
+    "每步循环 ": {"en": "Loops/step ", "ko": "단계당 루프 ", "ja": "段階あたりループ "},
+    " 次": {"en": " times", "ko": " 회", "ja": " 回"},
+    "起": {"en": "Start", "ko": "시작", "ja": "開始"},
+    "终": {"en": "End", "ko": "종료", "ja": "終了"},
+    "步数": {"en": "Steps", "ko": "단계", "ja": "段数"},
+    "每步循环": {"en": "Loops/step", "ko": "단계당 루프", "ja": "段階ループ"},
+    "次": {"en": "times", "ko": "회", "ja": "回"},
+    "训练": {"en": "Train", "ko": "훈련", "ja": "訓練"},
     "实时频谱与波形": {"en": "Realtime Spectrum & Waveform", "ko": "실시간 스펙트럼 & 파형", "ja": "リアルタイムスペクトル＆波形"},
     "实时波形": {"en": "Live Waveform", "ko": "실시간 파형", "ja": "リアルタイム波形"},
     "FFT 频谱": {"en": "FFT Spectrum", "ko": "FFT 스펙트럼", "ja": "FFT スペクトル"},
@@ -1133,6 +1169,26 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
         },
     ),
     (
+        re.compile(r"^训练 ([\d.]+)x$"),
+        {"en": r"Train \1x", "ko": r"훈련 \1x", "ja": r"訓練 \1x"},
+    ),
+    (
+        re.compile(r"^训练 ([\d.]+)x · 步(\d+) · 循环(\d+)$"),
+        {
+            "en": r"Train \1x · step \2 · loop \3",
+            "ko": r"훈련 \1x · 단계 \2 · 루프 \3",
+            "ja": r"訓練 \1x · 段階 \2 · ループ \3",
+        },
+    ),
+    (
+        re.compile(r"^渐进提速训练完成，当前 ([\d.]+)x。$"),
+        {
+            "en": r"Gradual speed trainer finished at \1x.",
+            "ko": r"점진 속도 트레이너 완료, 현재 \1x.",
+            "ja": r"段階的速度トレーニング完了、現在 \1x。",
+        },
+    ),
+    (
         re.compile(r"非 Windows 环境未启用 WinRT（可手动「换歌重置」）"),
         {
             "en": "WinRT disabled on non-Windows platform (manual 'Reset on Track' remains available)",
@@ -1270,6 +1326,23 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
         "ja": (
             "120秒リングバッファ＆A/B区間ループ",
             "• 固定約46MBのメモリで直近120秒の音声を常に保持し、メモリが増え続けません。\n• 練習したいフレーズが流れたら「直近10s/30s/60s」を押すか波形上でA/B区間をドラッグし、ループ再生・減速・AI分離へ送れます。",
+        ),
+    },
+    "渐进提速循环训练": {
+        "en": (
+            "Gradual Speed Step Trainer",
+            "• With A/B loop on, after M completed loops per step the speed advances linearly through N steps from start to target rate.\n"
+            "• If the combo has no matching preset, playback speed is set directly and shown as “Train x.xx x” beside the combo.",
+        ),
+        "ko": (
+            "점진 속도 단계 트레이너",
+            "• A/B 루프가 켜진 상태에서 단계마다 M회 루프를 마치면 N단계에 걸쳐 시작 배속에서 목표 배속까지 선형으로 올립니다.\n"
+            "• 콤보에 맞는 프리셋이 없으면 재생 배속을 직접 설정하고 콤보 옆에 “훈련 x.xx x”로 표시합니다.",
+        ),
+        "ja": (
+            "段階的速度ステップ・トレーニング",
+            "• A/Bループ有効時、各ステップでM回ループごとにN段階で開始倍率から目標倍率へ線形に上げます。\n"
+            "• コンボに一致するプリセットがない場合は再生倍率を直接設定し、横に「訓練 x.xx x」と表示します。",
         ),
     },
     "贴近零点微调与不变调变速": {

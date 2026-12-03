@@ -86,3 +86,15 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #79 P3-UX-3 渐进提速与段落标记（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #79。速度范围仍是主线上的 0.5x–1.25x，没有并入 #78 的 0.25x 滑块。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：`GradualSpeedTrainer`、书签颜色与段落名。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `4c55ad49259a87ded2ce1686d6d571867fb53237`。
+- **建议采纳与误报**：
+  - 采纳：截图用子控件 `geometry()` 去 `win.grab`，坐标不在窗口上，浅色图没对准训练控件。已改为 `mapTo`。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_ux3_speed_steps.py` 与 `test_g1`：`7 passed in 1.98s`。未重跑全量。
+- **下轮调度调整**：本分支改 `main.py`、`ui/main_window.py`、`core/settings_store.py`，和 #121/#124 合并时会冲突。
