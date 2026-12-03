@@ -1,7 +1,7 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-ui-8c27`（工作区未提交；Issue #75 第二批 UI 迁移进行中；基于 `bind_tr` / `tr_key`）
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-ui-8c27` @ `24e3be7e41d7a7ecb79a38bd345231f14c65e2d4`（Issue #75 第二批，基于第一批键表）
 
 ## Issue #75 第二批（`bind_tr` + `tr_key`，spectrum / chroma / resource）
 
