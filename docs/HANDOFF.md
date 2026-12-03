@@ -1,5 +1,19 @@
 # ListenScope 最近开发交接（HANDOFF）
 
+## 2026-12-03｜Issue #88（P3 算法：全局音分 + 转调 HMM + diatonic 轮廓）
+
+- **分支**：`cursor/p3-alg-4-key-tune-8c27`（相对 `origin/main`）
+- **实现摘要**：
+  - `analysis/chroma.py`：`estimate_global_tuning_cents`；`set_tuning_cents` 按 `-cents/100` 半音平移 MIDI 网格，并重建主色度、低音色度和两套高分辨率滤波器组。默认 0 时与原来的滤波器组一致。
+  - `analysis/key_detection.py`：24 态 Viterbi `track_key_modulations`；新增自写 `"diatonic"` 轮廓；`KeyEstimate.tuning_cents` 可选字段。`estimate()` 的主调判定不变。
+  - `analysis/worker.py`：大约每 8 帧在取色度之前更新调音偏移，并把音分传给 `estimate()`。实时路径不跑转调 HMM。
+  - `tests/test_p3_alg4_key_tune.py`：音分估计、+30 cent 滤波器组、C→G 两段转调与稳定 C 单段、shaath/diatonic 合成 C 大调对照。
+- **测试（Linux offscreen，非 Windows 11 真机）**：
+  - `tests/test_p3_alg4_key_tune.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`：**15 passed**。
+- **待目标机**：未在 Windows 11 + RTX 5060 Ti 上验证音频/GPU/exe 行为。未跑完整 A-BENCH。
+
+---
+
 - **日期**：2026-11-23
 - **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
 - **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
