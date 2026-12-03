@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 import json
 import logging
 import math
@@ -16,6 +16,7 @@ from typing import Any, Optional
 from .config import AIConfig, ResourceLimits
 from .appearance import Appearance
 from .paths import _is_writable_dir, get_app_root
+from .shortcut_bindings import overrides_for_persist, sanitize_persisted_overrides
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class PersistedSettings:
     update_mirror_prefix: str = ""
     skipped_update_version: str = ""
     last_update_check_ts: float = 0.0
+    shortcut_bindings: dict[str, str] = field(default_factory=dict)
 
 
 def default_settings_path() -> Path:
@@ -207,6 +209,7 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
             last_update_check_ts = 0.0
     except Exception:
         last_update_check_ts = 0.0
+    shortcut_bindings = sanitize_persisted_overrides(payload.get("shortcut_bindings"))
     return PersistedSettings(
         resource_limits=limits,
         ai_config=ai_cfg,
@@ -223,6 +226,7 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         update_mirror_prefix=update_mirror_prefix,
         skipped_update_version=skipped_update_version,
         last_update_check_ts=last_update_check_ts,
+        shortcut_bindings=shortcut_bindings,
         **practice,
     )
 
@@ -245,6 +249,7 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
     )
     raw_cb = str(getattr(settings, "close_behavior", "ask") or "ask").strip().lower()
     close_behavior = raw_cb if raw_cb in ("ask", "tray", "quit") else "ask"
+    shortcut_bindings = overrides_for_persist(getattr(settings, "shortcut_bindings", None) or {})
     payload = {
         "schema_version": int(settings.schema_version),
         "resource_limits": asdict(settings.resource_limits),
@@ -264,6 +269,8 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "last_update_check_ts": float(getattr(settings, "last_update_check_ts", 0.0) or 0.0),
         **practice,
     }
+    if shortcut_bindings:
+        payload["shortcut_bindings"] = shortcut_bindings
     tmp_path: Optional[Path] = None
     try:
         with tempfile.NamedTemporaryFile(
