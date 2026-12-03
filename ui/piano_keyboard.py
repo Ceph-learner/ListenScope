@@ -38,8 +38,8 @@ class PianoSpectrumKeyboard(QtWidgets.QWidget):
         self._black_fill = "#1E293B"
         self._black_border = "#0F172A"
         self._accent = "#00A878"
-        self.setMinimumHeight(42)
-        self.setMaximumHeight(56)
+        self.setMinimumHeight(22)
+        self.setMaximumHeight(28)
         self.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Fixed,

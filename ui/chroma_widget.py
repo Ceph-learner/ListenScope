@@ -734,7 +734,14 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self.chroma_hist_plot.addItem(self._chroma_img)
         splitter.addWidget(self.chroma_hist_plot)
 
-        splitter.setSizes([180, 270])
+        splitter.setStretchFactor(0, 2)
+        splitter.setStretchFactor(1, 0)
+        splitter.setStretchFactor(2, 5)
+        self._chroma_piano.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Fixed,
+        )
+        splitter.setSizes([180, self._chroma_piano.maximumHeight(), 270])
         root.addWidget(splitter, 1)
 
     def refresh_chroma_note_ticks(self) -> None:
@@ -989,6 +996,11 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
                 locked=locked,
             )
 
+    def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
+        super().resizeEvent(event)
+        if hasattr(self, "_chroma_splitter"):
+            self._apply_chroma_splitter_sizes()
+
     def chroma_bar_min_height(self) -> int:
         ax = self.chroma_bar_plot.getAxis("bottom")
         tick_font = ax.style.get("tickFont") or self.font()
@@ -1002,7 +1014,21 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self._key_box.sizeHint().height(),
             self._rhythm_box.sizeHint().height(),
         )
-        return max(430, cards_h + self.chroma_bar_min_height() + 170)
+        piano_h = self._chroma_piano.maximumHeight() if hasattr(self, "_chroma_piano") else 28
+        return max(430, cards_h + self.chroma_bar_min_height() + 170 + piano_h)
+
+    def _apply_chroma_splitter_sizes(self) -> None:
+        if not hasattr(self, "_chroma_splitter"):
+            return
+        sp = self._chroma_splitter
+        show_piano = self._chroma_piano.isVisible()
+        ph = self._chroma_piano.maximumHeight() if show_piano else 0
+        bar_min = self.chroma_bar_plot.minimumHeight()
+        hist_min = self.chroma_hist_plot.minimumHeight()
+        handles = max(0, sp.count() - 1) * sp.handleWidth()
+        total = max(sp.height(), bar_min + ph + hist_min + handles)
+        extra = max(0, total - bar_min - ph - hist_min - handles)
+        sp.setSizes([bar_min + extra // 2, ph, hist_min + extra - extra // 2])
 
     def set_compact_mode(self, compact: bool) -> None:
         compact = bool(compact)
@@ -1047,6 +1073,14 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         ):
             w.setVisible(not compact)
 
+        if hasattr(self, "_chroma_piano"):
+            self._chroma_piano.setVisible(not compact)
+            if compact:
+                self._chroma_piano.setFixedHeight(0)
+            else:
+                self._chroma_piano.setMinimumHeight(22)
+                self._chroma_piano.setMaximumHeight(28)
+
         if compact:
             if self._prog_bar.indexOf(self.reset_harmony_btn) < 0:
                 self._tools_bar.removeWidget(self.reset_harmony_btn)
@@ -1070,7 +1104,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self.chroma_bar_plot.setMinimumHeight(bar_min)
             self.chroma_hist_plot.setTitle(None)
             self.chroma_hist_plot.setMinimumHeight(96)
-            self._chroma_splitter.setSizes([bar_min, 96])
+            self._apply_chroma_splitter_sizes()
             self._chroma_tick_stride = None
             self.refresh_chroma_note_ticks()
         else:
@@ -1088,6 +1122,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             self.chroma_hist_plot.setMinimumHeight(96)
             self._chroma_tick_stride = None
             self.refresh_chroma_note_ticks()
+            self._apply_chroma_splitter_sizes()
 
     def _refresh_plot_tooltips(self, lang: str) -> None:
         from core.i18n import tr
