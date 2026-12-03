@@ -86,3 +86,11 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #87 Phase 3 pYIN 离线贝斯（A-ALG3）
+
+- **模型**：`composer-2.5`（云端 Cloud Agent，无 token 用量回报）。
+- **任务范围**：在 `analysis/yin.py` 抽出共享 CMNDF；保持 `yin_frame_f0` 单阈值 `0.18` 与八度 guard 不变；新增多阈值 Beta 加权观测与 Viterbi 平滑；`analyze_bass_stem` 在既有 3 帧中值前接入 pYIN，并在与高置信单帧 YIN 冲突时回退 legacy 决策。
+- **测试结果（Linux/offscreen，未做 Windows/GPU 真机验证）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg3_pyin.py tests/test_review_phase2b.py::test_al4_bass_median_filter_does_not_average_two_neighbors_to_1_5f tests/test_review_phase2d.py::test_w12_polyphonic_mix_falls_back_to_lowpass_bass_pitch_or_poly_notice tests/test_turnkey_cubase_bass_theme.py::test_bass_yin_accuracy_octave_guard_modulation_and_mixer_display tests/test_phase3_analysis.py`：**13 passed in 2.99s**。
+- **审阅复跑**：同一组再加上 `test_review_phase2b.py -k "bass or pitch or yin"`，**15 passed**。未记录 token 用量。
