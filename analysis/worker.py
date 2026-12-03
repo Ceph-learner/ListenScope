@@ -15,7 +15,7 @@ from core.config import AnalysisConfig, AudioConfig
 from core.models import AnalysisSnapshot
 
 from .chords import ChordDetector
-from .chroma import ChromaExtractor
+from .chroma import ChromaExtractor, estimate_global_tuning_cents
 from .fft import SpectrumAnalyzer
 from .key_detection import KeyDetector
 from .pitch import PitchEstimator
@@ -364,6 +364,18 @@ class AnalysisWorker:
 
         self._last_analyzed_frame = end_abs
         record_hist = not (pcm.shape[0] == 0 and self._reset_boundary is not None)
+
+        with self._lock:
+            prev_snap = self._latest_snapshot
+        will_key_update = prev_snap is None or (self._frame_count + 1) % 8 == 1
+        tuning_cents_key = 0.0
+        if will_key_update:
+            if is_silent:
+                self.chroma.set_tuning_cents(0.0)
+            else:
+                tuning_cents_key = estimate_global_tuning_cents(self.spectrum.fft_freqs, fft_mag)
+                self.chroma.set_tuning_cents(tuning_cents_key)
+
         chroma_12, bass_12 = self.chroma.extract_with_bass_from_pcm(
             mono_recent, record_history=record_hist, is_silent=is_silent
         )
@@ -371,14 +383,15 @@ class AnalysisWorker:
 
         self._frame_count += 1
         # Update key every ~8 cycles (~0.5s) to keep CPU overhead negligible
-        with self._lock:
-            prev_snap = self._latest_snapshot
         if self._frame_count % 8 == 1 or prev_snap is None:
             chroma_win, weight_win, bass_win = self.chroma.recent_chroma_bundle(
                 seconds=float(self.config.key_window_seconds)
             )
             key_est = self.key_detector.estimate(
-                chroma_win, frame_weights=weight_win, bass_window=bass_win
+                chroma_win,
+                frame_weights=weight_win,
+                bass_window=bass_win,
+                tuning_cents=tuning_cents_key,
             )
         else:
             key_est = prev_snap.key
