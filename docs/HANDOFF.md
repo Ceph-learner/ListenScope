@@ -2,7 +2,7 @@
 
 ## 2026-12-03｜Issue #88（P3 算法：全局音分 + 转调 HMM + diatonic 轮廓）
 
-- **分支**：`cursor/p3-alg-4-key-tune-8c27`（相对 `origin/main`）
+- **分支**：`cursor/p3-alg-4-key-tune-8c27` @ `985d8052b7422b3d9596182b30970f77becfadf0`
 - **实现摘要**：
   - `analysis/chroma.py`：`estimate_global_tuning_cents`；`set_tuning_cents` 按 `-cents/100` 半音平移 MIDI 网格，并重建主色度、低音色度和两套高分辨率滤波器组。默认 0 时与原来的滤波器组一致。
   - `analysis/key_detection.py`：24 态 Viterbi `track_key_modulations`；新增自写 `"diatonic"` 轮廓；`KeyEstimate.tuning_cents` 可选字段。`estimate()` 的主调判定不变。
