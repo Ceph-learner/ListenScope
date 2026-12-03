@@ -127,13 +127,13 @@ def _live_worker_entry(
         try:
             res_q.put({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
         except Exception:
-            pass
+            logger.debug("Failed to enqueue live worker error", exc_info=True)
     finally:
         if backend is not None:
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: unload model in worker finally
             del backend
         release_torch_and_memory()
 
@@ -227,7 +227,7 @@ def _external_worker_cli(config_json: Path) -> int:
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: unload model in external worker finally
             del backend
         release_torch_and_memory()
         sys.stdout = ipc_out
@@ -471,12 +471,12 @@ class ExperimentalLiveSeparator:
                     pipe.write(line + "\n")
                     pipe.flush()
             except Exception:
-                pass
+                logger.debug("Live external stdin writer failed", exc_info=True)
             finally:
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stdin pipe
 
         def _read_stdout() -> None:
             pipe = proc.stdout
@@ -530,12 +530,12 @@ class ExperimentalLiveSeparator:
                             except queue.Full:
                                 pass
             except Exception:
-                pass
+                logger.debug("Live external stdout reader failed", exc_info=True)
             finally:
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stdout pipe
 
         def _read_stderr() -> None:
             pipe = proc.stderr
@@ -547,12 +547,12 @@ class ExperimentalLiveSeparator:
                     if text:
                         self._subproc_stderr_tail.append(text[-400:])
             except Exception:
-                pass
+                logger.debug("Live external stderr drain failed", exc_info=True)
             finally:
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stderr pipe
 
         self._subproc = proc
         self._subproc_tmp = tmp_dir
@@ -1134,7 +1134,7 @@ class ExperimentalLiveSeparator:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close live output stream after open failure
             with self._lock:
                 self._stream = None
 
@@ -1147,19 +1147,19 @@ class ExperimentalLiveSeparator:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close live output stream
 
     def _cleanup_worker_only(self) -> None:
         if self._proc_stop_ev is not None:
             try:
                 self._proc_stop_ev.set()
             except Exception:
-                pass
+                logger.debug("Failed to signal live worker stop event", exc_info=True)
         if self._req_q is not None:
             try:
                 self._req_q.put_nowait(None)
             except Exception:
-                pass
+                logger.debug("Failed to enqueue live worker stop sentinel", exc_info=True)
         if self._proc is not None:
             proc = self._proc
             proc.join(timeout=1.0)
@@ -1167,13 +1167,13 @@ class ExperimentalLiveSeparator:
                 try:
                     proc.terminate()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: terminate spawn worker
                 proc.join(timeout=0.5)
             if proc.is_alive():
                 try:
                     proc.kill()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: kill spawn worker
                 proc.join(timeout=0.3)
             self._proc = None
 
@@ -1191,14 +1191,14 @@ class ExperimentalLiveSeparator:
                             sub.kill()
                             sub.wait(timeout=0.3)
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: kill subprocess after failed terminate
             for pipe_name in ("stdin", "stdout", "stderr"):
                 pipe = getattr(sub, pipe_name, None)
                 if pipe is not None:
                     try:
                         pipe.close()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close subprocess pipe
             self._subproc = None
 
         for attr in ("_subproc_writer_thread", "_subproc_reader_thread", "_subproc_stderr_thread"):
@@ -1211,7 +1211,7 @@ class ExperimentalLiveSeparator:
             try:
                 self._subproc_tmp.cleanup()
             except Exception:
-                pass
+                pass  # intentional cleanup: remove live subprocess temp dir
             self._subproc_tmp = None
 
         for q in (self._req_q, self._res_q):
@@ -1220,13 +1220,13 @@ class ExperimentalLiveSeparator:
                     while True:
                         q.get_nowait()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: drain IPC queue before close
                 close_fn = getattr(q, "close", None)
                 if callable(close_fn):
                     try:
                         close_fn()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close IPC queue
         self._req_q = None
         self._res_q = None
         self._proc_stop_ev = None
