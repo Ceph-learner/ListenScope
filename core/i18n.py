@@ -188,10 +188,20 @@ def _remember_rendered(text: str, key: str) -> None:
 
 
 def key_for_rendered(text: str) -> str:
-    """Return the key that produced ``text``, or ``\"\"`` when unknown or ambiguous."""
+    """Return the key that produced ``text``, or ``\"\"`` when unknown or ambiguous.
+
+    Formatted templates (``{v0}``) are never recovered. Reapplying them without
+    the original values would show the placeholder itself.
+    """
     if not text:
         return ""
-    return _RENDERED_KEYS.get(text, "")
+    key = _RENDERED_KEYS.get(text, "")
+    if not key:
+        return ""
+    entry = _NAMED_TR_KEYS.get(key, {})
+    if any("{" in str(value) for value in entry.values()):
+        return ""
+    return key
 
 
 def tr_key_lang(key: str, lang: str, **fmt: object) -> str:
@@ -200,10 +210,10 @@ def tr_key_lang(key: str, lang: str, **fmt: object) -> str:
         raise KeyError(key)
     entry = _NAMED_TR_KEYS[key]
     code = normalize_language(lang)
-    text = str(entry.get(code, entry["zh"]))
-    if fmt:
-        text = text.format(**fmt)
-    _remember_rendered(text, key)
+    template = str(entry.get(code, entry["zh"]))
+    text = template.format(**fmt) if fmt else template
+    if "{" not in template:
+        _remember_rendered(text, key)
     return text
 
 
