@@ -1436,10 +1436,15 @@ class SettingsDialog(QtWidgets.QDialog):
             speed = str(snap.get("speed", "") or "").strip()
             mirror = str(snap.get("mirror", "") or "").strip()
             parts = [p for p in (stage, speed, tr_key('settings.2b2d63', v0=mirror) if mirror else "") if p]
-            set_i18n_text(
-                self.bootstrap_meta_lbl,
-                " | ".join(parts) if parts else tr_key("settings.standby_multi-mirror_download_enabled_with_automatic"),
-            )
+            if parts:
+                # Live speed text must not be replaced by the standby key on the next language pass.
+                self.bootstrap_meta_lbl.setProperty("_ls_tr_text", "")
+                set_i18n_text(self.bootstrap_meta_lbl, " | ".join(parts))
+            else:
+                bind_tr(
+                    self.bootstrap_meta_lbl,
+                    "settings.standby_multi-mirror_download_enabled_with_automatic",
+                )
         tone = str(snap.get("tone", "info") or "info")
         set_widget_tone(self.bootstrap_status_lbl, tone)
         status_text = str(snap.get("status_text", "") or "")

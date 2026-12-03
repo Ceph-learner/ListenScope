@@ -1,5 +1,4 @@
 """Named tr_key entries for Issue #75 batch 1."""
-
 from __future__ import annotations
 
 NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'en': 'A/B playback failed: {v0}',
@@ -26,8 +25,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                          'ja': '安定した調性未検出',
                          'ko': '안정된 조성 미감지',
                          'zh': '未检测到稳定调性'},
- 'chord_practice.L167': {'en': '· [WARN] Possible modulation detected; verify against original '
-                               'track',
+ 'chord_practice.L167': {'en': '· [WARN] Possible modulation detected; verify against original track',
                          'ja': '· [WARN] 転調の可能性を検出しました。原曲と照合してください',
                          'ko': '· [WARN] 전조 가능성이 감지되었습니다. 원곡과 대조해 확인하세요',
                          'zh': ' · [WARN] 检测到可能转调，建议对比原曲确认调性'},
@@ -47,28 +45,19 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
  'chord_practice.L194': {'en': 'Major', 'ja': '長調', 'ko': '장조', 'zh': ' 大调'},
  'chord_practice.L195': {'en': 'Practice Key', 'ja': '練習キー', 'ko': '연습 조성', 'zh': '练习调'},
  'chord_practice.L202': {'en': 'Tempo', 'ja': 'テンポ', 'ko': '템포', 'zh': '速度'},
- 'chord_practice.L211': {'en': 'Practice Tempo BPM',
-                         'ja': '練習テンポ BPM',
-                         'ko': '연습 템포 BPM',
-                         'zh': '练习速度 BPM'},
+ 'chord_practice.L211': {'en': 'Practice Tempo BPM', 'ja': '練習テンポ BPM', 'ko': '연습 템포 BPM', 'zh': '练习速度 BPM'},
  'chord_practice.L234': {'en': 'Chord Practice Templates',
                          'ja': 'コード練習テンプレート',
                          'ko': '코드 연습 템플릿',
                          'zh': '和弦练习模板'},
- 'chord_practice.L237': {'en': 'Chord (Voicing)',
-                         'ja': 'コード（ボイシング）',
-                         'ko': '코드 (보이싱)',
-                         'zh': '和弦（指型）'},
+ 'chord_practice.L237': {'en': 'Chord (Voicing)', 'ja': 'コード（ボイシング）', 'ko': '코드 (보이싱)', 'zh': '和弦（指型）'},
  'chord_practice.L238': {'en': 'Roman Degrees', 'ja': 'ローマ度数', 'ko': '로마 숫자 도수', 'zh': '罗马级数'},
- 'chord_practice.L267': {'en': 'Select any progression above to audition or export as a '
-                               'Cubase-ready standard .mid file.',
+ 'chord_practice.L267': {'en': 'Select any progression above to audition or export as a Cubase-ready '
+                               'standard .mid file.',
                          'ja': '上の進行を選択すると、試聴または標準 .mid ファイルとして出力できます。',
                          'ko': '위에서 진행을 선택한 뒤 미리듣기하거나 표준 .mid 파일로 내보낼 수 있습니다.',
                          'zh': '选中上方任意进行后，可试听或导出为标准 .mid 文件。'},
- 'chord_practice.L275': {'en': 'Audition Progression',
-                         'ja': '進行を試聴',
-                         'ko': '진행 미리듣기',
-                         'zh': '试听进行'},
+ 'chord_practice.L275': {'en': 'Audition Progression', 'ja': '進行を試聴', 'ko': '진행 미리듣기', 'zh': '试听进行'},
  'chord_practice.L279': {'en': 'Export Progression MIDI',
                          'ja': '進行 MIDI を出力',
                          'ko': '진행 MIDI 내보내기',
@@ -77,8 +66,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                          'ja': '直近のコードが不足しています',
                          'ko': '최근 코드가 부족합니다',
                          'zh': '近期和弦不足'},
- 'chord_practice.L358': {'en': 'No stable key detected yet; loaded C major practice templates by '
-                               'default (changeable)',
+ 'chord_practice.L358': {'en': 'No stable key detected yet; loaded C major practice templates by default '
+                               '(changeable)',
                          'ja': '安定した調が未検出のため、既定で C メジャー練習テンプレートを読み込みました（変更可）',
                          'ko': '안정적인 조성이 아직 감지되지 않아 기본 C 메이저 연습 템플릿을 불러왔습니다 (변경 가능)',
                          'zh': '尚未检测到稳定调性，已默认载入 C 大调练习模板，可随时切换'},
@@ -90,13 +79,10 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                          'ja': '検出された調で自動選択（変更可）',
                          'ko': '감지된 조성으로 자동 선택됨 (변경 가능)',
                          'zh': '按当前检测调预选，可切换'},
- 'chord_practice.L365': {'en': 'Manual key selection',
-                         'ja': '手動キー選択',
-                         'ko': '수동 조성 선택',
-                         'zh': '手动选调'},
+ 'chord_practice.L365': {'en': 'Manual key selection', 'ja': '手動キー選択', 'ko': '수동 조성 선택', 'zh': '手动选调'},
  'chord_practice.L373': {'en': 'Common Practice', 'ja': '定番練習', 'ko': '일반 연습', 'zh': '通用练习'},
- 'chord_practice.L394': {'en': 'Select a major or minor practice template above before previewing '
-                               'or exporting MIDI.',
+ 'chord_practice.L394': {'en': 'Select a major or minor practice template above before previewing or '
+                               'exporting MIDI.',
                          'ja': '上で長調または短調の練習テンプレートを選択してから試聴または MIDI 書出を行ってください。',
                          'ko': '위에서 장조 또는 단조 연습 템플릿을 먼저 선택한 뒤 미리듣기 또는 MIDI 내보내기를 실행하세요.',
                          'zh': '请先在上方选择大调或小调练习模板，再试听进行或导出 MIDI。'},
@@ -117,68 +103,60 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                          'ko': '진행 미리듣기를 중지했습니다.',
                          'zh': '已停止试听进行。'},
  'chord_practice.L492': {'en': 'Stop Audition', 'ja': '試聴を停止', 'ko': '미리듣기 중지', 'zh': '停止试听'},
- 'chord_practice.L507': {'en': 'Audition Progression',
-                         'ja': '進行を試聴',
-                         'ko': '진행 미리듣기',
-                         'zh': '试听进行'},
+ 'chord_practice.L507': {'en': 'Audition Progression', 'ja': '進行を試聴', 'ko': '진행 미리듣기', 'zh': '试听进行'},
  'chord_practice.L509': {'en': 'Preview finished.',
                          'ja': '試聴が終了しました。',
                          'ko': '미리듣기가 종료되었습니다.',
                          'zh': '试听结束。'},
- 'chord_practice.L516': {'en': 'Audition Progression',
-                         'ja': '進行を試聴',
-                         'ko': '진행 미리듣기',
-                         'zh': '试听进行'},
+ 'chord_practice.L516': {'en': 'Audition Progression', 'ja': '進行を試聴', 'ko': '진행 미리듣기', 'zh': '试听进行'},
  'chord_practice.L65': {'en': 'CHORD PRACTICE',
                         'ja': 'CHORD PRACTICE // コード練習',
                         'ko': 'CHORD PRACTICE // 코드 연습',
                         'zh': '练习和弦 // CHORD PRACTICE'},
- 'chord_practice.RJ354': {'en': '{v0}， 。',
-                          'ja': '{v0}，请手动选择练习调。',
-                          'ko': '{v0}， 。',
+ 'chord_practice.RJ354': {'en': '{v0}. Choose a practice key manually.',
+                          'ja': '{v0}。練習キーを手動で選んでください。',
+                          'ko': '{v0}. 연습 조를 직접 선택하세요.',
                           'zh': '{v0}，请手动选择练习调。'},
- 'chord_practice.RJ372': {'en': '· {v0:+d}',
-                          'ja': ' · 当前指型偏移 {v0:+d} 半音',
-                          'ko': '· {v0:+d}',
+ 'chord_practice.RJ372': {'en': ' · Shape offset {v0:+d} semitones',
+                          'ja': ' · 運指オフセット {v0:+d} 半音',
+                          'ko': ' · 운지 오프셋 {v0:+d} 반음',
                           'zh': ' · 当前指型偏移 {v0:+d} 半音'},
  'chord_practice.RJ378': {'en': '{v0} steps', 'ja': '{v0}ステップ', 'ko': '{v0}스텝', 'zh': '{v0} 步'},
- 'chord_practice.RJ407': {'en': 'Voicing table ({v0}); preview/MIDI at concert pitch ({v1}) · '
-                                '{v2:.1f} BPM · {v3} beats/chord',
+ 'chord_practice.RJ407': {'en': 'Voicing table ({v0}); preview/MIDI at concert pitch ({v1}) · {v2:.1f} BPM · '
+                                '{v3} beats/chord',
                           'ja': '指型表 ({v0}); 試聴/MIDI 実音 ({v1}) · {v2:.1f} BPM · 各コード {v3} 拍',
                           'ko': '지판 표 ({v0}); 미리듣기/MIDI 실음 ({v1}) · {v2:.1f} BPM · 코드당 {v3}박',
-                          'zh': '口径：表中为指型 ({v0})；试听与 MIDI 按实际发声音高输出 (实音 {v1}) · {v2:.1f} BPM · 每和弦 '
-                                '{v3} 拍'},
- 'chord_practice.RJ412': {'en': 'Preview/MIDI: {v0} (concert, no capo) · {v1:.1f} BPM · {v2} '
-                                'beats/chord',
+                          'zh': '口径：表中为指型 ({v0})；试听与 MIDI 按实际发声音高输出 (实音 {v1}) · {v2:.1f} BPM · 每和弦 {v3} 拍'},
+ 'chord_practice.RJ412': {'en': 'Preview/MIDI: {v0} (concert, no capo) · {v1:.1f} BPM · {v2} beats/chord',
                           'ja': '試聴/MIDI: {v0}（実音・無移調） · {v1:.1f} BPM · 各コード {v2} 拍',
                           'ko': '미리듣기/MIDI: {v0} (실음, 무캡포) · {v1:.1f} BPM · 코드당 {v2}박',
                           'zh': '试听与 MIDI 口径：{v0}（实音，未移调） · {v1:.1f} BPM · 每和弦 {v2} 拍'},
- 'chord_practice.RJ456': {'en': 'MIDI ：{v0}',
-                          'ja': '导出进行 MIDI 失败：{v0}',
-                          'ko': 'MIDI ：{v0}',
+ 'chord_practice.RJ456': {'en': 'Failed to export progression MIDI: {v0}',
+                          'ja': '進行MIDIの書き出しに失敗しました: {v0}',
+                          'ko': '진행 MIDI 내보내기 실패: {v0}',
                           'zh': '导出进行 MIDI 失败：{v0}'},
- 'chord_practice.RJ459': {'en': '{v0} （ {v1}，{v2:.1f} BPM） {v3}。',
-                          'ja': '已导出 {v0} 个和弦（实音 {v1}，{v2:.1f} BPM）至 {v3}。',
-                          'ko': '{v0} （ {v1}，{v2:.1f} BPM） {v3}。',
+ 'chord_practice.RJ459': {'en': 'Exported {v0} chords (concert {v1}, {v2:.1f} BPM) to {v3}.',
+                          'ja': 'コード {v0} 個を書き出しました（実音 {v1}、{v2:.1f} BPM）: {v3}。',
+                          'ko': '코드 {v0}개를 내보냈습니다 (실음 {v1}, {v2:.1f} BPM): {v3}.',
                           'zh': '已导出 {v0} 个和弦（实音 {v1}，{v2:.1f} BPM）至 {v3}。'},
- 'chord_practice.RJ486': {'en': '：{v0}',
-                          'ja': '生成试听音频失败：{v0}',
-                          'ko': '：{v0}',
+ 'chord_practice.RJ486': {'en': 'Failed to render the preview: {v0}',
+                          'ja': '試聴音声の生成に失敗しました: {v0}',
+                          'ko': '미리듣기 오디오 생성 실패: {v0}',
                           'zh': '生成试听音频失败：{v0}'},
- 'chord_practice.RJ494': {'en': '：{v0}',
-                          'ja': '无法打开试听设备：{v0}',
-                          'ko': '：{v0}',
+ 'chord_practice.RJ494': {'en': 'Could not open the preview device: {v0}',
+                          'ja': '試聴デバイスを開けません: {v0}',
+                          'ko': '미리듣기 장치를 열 수 없습니다: {v0}',
                           'zh': '无法打开试听设备：{v0}'},
- 'chord_practice.RJ499': {'en': '：{v0}（{v1:.1f} BPM， ）',
-                          'ja': '正在试听：{v0}（{v1:.1f} BPM，实音）',
-                          'ko': '：{v0}（{v1:.1f} BPM， ）',
+ 'chord_practice.RJ499': {'en': 'Previewing: {v0} ({v1:.1f} BPM, concert pitch)',
+                          'ja': '試聴中: {v0}（{v1:.1f} BPM、実音）',
+                          'ko': '미리듣기: {v0} ({v1:.1f} BPM, 실음)',
                           'zh': '正在试听：{v0}（{v1:.1f} BPM，实音）'},
  'chord_practice.capo_offset': {'en': ' · Transpose/Capo: {v0:+d} st',
                                 'ja': ' · 移調/Capo: {v0:+d} 半音',
                                 'ko': ' · Transpose/Capo: {v0:+d} st',
                                 'zh': ' · 移调/Capo: {v0:+d} 半音'},
- 'chord_practice.help.bpm_body': {'en': 'BPM sets preview/MIDI speed; match steps rank common '
-                                        'progressions against recent chords.',
+ 'chord_practice.help.bpm_body': {'en': 'BPM sets preview/MIDI speed; match steps rank common progressions '
+                                        'against recent chords.',
                                   'ja': 'BPM は試聴/MIDI 速度を決めます。マッチ段数は直近コードと進行を比較します。',
                                   'ko': 'BPM은 미리듣기/MIDI 속도를 정합니다. 매칭 단계는 최근 코드와 진행을 비교합니다.',
                                   'zh': 'BPM 与匹配步数帮助'},
@@ -186,37 +164,30 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                    'ja': '练习速度与匹配步数说明',
                                    'ko': 'BPM 및 매칭 단계 도움말',
                                    'zh': '练习速度与匹配步数说明'},
- 'chord_practice.help.key_body': {'en': 'Pick the fingering key when Capo is on; chords, preview, '
-                                        'and MIDI use concert pitch automatically.',
+ 'chord_practice.help.key_body': {'en': 'Pick the fingering key when Capo is on; chords, preview, and MIDI '
+                                        'use concert pitch automatically.',
                                   'ja': 'Capo 時は指弾き調を選びます。試聴・MIDI は実音に換算されます。',
                                   'ko': 'Capo 사용 시 손가락 조성을 선택하세요. 코드·미리듣기·MIDI는 실제 음높이로 출력됩니다.',
-                                  'zh': '若启用了移调/Capo，这里选择吉他手眼中的指型调；下表自动展示对应指型和弦，试听与 MIDI '
-                                        '导出会自动换算回真实发声音高。'},
- 'chord_practice.help.key_title': {'en': 'Notice',
-                                   'ja': '练习调与指型口径',
-                                   'ko': 'Notice',
-                                   'zh': '练习调与指型口径'},
- 'chord_practice.help.midi_body': {'en': 'Exports SMF Type-0 (480 PPQ) with tempo, key, program '
-                                         'changes; saved under exports/.',
+                                  'zh': '若启用了移调/Capo，这里选择吉他手眼中的指型调；下表自动展示对应指型和弦，试听与 MIDI 导出会自动换算回真实发声音高。'},
+ 'chord_practice.help.key_title': {'en': 'Notice', 'ja': '练习调与指型口径', 'ko': 'Notice', 'zh': '练习调与指型口径'},
+ 'chord_practice.help.midi_body': {'en': 'Exports SMF Type-0 (480 PPQ) with tempo, key, program changes; '
+                                         'saved under exports/.',
                                    'ja': 'SMF Type-0 (480 PPQ) でテンポ・調・音色を書き込み exports/ に保存します。',
-                                   'ko': 'SMF Type-0 (480 PPQ)로 템포·조성·프로그램 정보를 기록해 exports/에 '
-                                         '저장합니다.',
-                                   'zh': '导出 SMF Type-0 (480 PPQ) 标准 MIDI：第 0 tick '
-                                         '写入英文轨名、拍号、BPM、调号、Reset All CC(121=0) '
-                                         '与音色号，避免休止错位与音符挂起；默认保存在程序同级 exports 目录。'},
- 'chord_practice.help.midi_title': {'en': 'Cubase MIDI',
-                                    'ja': 'Cubase 兼容标准 MIDI',
-                                    'ko': 'Cubase MIDI',
+                                   'ko': 'SMF Type-0 (480 PPQ)로 템포·조성·프로그램 정보를 기록해 exports/에 저장합니다.',
+                                   'zh': '导出 SMF Type-0 (480 PPQ) 标准 MIDI：第 0 tick 写入英文轨名、拍号、BPM、调号、Reset '
+                                         'All CC(121=0) 与音色号，避免休止错位与音符挂起；默认保存在程序同级 exports 目录。'},
+ 'chord_practice.help.midi_title': {'en': 'Cubase-compatible standard MIDI',
+                                    'ja': 'Cubase互換の標準MIDI',
+                                    'ko': 'Cubase 호환 표준 MIDI',
                                     'zh': 'Cubase 兼容标准 MIDI'},
- 'chord_practice.help.snapshot_body': {'en': 'Snapshot freezes detected key, BPM, and recent '
-                                             'chords for practice. Follow the 4-step guide in the '
-                                             'UI.',
+ 'chord_practice.help.snapshot_body': {'en': 'Snapshot freezes detected key, BPM, and recent chords for '
+                                             'practice. Follow the 4-step guide in the UI.',
                                        'ja': 'スナップショットは検出キー・BPM・直近コードを固定します。4ステップ手順に従ってください。',
                                        'ko': '스냅샷은 감지된 조성·BPM·최근 코드를 고정합니다. UI 4단계 안내를 따르세요.',
                                        'zh': 'SNAPSHOT_ONLY 帮助正文'},
- 'chord_practice.help.snapshot_title': {'en': 'Snapshot and chord practice help',
-                                        'ja': '原曲快照参考 (SNAPSHOT_ONLY) 与和弦练习怎么用？',
-                                        'ko': '(SNAPSHOT_ONLY) ？',
+ 'chord_practice.help.snapshot_title': {'en': 'How snapshots and chord practice work',
+                                        'ja': '原曲スナップショットとコード練習の使い方',
+                                        'ko': '원곡 스냅샷과 코드 연습 사용법',
                                         'zh': '原曲快照参考 (SNAPSHOT_ONLY) 与和弦练习怎么用？'},
  'chord_practice.key_with_stability': {'en': '{v0} (stability: {v1})',
                                        'ja': '{v0}（安定度: {v1}）',
@@ -232,8 +203,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                   'ja': 'ドラム試聴デバイスを開けません: {v0}',
                   'ko': '드럼 미리듣기 장치를 열 수 없습니다: {v0}',
                   'zh': '无法打开鼓点试听设备：{v0}'},
- 'main.L1027': {'en': 'Stop System Loopback capture before previewing practice chords to avoid '
-                      'feedback.',
+ 'main.L1027': {'en': 'Stop System Loopback capture before previewing practice chords to avoid feedback.',
                 'ja': '練習コードの試聴前にシステムループバックを停止してください。',
                 'ko': '연습 코드 미리듣기 전에 시스템 루프백 캡처를 중지하세요.',
                 'zh': '请先停止系统环回捕获，再试听练习和弦，避免把试听声录入历史。'},
@@ -277,8 +247,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                 'ja': '現在の A/B 区間が無効です。区間を再設定してからブックマークを保存してください。',
                 'ko': '현재 A/B 구간이 유효하지 않습니다. 구간을 다시 설정한 뒤 저장하세요.',
                 'zh': '当前 A/B 区间已失效，请重新设定区间后再保存书签。'},
- 'main.L1235': {'en': '⚠️ Selected A/B bookmark rolled out of the 120s ring buffer and was '
-                      'removed.',
+ 'main.L1235': {'en': '⚠️ Selected A/B bookmark rolled out of the 120s ring buffer and was removed.',
                 'ja': '⚠️ 選択した A/B ブックマークは直近 120 秒バッファ外に出たため削除されました。',
                 'ko': '⚠️ 선택한 A/B 북마크가 최근 120초 링 버퍼를 벗어나 자동 정리되었습니다.',
                 'zh': '⚠️ 所选 A/B 书签已滚出最近 120s 环形缓冲并自动清理。'},
@@ -298,8 +267,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                 'ja': '✅ コード/調性/BPM 解析履歴をリセットしました（ライブキャプチャ継続中）。',
                 'ko': '✅ 코드/조성/BPM 분석 기록을 초기화했습니다. 실시간 캡처는 계속됩니다.',
                 'zh': '✅ 已重置和弦/调性/BPM 分析历史，实时捕获继续运行。'},
- 'main.L1333': {'en': 'Stop experimental live separation first; parallel AI separation tasks are '
-                      'blocked.',
+ 'main.L1333': {'en': 'Stop experimental live separation first; parallel AI separation tasks are blocked.',
                 'ja': '先に実験的リアルタイム分離を停止してください。AI 分離タスクの並列実行は禁止されています。',
                 'ko': '먼저 실험용 실시간 분리를 중지하세요. AI 분리 작업의 병렬 실행은 금지되어 있습니다.',
                 'zh': '请先停止实验性近实时分轨，系统禁止并行运行多个人工智能分轨任务。'},
@@ -331,8 +299,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                 'ja': 'ユーザーが AI 緊急停止をクリックしました',
                 'ko': '사용자가 AI 긴급 중지를 클릭함',
                 'zh': '用户点击 紧急停止 AI'},
- 'main.L1425_j': {'en': 'Emergency AI stop: workers cleaned up; free RAM={v0:.0f} MB; capture and '
-                        'live spectrum continue.',
+ 'main.L1425_j': {'en': 'Emergency AI stop: workers cleaned up; free RAM={v0:.0f} MB; capture and live '
+                        'spectrum continue.',
                   'ja': 'AI 緊急停止: ワーカー解放済み; 利用可能 RAM={v0:.0f} MB; キャプチャとスペクトルは継続します。',
                   'ko': 'AI 긴급 정지: 워커 정리됨; 가용 RAM={v0:.0f} MB; 캡처와 실시간 스펙트럼은 계속됩니다.',
                   'zh': '🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 RAM={v0:.0f} MB，音频捕获与实时频谱继续正常运行。'},
@@ -369,8 +337,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                   'ja': 'バッファ済: {v0:.1f} / {v1:.0f}.0 s',
                   'ko': '버퍼링됨: {v0:.1f} / {v1:.0f}.0 s',
                   'zh': '已缓冲: {v0:.1f} / {v1:.0f}.0 s'},
- 'main.L1572_j': {'en': 'Imported first {v0:.1f}s (truncated at {v1:.0f}s cap); ready for A/B or '
-                        'AI split.',
+ 'main.L1572_j': {'en': 'Imported first {v0:.1f}s (truncated at {v1:.0f}s cap); ready for A/B or AI split.',
                   'ja': '先頭 {v0:.1f}s を読み込み（{v1:.0f}s 上限で切り詰め）; A/B または AI 分離可能。',
                   'ko': '앞쪽 {v0:.1f}s 로드됨 ({v1:.0f}s 한도로 절단); A/B 또는 AI 분리 가능.',
                   'zh': '⚠️ 本地音频已流式载入前 {v0:.1f}s（超过 {v1:.0f}s 上限已自动截断以保护内存），可直接 A/B 播放或 AI 分轨。'},
@@ -459,8 +426,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                   'ja': '設定された MIDI Python インタープリタが見つかりません: {v0}',
                   'ko': '설정된 MIDI Python 인터프리터를 찾을 수 없습니다: {v0}',
                   'zh': '找不到配置的 MIDI Python 解释器: {v0}'},
- 'main.L1963': {'en': 'Frozen build has no standalone Python 3.11 CPU MIDI interpreter '
-                      '(.venv-midi) configured',
+ 'main.L1963': {'en': 'Frozen build has no standalone Python 3.11 CPU MIDI interpreter (.venv-midi) '
+                      'configured',
                 'ja': 'パッケージ版に独立 Python 3.11 CPU MIDI インタプリタ (.venv-midi) が未設定です',
                 'ko': '패키징 버전에 독립 Python 3.11 CPU MIDI 인터프리터(.venv-midi)가 설정되지 않았습니다',
                 'zh': '打包版尚未配置独立 Python 3.11 CPU MIDI 解释器 (.venv-midi)'},
@@ -492,8 +459,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                 'ja': 'リアルタイム分離を有効にする前にプロセス別キャプチャを開始してください。',
                 'ko': '실시간 분리를 켜기 전에 먼저 프로세스별 캡처를 시작하세요.',
                 'zh': '请先开始按进程捕获，再开启近实时分轨监听。'},
- 'main.L2042': {'en': 'System Loopback re-records mixer output; switch to Process Loopback before '
-                      'enabling live separation.',
+ 'main.L2042': {'en': 'System Loopback re-records mixer output; switch to Process Loopback before enabling '
+                      'live separation.',
                 'ja': 'システムループバックはミキサー出力を再録音します。プロセス別キャプチャへ切り替えてから有効にしてください。',
                 'ko': '시스템 루프백은 믹서 출력을 다시 녹음합니다. 프로세스별 캡처로 전환한 뒤 실시간 분리를 켜세요.',
                 'zh': '系统环回会重新捕获分轨监听输出。请切换到按进程环回后再开启近实时分轨。'},
@@ -505,8 +472,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                 'ja': '更新の確認に失敗しました。ネットワークまたはミラー設定を確認して再試行してください。',
                 'ko': '업데이트 확인에 실패했습니다. 네트워크 또는 미러 설정을 확인 후 다시 시도하세요.',
                 'zh': '检查更新失败，请检查网络或镜像设置后重试。'},
- 'main.L2228_j': {'en': 'Failed to apply update; please install manually or restart and retry: '
-                        '{v0}',
+ 'main.L2228_j': {'en': 'Failed to apply update; please install manually or restart and retry: {v0}',
                   'ja': '更新の適用に失敗しました。手動でインストールするか再起動後に再試行してください: {v0}',
                   'ko': '업데이트 적용에 실패했습니다. 수동으로 설치하거나 다시 시작한 후 재시도하세요: {v0}',
                   'zh': '应用更新失败，请手动安装或重启后重试: {v0}'},
@@ -514,8 +480,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                   'ja': '外観は反映されましたが、設定の保存に失敗しました: {v0}',
                   'ko': '외관이 적용되었지만 로컬 설정 저장에 실패했습니다: {v0}',
                   'zh': '⚠️ 外观已生效，但写入本地设置失败: {v0}'},
- 'main.L2284': {'en': "✅ One-click setup complete and paths saved. Click 'Restart ListenScope Now' "
-                      'in Settings or reopen the app if needed.',
+ 'main.L2284': {'en': "✅ One-click setup complete and paths saved. Click 'Restart ListenScope Now' in "
+                      'Settings or reopen the app if needed.',
                 'ja': '✅ 一括環境構築が完了しパスを保存しました。必要に応じて設定画面の「今すぐ再起動」を押してください。',
                 'ko': "✅ 원클릭 환경 구성이 완료되어 경로가 저장되었습니다. 필요 시 설정에서 '지금 ListenScope 다시 시작'을 누르세요.",
                 'zh': '✅ 一键环境配置已完成并自动保存路径。若未立即刷新或刚安装 Python，可在设置页点击「立即重启」或手动重启应用。'},
@@ -531,8 +497,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                   'ja': '設定は反映されましたが、設定ファイルの書き込みに失敗しました: {v0}',
                   'ko': '설정이 적용되었지만 설정 파일 저장에 실패했습니다: {v0}',
                   'zh': '⚠️ 配置已生效，但写入本地设置文件失败: {v0}'},
- 'main.L2402': {'en': '✅ Isolated AI env passed GPU / CUDA / ONNX check; GPU AI inference '
-                      'unlocked.',
+ 'main.L2402': {'en': '✅ Isolated AI env passed GPU / CUDA / ONNX check; GPU AI inference unlocked.',
                 'ja': '✅ 独立 AI 環境の GPU / CUDA / ONNX 検証に合格し、GPU AI 推論が有効になりました。',
                 'ko': '✅ 독립 AI 환경이 GPU / CUDA / ONNX 검사를 통과하여 GPU AI 추론이 잠금 해제되었습니다.',
                 'zh': '✅ 独立 AI 环境已通过 GPU / CUDA / ONNX 检测，GPU AI 推理已解锁。'},
@@ -552,8 +517,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                  'ja': '音声キャプチャの開始に失敗: {v0}',
                  'ko': '오디오 캡처 시작 실패: {v0}',
                  'zh': '启动音频捕获失败: {v0}'},
- 'main.L645': {'en': 'SMTC Track Monitor: Synthetic test source active (click Reset Harmony or '
-                     'inject SMTC mock).',
+ 'main.L645': {'en': 'SMTC Track Monitor: Synthetic test source active (click Reset Harmony or inject SMTC '
+                     'mock).',
                'ja': '曲目セッション監視 (SMTC): 合成テスト信号ソース稼働中（「和声リセット」または SMTC モック注入可）。',
                'ko': "트랙 세션 모니터 (SMTC): 합성 테스트 신호 소스 활성('화성 리셋' 또는 SMTC 모의 테스트 가능).",
                'zh': '曲目会话监测 (SMTC): 当前为合成测试信号源（可手动点「换歌重置」或注入 SMTC 模拟测试）'},
@@ -565,14 +530,13 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                  'ja': '曲目監視 (SMTC): {v0} (自動曲リセット={v1})',
                  'ko': '트랙 모니터 (SMTC): {v0} (자동 곡 리셋={v1})',
                  'zh': '曲目监测 (SMTC): {v0} (自动切歌重置={v1})'},
- 'main.L688_j': {'en': 'SMTC session monitor: auto track reset is {v0} (manual reset still '
-                       'available)',
+ 'main.L688_j': {'en': 'SMTC session monitor: auto track reset is {v0} (manual reset still available)',
                  'ja': 'SMTC セッション監視: 自動曲リセット{v0}（手動リセット可）',
                  'ko': 'SMTC 세션 모니터: 자동 곡 리셋 {v0} (수동 리셋 가능)',
                  'zh': '曲目会话监测 (SMTC): 自动切歌重置已{v0}（保留手动重置）'},
  'main.L692_j': {'en': '{v0}', 'ja': '{v0}', 'ko': '{v0}', 'zh': '{v0}'},
- 'main.L702': {'en': "SMTC Track Monitor: WinRT disabled on non-Windows platform (manual 'Reset on "
-                     "Track' remains available)",
+ 'main.L702': {'en': "SMTC Track Monitor: WinRT disabled on non-Windows platform (manual 'Reset on Track' "
+                     'remains available)',
                'ja': '曲目セッション監視 (SMTC): 非 Windows 環境では WinRT 無効 (手動「曲切替リセット」は利用可能)',
                'ko': "트랙 세션 모니터 (SMTC): 비-Windows 환경에서는 WinRT가 비활성화됩니다 (수동 '곡 변경 초기화' 사용 가능)",
                'zh': '曲目会话监测 (SMTC): 非 Windows 环境未启用 WinRT（可手动「换歌重置」）'},
@@ -588,8 +552,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                  'ja': '曲目監視 (SMTC): {v0} [自動リセットオフ、手動リセット可]',
                  'ko': '트랙 모니터 (SMTC): {v0} [자동 리셋 꺼짐, 수동 리셋 사용]',
                  'zh': '曲目监测 (SMTC): {v0} [自动重置已关闭，可点右侧手动重置]'},
- 'main.L812': {'en': 'Track Monitor (SMTC): No matching session detected; you can still use Reset '
-                     'Harmony on the right.',
+ 'main.L812': {'en': 'Track Monitor (SMTC): No matching session detected; you can still use Reset Harmony on '
+                     'the right.',
                'ja': 'トラック監視 (SMTC): 一致するセッションが検出されません（右側の「和声リセット」は使用可能）。',
                'ko': "트랙 모니터 (SMTC): 일치하는 세션이 감지되지 않았습니다. 오른쪽 '화성 리셋'을 계속 사용할 수 있습니다.",
                'zh': '曲目监测 (SMTC): 未检测到匹配会话，可继续使用右侧「换歌重置」'},
@@ -629,8 +593,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                'ja': '120秒リングバッファの有効音声が 0.2 秒未満です。先にキャプチャまたは読込してください。',
                'ko': '120초 링 버퍼의 유효 오디오가 0.2초 미만입니다. 먼저 캡처하거나 가져오세요.',
                'zh': '当前 120s 环形缓冲可用音频不足 0.2s，请先捕获或导入音频。'},
- 'main.L896': {'en': '⚠️ The current A/B selection has scrolled out of the 120s ring buffer. '
-                     'Please re-adjust the A/B range.',
+ 'main.L896': {'en': '⚠️ The current A/B selection has scrolled out of the 120s ring buffer. Please '
+                     're-adjust the A/B range.',
                'ja': '⚠️ 現在の A/B 選択範囲は直近 120 秒バッファから押し出されました。A/B 区間を再調整してください。',
                'ko': '⚠️ 현재 A/B 선택 구간이 최근 120초 버퍼 범위를 벗어났습니다. A/B 구간을 다시 조정하세요.',
                'zh': '⚠️ 当前 A/B 选区已滚出最近 120s 环形缓冲，请重新调整 A/B 区间。'},
@@ -654,115 +618,119 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                'ja': '現在の解析結果に試聴可能なドラムヒットがありません。',
                'ko': '현재 분석 결과에 미리 들을 드럼 히트가 없습니다.',
                'zh': '当前分析没有可试听的鼓点。'},
- 'main.RJ1141': {'en': '✅ A/B WAV ({v0:.2f}s{v1}): {v2}',
-                 'ja': '✅ 已流式导出 A/B 片段 WAV ({v0:.2f}s{v1}): {v2}',
-                 'ko': '✅ A/B WAV ({v0:.2f}s{v1}): {v2}',
+ 'main.RJ1141': {'en': '✅ Exported A/B WAV ({v0:.2f}s{v1}): {v2}',
+                 'ja': '✅ A/B区間のWAVを書き出しました ({v0:.2f}s{v1}): {v2}',
+                 'ko': '✅ A/B WAV를 보냈습니다 ({v0:.2f}s{v1}): {v2}',
                  'zh': '✅ 已流式导出 A/B 片段 WAV ({v0:.2f}s{v1}): {v2}'},
- 'main.RJ1201': {'en': '✅ CPU ({v0:.1f} BPM, {v1} / )。',
-                 'ja': '✅ 纯 CPU 独立练习节拍器已开启 ({v0:.1f} BPM, {v1} 拍/小节)。',
-                 'ko': '✅ CPU ({v0:.1f} BPM, {v1} / )。',
+ 'main.RJ1201': {'en': '✅ Standalone CPU metronome is on ({v0:.1f} BPM, {v1}/bar).',
+                 'ja': '✅ 単独CPUメトロノームを開始しました ({v0:.1f} BPM, {v1}拍/小節)。',
+                 'ko': '✅ 독립 CPU 메트로놈이 켜졌습니다 ({v0:.1f} BPM, {v1}박/마디).',
                  'zh': '✅ 纯 CPU 独立练习节拍器已开启 ({v0:.1f} BPM, {v1} 拍/小节)。'},
- 'main.RJ1235': {'en': '✅ A/B 「{v0}」({v1:.1f}s， 12 )。',
-                 'ja': '✅ 已保存 A/B 书签「{v0}」({v1:.1f}s，上限 12 个)。',
-                 'ko': '✅ A/B 「{v0}」({v1:.1f}s， 12 )。',
+ 'main.RJ1235': {'en': '✅ Saved A/B bookmark "{v0}" ({v1:.1f}s, limit 12).',
+                 'ja': '✅ A/Bブックマーク「{v0}」を保存しました ({v1:.1f}s、上限12件)。',
+                 'ko': '✅ A/B 북마크 "{v0}"를 저장했습니다 ({v1:.1f}s, 최대 12개).',
                  'zh': '✅ 已保存 A/B 书签「{v0}」({v1:.1f}s，上限 12 个)。'},
- 'main.RJ1265': {'en': '✅ 「{v0}」( {v1:.1f}s ~ {v2:.1f}s， {v3:.1f}s)。',
-                 'ja': '✅ 已跳转书签「{v0}」(倒退 {v1:.1f}s ~ {v2:.1f}s，共 {v3:.1f}s)。',
-                 'ko': '✅ 「{v0}」( {v1:.1f}s ~ {v2:.1f}s， {v3:.1f}s)。',
+ 'main.RJ1265': {'en': '✅ Jumped to bookmark "{v0}" ({v1:.1f}s–{v2:.1f}s ago, {v3:.1f}s).',
+                 'ja': '✅ ブックマーク「{v0}」へ移動しました（{v1:.1f}s〜{v2:.1f}s前、合計 {v3:.1f}s）。',
+                 'ko': '✅ 북마크 "{v0}"로 이동했습니다 ({v1:.1f}s ~ {v2:.1f}s 전, 총 {v3:.1f}s).',
                  'zh': '✅ 已跳转书签「{v0}」(倒退 {v1:.1f}s ~ {v2:.1f}s，共 {v3:.1f}s)。'},
- 'main.RJ1303': {'en': '✅ (.zip): {v0}',
-                 'ja': '✅ 已生成离线排障诊断包 (.zip): {v0}',
-                 'ko': '✅ (.zip): {v0}',
+ 'main.RJ1303': {'en': '✅ Saved an offline diagnostic bundle (.zip): {v0}',
+                 'ja': '✅ オフライン診断パッケージを作成しました (.zip): {v0}',
+                 'ko': '✅ 오프라인 진단 패키지를 만들었습니다 (.zip): {v0}',
                  'zh': '✅ 已生成离线排障诊断包 (.zip): {v0}'},
- 'main.RJ1375': {'en': '⚠️ ({v0:.1f}s) {v1:.0f}s ， 。',
-                 'ja': '⚠️ 所选片段 ({v0:.1f}s) 超过默认 {v1:.0f}s 历史建议上限，将启用分块流式推理控制内存。',
-                 'ko': '⚠️ ({v0:.1f}s) {v1:.0f}s ， 。',
+ 'main.RJ1375': {'en': '⚠️ The selection ({v0:.1f}s) exceeds the {v1:.0f}s history hint. Chunked inference '
+                       'will limit memory.',
+                 'ja': '⚠️ 選択範囲 ({v0:.1f}s) が既定の {v1:.0f}s を超えるため、分割推論でメモリを抑えます。',
+                 'ko': '⚠️ 선택 구간({v0:.1f}s)이 기본 {v1:.0f}s 한도를 넘어 청크 추론으로 메모리를 제한합니다.',
                  'zh': '⚠️ 所选片段 ({v0:.1f}s) 超过默认 {v1:.0f}s 历史建议上限，将启用分块流式推理控制内存。'},
- 'main.RJ1475': {'en': '❌ OOM : {v0}',
-                 'ja': '❌ OOM 恢复启动失败: {v0}',
-                 'ko': '❌ OOM : {v0}',
+ 'main.RJ1475': {'en': '❌ OOM recovery failed to start: {v0}',
+                 'ja': '❌ OOM回復の起動に失敗しました: {v0}',
+                 'ko': '❌ OOM 복구 시작 실패: {v0}',
                  'zh': '❌ OOM 恢复启动失败: {v0}'},
- 'main.RJ1477': {'en': 'OOM : {v0}',
-                 'ja': 'OOM 恢复启动失败: {v0}',
-                 'ko': 'OOM : {v0}',
+ 'main.RJ1477': {'en': 'OOM recovery failed to start: {v0}',
+                 'ja': 'OOM回復の起動に失敗しました: {v0}',
+                 'ko': 'OOM 복구 시작 실패: {v0}',
                  'zh': 'OOM 恢复启动失败: {v0}'},
- 'main.RJ1516': {'en': '✅ WAV{v0}: {v1}',
-                 'ja': '✅ 已流式导出混合音轨 WAV{v0}: {v1}',
-                 'ko': '✅ WAV{v0}: {v1}',
+ 'main.RJ1516': {'en': '✅ Exported the mix WAV{v0}: {v1}',
+                 'ja': '✅ ミックスWAVを書き出しました{v0}: {v1}',
+                 'ko': '✅ 믹스 WAV를 보냈습니다{v0}: {v1}',
                  'zh': '✅ 已流式导出混合音轨 WAV{v0}: {v1}'},
- 'main.RJ1536': {'en': ': ({v0})',
-                 'ja': '导入本地音频失败: 文件不存在 ({v0})',
-                 'ko': ': ({v0})',
+ 'main.RJ1536': {'en': 'Could not import audio: file not found ({v0})',
+                 'ja': '音声の読み込みに失敗しました: ファイルがありません ({v0})',
+                 'ko': '로컬 오디오 가져오기 실패: 파일 없음 ({v0})',
                  'zh': '导入本地音频失败: 文件不存在 ({v0})'},
- 'main.RJ1548': {'en': ': {v0}...',
-                 'ja': '正在后台流式载入本地音频: {v0}...',
-                 'ko': ': {v0}...',
+ 'main.RJ1548': {'en': 'Loading local audio in the background: {v0}...',
+                 'ja': 'ローカル音声をバックグラウンドで読み込み中: {v0}...',
+                 'ko': '로컬 오디오를 백그라운드에서 불러오는 중: {v0}...',
                  'zh': '正在后台流式载入本地音频: {v0}...'},
- 'main.RJ1644': {'en': '`{v0}` / （ <=30s）。',
-                 'ja': '已将单轨 `{v0}` 载入实时和弦/音高分析视图（仅截取前 <=30s）。',
-                 'ko': '`{v0}` / （ <=30s）。',
+ 'main.RJ1644': {'en': 'Loaded stem `{v0}` into the live chord/pitch view (first <=30s).',
+                 'ja': '単一トラック `{v0}` をリアルタイムのコード/音高ビューに読み込みました（先頭 <=30s）。',
+                 'ko': '단일 트랙 `{v0}`을 실시간 코드/음고 보기에 불러왔습니다 (앞부분 <=30s).',
                  'zh': '已将单轨 `{v0}` 载入实时和弦/音高分析视图（仅截取前 <=30s）。'},
- 'main.RJ1705': {'en': '⏳ ({v0} / Bass / / )...',
-                 'ja': '⏳ 正在后台离线流式深度分析分轨 ({v0} / Bass / 鼓组 / 主旋律)...',
-                 'ko': '⏳ ({v0} / Bass / / )...',
+ 'main.RJ1705': {'en': '⏳ Deep offline stem analysis ({v0} / Bass / Drums / Melody)...',
+                 'ja': '⏳ オフラインでステムを深く解析中 ({v0} / Bass / ドラム / 主旋律)...',
+                 'ko': '⏳ 오프라인 심층 스템 분석 중 ({v0} / Bass / 드럼 / 멜로디)...',
                  'zh': '⏳ 正在后台离线流式深度分析分轨 ({v0} / Bass / 鼓组 / 主旋律)...'},
  'main.RJ1719': {'en': 'Deep stem analysis done ({v0:.1f}s | {v1}): {v2} chord segments | key={v3}',
                  'ja': '詳細ステム解析完了 ({v0:.1f}s | {v1}): コード {v2} 区間 | 調性={v3}',
                  'ko': '심층 스템 분석 완료 ({v0:.1f}s | {v1}): 코드 {v2}구간 | 조성={v3}',
                  'zh': '✅ 深度分轨分析完成 ({v0:.1f}s | {v1})：识别 {v2} 段和弦 | 调性={v3}'},
- 'main.RJ1741': {'en': '✅ : {v0}',
-                 'ja': '✅ 已导出扒谱与深度分析报告: {v0}',
-                 'ko': '✅ : {v0}',
+ 'main.RJ1741': {'en': '✅ Exported the transcription report: {v0}',
+                 'ja': '✅ 採譜と詳細解析レポートを書き出しました: {v0}',
+                 'ko': '✅ 채보 및 심층 분석 보고서를 내보냈습니다: {v0}',
                  'zh': '✅ 已导出扒谱与深度分析报告: {v0}'},
- 'main.RJ1759': {'en': 'MIDI : {v0}',
-                 'ja': '源 MIDI 文件不存在: {v0}',
-                 'ko': 'MIDI : {v0}',
+ 'main.RJ1759': {'en': 'Source MIDI file not found: {v0}',
+                 'ja': '元のMIDIファイルがありません: {v0}',
+                 'ko': '원본 MIDI 파일이 없습니다: {v0}',
                  'zh': '源 MIDI 文件不存在: {v0}'},
- 'main.RJ1765': {'en': '✅ MIDI : {v0}',
-                 'ja': '✅ 已另存 MIDI 文件: {v0}',
-                 'ko': '✅ MIDI : {v0}',
+ 'main.RJ1765': {'en': '✅ Saved a copy of the MIDI file: {v0}',
+                 'ja': '✅ MIDIファイルを別名で保存しました: {v0}',
+                 'ko': '✅ MIDI 파일을 다른 이름으로 저장했습니다: {v0}',
                  'zh': '✅ 已另存 MIDI 文件: {v0}'},
- 'main.RJ1820': {'en': 'WAV : ({v0})',
-                 'ja': '打开单轨 WAV 失败: 文件不存在 ({v0})',
-                 'ko': 'WAV : ({v0})',
+ 'main.RJ1820': {'en': 'Could not open the stem WAV: file not found ({v0})',
+                 'ja': '単一WAVを開けません: ファイルがありません ({v0})',
+                 'ko': '단일 WAV 열기 실패: 파일 없음 ({v0})',
                  'zh': '打开单轨 WAV 失败: 文件不存在 ({v0})'},
- 'main.RJ1828': {'en': '`{v0}` MIDI：Basic Pitch WAV（ bass.wav / vocals.wav / guitar.wav）。',
-                 'ja': '拒绝直接对完整混音 `{v0}` 转录 MIDI：Basic Pitch 仅建议用于分轨后的单轨 WAV（如 bass.wav / '
-                       'vocals.wav / guitar.wav）。',
-                 'ko': '`{v0}` MIDI：Basic Pitch WAV（ bass.wav / vocals.wav / guitar.wav）。',
-                 'zh': '拒绝直接对完整混音 `{v0}` 转录 MIDI：Basic Pitch 仅建议用于分轨后的单轨 WAV（如 bass.wav / '
-                       'vocals.wav / guitar.wav）。'},
- 'main.RJ1847': {'en': 'WAV ({v0}): {v1}',
-                 'ja': '载入单轨 WAV 失败 ({v0}): {v1}',
-                 'ko': 'WAV ({v0}): {v1}',
+ 'main.RJ1828': {'en': 'Refusing to transcribe the full mix `{v0}`: Basic Pitch is meant for separated stems '
+                       '(bass.wav / vocals.wav / guitar.wav).',
+                 'ja': 'フルミックス `{v0}` のMIDI変換は拒否します。Basic Pitchは分離後の単一WAV（bass.wav / vocals.wav / '
+                       'guitar.wav）向けです。',
+                 'ko': '전체 믹스 `{v0}`의 MIDI 변환은 거절합니다. Basic Pitch는 분리된 단일 WAV(bass.wav / vocals.wav / '
+                       'guitar.wav)용입니다.',
+                 'zh': '拒绝直接对完整混音 `{v0}` 转录 MIDI：Basic Pitch 仅建议用于分轨后的单轨 WAV（如 bass.wav / vocals.wav / '
+                       'guitar.wav）。'},
+ 'main.RJ1847': {'en': 'Failed to load stem WAV ({v0}): {v1}',
+                 'ja': '単一WAVの読み込みに失敗しました ({v0}): {v1}',
+                 'ko': '단일 WAV 불러오기 실패 ({v0}): {v1}',
                  'zh': '载入单轨 WAV 失败 ({v0}): {v1}'},
- 'main.RJ1880': {'en': '⏳ MIDI `{v0}` ({v1})...',
-                 'ja': '⏳ 正在通过独立 MIDI 环境执行 `{v0}` 转录 ({v1})...',
-                 'ko': '⏳ MIDI `{v0}` ({v1})...',
+ 'main.RJ1880': {'en': '⏳ Transcribing `{v0}` in the MIDI environment ({v1})...',
+                 'ja': '⏳ 独立MIDI環境で `{v0}` を変換中 ({v1})...',
+                 'ko': '⏳ 독립 MIDI 환경에서 `{v0}` 변환 중 ({v1})...',
                  'zh': '⏳ 正在通过独立 MIDI 环境执行 `{v0}` 转录 ({v1})...'},
- 'main.RJ1884': {'en': '⏳ `.venv-midi`， `{v0}` MIDI ...',
-                 'ja': '⏳ 未检测到可用独立 `.venv-midi`，正在后台执行 `{v0}` 轻量回退 MIDI 转录...',
-                 'ko': '⏳ `.venv-midi`， `{v0}` MIDI ...',
+ 'main.RJ1884': {'en': '⏳ No usable `.venv-midi`. Running a lightweight MIDI fallback for `{v0}`...',
+                 'ja': '⏳ 使える `.venv-midi` がないため、`{v0}` を軽量MIDI変換で処理しています...',
+                 'ko': '⏳ 사용 가능한 `.venv-midi`가 없어 `{v0}` 경량 MIDI 변환으로 대체합니다...',
                  'zh': '⏳ 未检测到可用独立 `.venv-midi`，正在后台执行 `{v0}` 轻量回退 MIDI 转录...'},
- 'main.RJ864': {'en': '{v0:.1f}s 。 {v1}',
-                'ja': '已选定最近 {v0:.1f}s 历史片段。播放前{v1}',
-                'ko': '{v0:.1f}s 。 {v1}',
+ 'main.RJ864': {'en': 'Selected the last {v0:.1f}s. Before playback{v1}',
+                'ja': '直近 {v0:.1f}s を選択しました。再生前{v1}',
+                'ko': '최근 {v0:.1f}s를 선택했습니다. 재생 전{v1}',
                 'zh': '已选定最近 {v0:.1f}s 历史片段。播放前{v1}'},
- 'main.RJ940': {'en': 'A/B （ {v0:.1f}s ~ {v1:.1f}s， {v2:.1f}s）。',
-                'ja': '已设定 A/B 区间（倒退 {v0:.1f}s ~ {v1:.1f}s，共 {v2:.1f}s）。',
-                'ko': 'A/B （ {v0:.1f}s ~ {v1:.1f}s， {v2:.1f}s）。',
+ 'main.RJ940': {'en': 'Set the A/B range ({v0:.1f}s–{v1:.1f}s ago, {v2:.1f}s).',
+                'ja': 'A/B区間を設定しました（{v0:.1f}s〜{v1:.1f}s前、合計 {v2:.1f}s）。',
+                'ko': 'A/B 구간을 설정했습니다 ({v0:.1f}s ~ {v1:.1f}s 전, 총 {v2:.1f}s).',
                 'zh': '已设定 A/B 区间（倒退 {v0:.1f}s ~ {v1:.1f}s，共 {v2:.1f}s）。'},
- 'main.RJ958': {'en': '⚠️ ({v0:.1f}s ~ {v1:.1f}s) ( {v2:.1f}s)， A/B 。',
-                'ja': '⚠️ 所选倒退区间 ({v0:.1f}s ~ {v1:.1f}s) 已超出当前已缓冲范围 (仅最近 {v2:.1f}s)，请重新调整 A/B 区间。',
-                'ko': '⚠️ ({v0:.1f}s ~ {v1:.1f}s) ( {v2:.1f}s)， A/B 。',
+ 'main.RJ958': {'en': '⚠️ That range ({v0:.1f}s–{v1:.1f}s ago) is outside the buffer (only the last '
+                      '{v2:.1f}s). Adjust the A/B range.',
+                'ja': '⚠️ 選択した範囲 ({v0:.1f}s〜{v1:.1f}s前) はバッファ（直近 {v2:.1f}s）の外です。A/B区間を調整してください。',
+                'ko': '⚠️ 선택한 구간({v0:.1f}s ~ {v1:.1f}s)이 버퍼(최근 {v2:.1f}s)를 벗어났습니다. A/B 구간을 다시 맞추세요.',
                 'zh': '⚠️ 所选倒退区间 ({v0:.1f}s ~ {v1:.1f}s) 已超出当前已缓冲范围 (仅最近 {v2:.1f}s)，请重新调整 A/B 区间。'},
- 'main.RJ971': {'en': 'A/B （ {v0:.1f}s ~ {v1:.1f}s， {v2:.1f}s）。',
-                'ja': '已设定 A/B 区间（倒退 {v0:.1f}s ~ {v1:.1f}s，共 {v2:.1f}s）。',
-                'ko': 'A/B （ {v0:.1f}s ~ {v1:.1f}s， {v2:.1f}s）。',
+ 'main.RJ971': {'en': 'Set the A/B range ({v0:.1f}s–{v1:.1f}s ago, {v2:.1f}s).',
+                'ja': 'A/B区間を設定しました（{v0:.1f}s〜{v1:.1f}s前、合計 {v2:.1f}s）。',
+                'ko': 'A/B 구간을 설정했습니다 ({v0:.1f}s ~ {v1:.1f}s 전, 총 {v2:.1f}s).',
                 'zh': '已设定 A/B 区间（倒退 {v0:.1f}s ~ {v1:.1f}s，共 {v2:.1f}s）。'},
- 'main.RJ984': {'en': 'A/B （A {v0:+.2f} ms，B {v1:+.2f} ms）。',
-                'ja': '已微调 A/B 边界（A {v0:+.2f} ms，B {v1:+.2f} ms）。',
-                'ko': 'A/B （A {v0:+.2f} ms，B {v1:+.2f} ms）。',
+ 'main.RJ984': {'en': 'Nudged the A/B edges (A {v0:+.2f} ms, B {v1:+.2f} ms).',
+                'ja': 'A/B端を微調整しました（A {v0:+.2f} ms、B {v1:+.2f} ms）。',
+                'ko': 'A/B 경계를 미세 조정했습니다 (A {v0:+.2f} ms, B {v1:+.2f} ms).',
                 'zh': '已微调 A/B 边界（A {v0:+.2f} ms，B {v1:+.2f} ms）。'},
  'main.arg.ai_python': {'en': 'External AI Worker venv python.exe path',
                         'ja': '独立 AI Worker venv python.exe パス',
@@ -788,28 +756,26 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                        'ja': '合成信号+モックテスト（実機なし開発用）',
                        'ko': '합성 신호 + 모의 테스트 모드(하드웨어 없는 개발용)',
                        'zh': '启动合成信号 + Mock 测试模式（用于无真机调试）'},
- 'main.emergency_stop_banner': {'en': 'Emergency AI stop: workers cleaned; free RAM={v0:.0f} MB; '
-                                      'capture continues.',
+ 'main.emergency_stop_banner': {'en': 'Emergency AI stop: workers cleaned; free RAM={v0:.0f} MB; capture '
+                                      'continues.',
                                 'ja': 'AI 緊急停止: RAM={v0:.0f} MB; キャプチャ継続.',
                                 'ko': 'AI 긴급 정지: RAM={v0:.0f} MB; 캡처 유지.',
-                                'zh': '🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 RAM={v0:.0f} '
-                                      'MB，音频捕获与实时频谱继续正常运行。'},
+                                'zh': '🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 RAM={v0:.0f} MB，音频捕获与实时频谱继续正常运行。'},
  'main.smtc.active_track_auto': {'en': 'Track Monitor (SMTC): {v0} (auto track reset={v1})',
                                  'ja': '曲目監視 (SMTC): {v0} (自動曲リセット={v1})',
                                  'ko': '트랙 모니터 (SMTC): {v0} (자동 곡 리셋={v1})',
                                  'zh': '曲目监测 (SMTC): {v0} (自动切歌重置={v1})'},
- 'main.smtc.auto_off_banner': {'en': 'Auto track reset disabled (use manual Reset Harmony '
-                                     'anytime).',
+ 'main.smtc.auto_off_banner': {'en': 'Auto track reset disabled (use manual Reset Harmony anytime).',
                                'ja': '自動曲リセットオフ（いつでも手動和声リセット可）。',
                                'ko': '자동 곡 리셋 꺼짐(언제든 수동 화성 리셋 가능).',
                                'zh': '已关闭自动切歌重置（可随时手动点击「换歌重置」）'},
- 'main.smtc.auto_on_banner': {'en': 'Auto track reset enabled: clears history on confirmed SMTC '
-                                    'track change only.',
+ 'main.smtc.auto_on_banner': {'en': 'Auto track reset enabled: clears history on confirmed SMTC track change '
+                                    'only.',
                               'ja': '自動曲リセットオン: SMTC で確認された曲変更時のみ履歴をクリアします。',
                               'ko': '자동 곡 리셋 켜짐: SMTC에서 확인된 곡 변경 시에만 기록을 초기화합니다.',
                               'zh': '✅ 已开启自动切歌重置：仅在 SMTC 确认换歌后清空历史，暂停/恢复/拖动进度条不会触发'},
- 'main.smtc.auto_toggle_status': {'en': 'SMTC session monitor: auto track reset is {v0} (manual '
-                                        'reset still available)',
+ 'main.smtc.auto_toggle_status': {'en': 'SMTC session monitor: auto track reset is {v0} (manual reset still '
+                                        'available)',
                                   'ja': 'SMTC セッション監視: 自動曲リセット{v0}（手動リセット可）',
                                   'ko': 'SMTC 세션 모니터: 자동 곡 리셋 {v0} (수동 리셋 가능)',
                                   'zh': '曲目会话监测 (SMTC): 自动切歌重置已{v0}（保留手动重置）'},
@@ -818,8 +784,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                'ko': '캡처 중지됨; 준실시간 분리 종료.',
                                'zh': '捕获已停止，实时分轨已关闭'},
  'main.smtc.prev_track': {'en': 'previous track', 'ja': '前の曲', 'ko': '이전 곡', 'zh': '上一首'},
- 'main.smtc.stopped_wait_restart': {'en': 'SMTC session monitor: capture stopped (monitor resumes '
-                                          'after restart).',
+ 'main.smtc.stopped_wait_restart': {'en': 'SMTC session monitor: capture stopped (monitor resumes after '
+                                          'restart).',
                                     'ja': 'SMTC セッション監視: キャプチャ停止(再開後に監視再開).',
                                     'ko': 'SMTC 세션 모니터: 캡처 중지됨(재시작 후 모니터 재개).',
                                     'zh': '曲目会话监测 (SMTC): 已停止捕获（待重新开始后监测）'},
@@ -827,22 +793,16 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                              'ja': '曲目監視 (SMTC/{v0}): {v1} メタデータ待機中...',
                              'ko': '트랙 모니터 (SMTC/{v0}): {v1} 메타데이터 대기 중...',
                              'zh': '曲目监测 (SMTC/{v0}): 正在等待 {v1} 元数据...'},
- 'main.smtc.wait_target_default': {'en': 'playback session',
-                                   'ja': '再生セッション',
-                                   'ko': '재생 세션',
-                                   'zh': '播放会话'},
- 'main.smtc.winrt_missing_line1': {'en': 'SMTC session monitor: winrt-Windows.Media.Control not '
-                                         'found,',
+ 'main.smtc.wait_target_default': {'en': 'playback session', 'ja': '再生セッション', 'ko': '재생 세션', 'zh': '播放会话'},
+ 'main.smtc.winrt_missing_line1': {'en': 'SMTC session monitor: winrt-Windows.Media.Control not found,',
                                    'ja': 'SMTC セッション監視: winrt-Windows.Media.Control 未検出、',
                                    'ko': 'SMTC 세션 모니터: winrt-Windows.Media.Control을 찾을 수 없음,',
                                    'zh': '曲目会话监测 (SMTC): 未检测到 winrt-Windows.Media.Control，'},
  'main.smtc.winrt_missing_line2': {'en': 'manual Reset Harmony only (reinstall .venv-core via '
                                          'scripts\\setup_windows.ps1).',
                                    'ja': '手動和声リセットのみ(scripts\\setup_windows.ps1 で .venv-core 再導入).',
-                                   'ko': '수동 화성 리셋만 사용 가능(scripts\\setup_windows.ps1로 .venv-core '
-                                         '재설치).',
-                                   'zh': '仅保留手动「换歌重置」（可用 scripts\\setup_windows.ps1 重装 '
-                                         '.venv-core）'},
+                                   'ko': '수동 화성 리셋만 사용 가능(scripts\\setup_windows.ps1로 .venv-core 재설치).',
+                                   'zh': '仅保留手动「换歌重置」（可用 scripts\\setup_windows.ps1 重装 .venv-core）'},
  'main.toggle.off': {'en': 'Off', 'ja': 'オフ', 'ko': '꺼짐', 'zh': '关'},
  'main.toggle.off_word': {'en': 'Off', 'ja': 'オフ', 'ko': '꺼짐', 'zh': '关闭'},
  'main.toggle.on': {'en': 'On', 'ja': 'オン', 'ko': '켜짐', 'zh': '开'},
@@ -859,54 +819,44 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                               'ja': '{v0}。軽量アルゴリズム `{v1}` を使用。{v2}',
                               'ko': '{v0}. 경량 알고리즘 `{v1}` 사용. {v2}',
                               'zh': '{v0}，已使用轻量算法 `{v1}`。{v2}'},
- '⚠️ MIDI 已生成，实际触发轻量回退算法 `{v0}` (音符数={v1}): {v2}': {'en': 'MIDI saved using fallback `{v0}` '
-                                                          '(notes={v1}): {v2}',
-                                                    'ja': 'フォールバック `{v0}` で MIDI 生成 (音符={v1}): '
+ '⚠️ MIDI 已生成，实际触发轻量回退算法 `{v0}` (音符数={v1}): {v2}': {'en': 'MIDI saved using fallback `{v0}` (notes={v1}): '
                                                           '{v2}',
+                                                    'ja': 'フォールバック `{v0}` で MIDI 生成 (音符={v1}): {v2}',
                                                     'ko': '폴백 `{v0}`로 MIDI 생성 (음표={v1}): {v2}',
-                                                    'zh': '⚠️ MIDI 已生成，实际触发轻量回退算法 `{v0}` '
-                                                          '(音符数={v1}): {v2}'},
+                                                    'zh': '⚠️ MIDI 已生成，实际触发轻量回退算法 `{v0}` (音符数={v1}): {v2}'},
  '⚠️ 外观已生效，但写入本地设置失败: {v0}': {'en': 'Appearance applied, but saving local settings failed: {v0}',
                               'ja': '外観は反映されましたが、設定の保存に失敗しました: {v0}',
                               'ko': '외관이 적용되었지만 로컬 설정 저장에 실패했습니다: {v0}',
                               'zh': '⚠️ 外观已生效，但写入本地设置失败: {v0}'},
- '⚠️ 本地音频已流式载入前 {v0:.1f}s（超过 {v1:.0f}s 上限已自动截断以保护内存），可直接 A/B 播放或 AI 分轨。': {'en': 'Imported first '
-                                                                                 '{v0:.1f}s '
-                                                                                 '(truncated at '
-                                                                                 '{v1:.0f}s cap); '
-                                                                                 'ready for A/B or '
-                                                                                 'AI split.',
+ '⚠️ 本地音频已流式载入前 {v0:.1f}s（超过 {v1:.0f}s 上限已自动截断以保护内存），可直接 A/B 播放或 AI 分轨。': {'en': 'Imported first {v0:.1f}s '
+                                                                                 '(truncated at {v1:.0f}s '
+                                                                                 'cap); ready for A/B or AI '
+                                                                                 'split.',
                                                                            'ja': '先頭 {v0:.1f}s '
-                                                                                 'を読み込み（{v1:.0f}s '
-                                                                                 '上限で切り詰め）; A/B '
-                                                                                 'または AI 分離可能。',
+                                                                                 'を読み込み（{v1:.0f}s 上限で切り詰め）; '
+                                                                                 'A/B または AI 分離可能。',
                                                                            'ko': '앞쪽 {v0:.1f}s 로드됨 '
-                                                                                 '({v1:.0f}s 한도로 '
-                                                                                 '절단); A/B 또는 AI '
-                                                                                 '분리 가능.',
-                                                                           'zh': '⚠️ 本地音频已流式载入前 '
-                                                                                 '{v0:.1f}s（超过 '
+                                                                                 '({v1:.0f}s 한도로 절단); A/B 또는 '
+                                                                                 'AI 분리 가능.',
+                                                                           'zh': '⚠️ 本地音频已流式载入前 {v0:.1f}s（超过 '
                                                                                  '{v1:.0f}s '
-                                                                                 '上限已自动截断以保护内存），可直接 '
-                                                                                 'A/B 播放或 AI 分轨。'},
+                                                                                 '上限已自动截断以保护内存），可直接 A/B 播放或 '
+                                                                                 'AI 分轨。'},
  '⚠️ 配置已生效，但写入本地设置文件失败: {v0}': {'en': 'Settings applied, but writing settings file failed: {v0}',
                                 'ja': '設定は反映されましたが、設定ファイルの書き込みに失敗しました: {v0}',
                                 'ko': '설정이 적용되었지만 설정 파일 저장에 실패했습니다: {v0}',
                                 'zh': '⚠️ 配置已生效，但写入本地设置文件失败: {v0}'},
- '✅ MIDI 转录完成 (实际算法={v0}, 音符数={v1}): {v2}': {'en': 'MIDI transcription done (backend={v0}, '
-                                                   'notes={v1}): {v2}',
+ '✅ MIDI 转录完成 (实际算法={v0}, 音符数={v1}): {v2}': {'en': 'MIDI transcription done (backend={v0}, notes={v1}): {v2}',
                                              'ja': 'MIDI 転写完了 (backend={v0}, 音符={v1}): {v2}',
                                              'ko': 'MIDI 변환 완료 (백엔드={v0}, 음표={v1}): {v2}',
                                              'zh': '✅ MIDI 转录完成 (实际算法={v0}, 音符数={v1}): {v2}'},
- '✅ 已流式载入本地音频 {v0:.1f}s 到环形缓冲，可直接 A/B 播放、实时分析或 AI 分轨。': {'en': 'Loaded {v0:.1f}s into ring buffer; '
-                                                               'A/B, live analysis, or AI split '
-                                                               'ready.',
-                                                         'ja': 'リングバッファに {v0:.1f}s 読込; A/B・解析・AI '
-                                                               '分離可能。',
-                                                         'ko': '링 버퍼에 {v0:.1f}s 로드됨; A/B, 실시간 분석 '
-                                                               '또는 AI 분리 가능.',
-                                                         'zh': '✅ 已流式载入本地音频 {v0:.1f}s 到环形缓冲，可直接 '
-                                                               'A/B 播放、实时分析或 AI 分轨。'},
+ '✅ 已流式载入本地音频 {v0:.1f}s 到环形缓冲，可直接 A/B 播放、实时分析或 AI 分轨。': {'en': 'Loaded {v0:.1f}s into ring buffer; A/B, live '
+                                                               'analysis, or AI split ready.',
+                                                         'ja': 'リングバッファに {v0:.1f}s 読込; A/B・解析・AI 分離可能。',
+                                                         'ko': '링 버퍼에 {v0:.1f}s 로드됨; A/B, 실시간 분석 또는 AI 분리 '
+                                                               '가능.',
+                                                         'zh': '✅ 已流式载入本地音频 {v0:.1f}s 到环形缓冲，可直接 A/B 播放、实时分析或 '
+                                                               'AI 分轨。'},
  '单轨 `{v0}` 不包含有效音频帧。': {'en': 'Stem `{v0}` has no valid audio frames.',
                          'ja': 'ステム `{v0}` に有効な音声フレームがありません。',
                          'ko': '스템 `{v0}`에 유효한 오디오 프레임이 없습니다.',
@@ -955,33 +905,30 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                           'ja': 'ステム WAV フレームを読み込めません: {v0}',
                           'ko': '스템 WAV 프레임을 읽을 수 없습니다: {v0}',
                           'zh': '无法读取单轨 WAV 音频帧: {v0}'},
- '曲目会话监测 (SMTC): 自动切歌重置已{v0}（保留手动重置）': {'en': 'SMTC session monitor: auto track reset is {v0} '
-                                              '(manual reset still available)',
+ '曲目会话监测 (SMTC): 自动切歌重置已{v0}（保留手动重置）': {'en': 'SMTC session monitor: auto track reset is {v0} (manual reset '
+                                              'still available)',
                                         'ja': 'SMTC セッション監視: 自動曲リセット{v0}（手動リセット可）',
                                         'ko': 'SMTC 세션 모니터: 자동 곡 리셋 {v0} (수동 리셋 가능)',
                                         'zh': '曲目会话监测 (SMTC): 自动切歌重置已{v0}（保留手动重置）'},
- '曲目监测 (SMTC): {v0} (paused · 同曲暂停不清空历史)': {'en': 'Track Monitor (SMTC): {v0} (paused · same track '
-                                                  'paused, history kept)',
+ '曲目监测 (SMTC): {v0} (paused · 同曲暂停不清空历史)': {'en': 'Track Monitor (SMTC): {v0} (paused · same track paused, '
+                                                  'history kept)',
                                             'ja': '曲目監視 (SMTC): {v0} (paused · 同曲一時停止、履歴保持)',
                                             'ko': '트랙 모니터 (SMTC): {v0} (paused · 같은 곡 일시정지, 기록 유지)',
                                             'zh': '曲目监测 (SMTC): {v0} (paused · 同曲暂停不清空历史)'},
- '曲目监测 (SMTC): {v0} (playing · 恢复播放保留历史)': {'en': 'Track Monitor (SMTC): {v0} (playing · resume '
-                                                  'playback, history kept)',
+ '曲目监测 (SMTC): {v0} (playing · 恢复播放保留历史)': {'en': 'Track Monitor (SMTC): {v0} (playing · resume playback, '
+                                                  'history kept)',
                                             'ja': '曲目監視 (SMTC): {v0} (playing · 再生再開、履歴保持)',
                                             'ko': '트랙 모니터 (SMTC): {v0} (playing · 재생 재개, 기록 유지)',
                                             'zh': '曲目监测 (SMTC): {v0} (playing · 恢复播放保留历史)'},
- '曲目监测 (SMTC): {v0} ({v1} · 自动重置={v2})': {'en': 'Track Monitor (SMTC): {v0} ({v1} · auto '
-                                                'reset={v2})',
+ '曲目监测 (SMTC): {v0} ({v1} · 自动重置={v2})': {'en': 'Track Monitor (SMTC): {v0} ({v1} · auto reset={v2})',
                                           'ja': '曲目監視 (SMTC): {v0} ({v1} · 自動リセット={v2})',
                                           'ko': '트랙 모니터 (SMTC): {v0} ({v1} · 자동 리셋={v2})',
                                           'zh': '曲目监测 (SMTC): {v0} ({v1} · 自动重置={v2})'},
- '曲目监测 (SMTC): {v0} (切歌/缓冲过渡中，保留当前历史)': {'en': 'Track Monitor (SMTC): {v0} (transition · history '
-                                               'kept)',
+ '曲目监测 (SMTC): {v0} (切歌/缓冲过渡中，保留当前历史)': {'en': 'Track Monitor (SMTC): {v0} (transition · history kept)',
                                          'ja': '曲目監視 (SMTC): {v0} (遷移中 · 履歴保持)',
                                          'ko': '트랙 모니터 (SMTC): {v0} (전환 중 · 기록 유지)',
                                          'zh': '曲目监测 (SMTC): {v0} (切歌/缓冲过渡中，保留当前历史)'},
- '曲目监测 (SMTC): {v0} (拖动进度条 · 保留和弦历史)': {'en': 'Track Monitor (SMTC): {v0} (seeking · chord history '
-                                              'kept)',
+ '曲目监测 (SMTC): {v0} (拖动进度条 · 保留和弦历史)': {'en': 'Track Monitor (SMTC): {v0} (seeking · chord history kept)',
                                         'ja': '曲目監視 (SMTC): {v0} (シーク · コード履歴保持)',
                                         'ko': '트랙 모니터 (SMTC): {v0} (seeking · 코드 기록 유지)',
                                         'zh': '曲目监测 (SMTC): {v0} (拖动进度条 · 保留和弦历史)'},
@@ -989,18 +936,17 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                      'ja': '曲目監視 (SMTC): {v0} (自動曲リセット={v1})',
                                      'ko': '트랙 모니터 (SMTC): {v0} (자동 곡 리셋={v1})',
                                      'zh': '曲目监测 (SMTC): {v0} (自动切歌重置={v1})'},
- '曲目监测 (SMTC): {v0} [已自动重置旧曲 {v1}]': {'en': 'Track Monitor (SMTC): {v0} [auto reset from previous '
-                                            '{v1}]',
+ '曲目监测 (SMTC): {v0} [已自动重置旧曲 {v1}]': {'en': 'Track Monitor (SMTC): {v0} [auto reset from previous {v1}]',
                                       'ja': '曲目監視 (SMTC): {v0} [前曲 {v1} を自動リセット済]',
                                       'ko': '트랙 모니터 (SMTC): {v0} [이전 곡 {v1}에서 자동 리셋]',
                                       'zh': '曲目监测 (SMTC): {v0} [已自动重置旧曲 {v1}]'},
- '曲目监测 (SMTC): {v0} [自动重置已关闭，可点右侧手动重置]': {'en': 'Track Monitor (SMTC): {v0} [auto reset off, use '
-                                                'manual reset]',
+ '曲目监测 (SMTC): {v0} [自动重置已关闭，可点右侧手动重置]': {'en': 'Track Monitor (SMTC): {v0} [auto reset off, use manual '
+                                                'reset]',
                                           'ja': '曲目監視 (SMTC): {v0} [自動リセットオフ、手動リセット可]',
                                           'ko': '트랙 모니터 (SMTC): {v0} [자동 리셋 꺼짐, 수동 리셋 사용]',
                                           'zh': '曲目监测 (SMTC): {v0} [自动重置已关闭，可点右侧手动重置]'},
- '曲目监测 (SMTC): 检测到新曲切换，二次确认中 ({v0}/{v1})...': {'en': 'Track Monitor (SMTC): confirming track '
-                                                     'switch ({v0}/{v1})...',
+ '曲目监测 (SMTC): 检测到新曲切换，二次确认中 ({v0}/{v1})...': {'en': 'Track Monitor (SMTC): confirming track switch '
+                                                     '({v0}/{v1})...',
                                                'ja': '曲目監視 (SMTC): 曲切替を再確認中 ({v0}/{v1})...',
                                                'ko': '트랙 모니터 (SMTC): 곡 전환 재확인 중 ({v0}/{v1})...',
                                                'zh': '曲目监测 (SMTC): 检测到新曲切换，二次确认中 ({v0}/{v1})...'},
@@ -1008,19 +954,16 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                     'ja': '詳細ステム解析失敗: {v0}',
                     'ko': '심층 스템 분석 실패: {v0}',
                     'zh': '深度分轨分析失败: {v0}'},
- '独立 MIDI 解释器 ({v0}) 未安装完整 `basic-pitch` 依赖，已自动回退为 `{v1}`。 {v2}': {'en': 'MIDI interpreter ({v0}) '
-                                                                         'missing basic-pitch; '
-                                                                         'fell back to `{v1}`. '
+ '独立 MIDI 解释器 ({v0}) 未安装完整 `basic-pitch` 依赖，已自动回退为 `{v1}`。 {v2}': {'en': 'MIDI interpreter ({v0}) missing '
+                                                                         'basic-pitch; fell back to `{v1}`. '
                                                                          '{v2}',
-                                                                   'ja': 'MIDI インタープリタ ({v0}) に '
-                                                                         'basic-pitch 未導入; `{v1}` '
-                                                                         'にフォールバック. {v2}',
-                                                                   'ko': 'MIDI 인터프리터 ({v0})에 '
-                                                                         'basic-pitch 미설치; `{v1}`로 '
-                                                                         '폴백. {v2}',
+                                                                   'ja': 'MIDI インタープリタ ({v0}) に basic-pitch '
+                                                                         '未導入; `{v1}` にフォールバック. {v2}',
+                                                                   'ko': 'MIDI 인터프리터 ({v0})에 basic-pitch '
+                                                                         '미설치; `{v1}`로 폴백. {v2}',
                                                                    'zh': '独立 MIDI 解释器 ({v0}) 未安装完整 '
-                                                                         '`basic-pitch` 依赖，已自动回退为 '
-                                                                         '`{v1}`。 {v2}'},
+                                                                         '`basic-pitch` 依赖，已自动回退为 `{v1}`。 '
+                                                                         '{v2}'},
  '节拍器{v0:.0f}BPM': {'en': 'metronome {v0:.0f} BPM',
                     'ja': 'メトロノーム {v0:.0f} BPM',
                     'ko': '메트로놈 {v0:.0f} BPM',
@@ -1029,28 +972,24 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                   'ja': '区間選択ヒント: {v0}',
                   'ko': '구간 선택 안내: {v0}',
                   'zh': '选择片段提示: {v0}'},
- '🎵 检测到切歌（{v0} -> {v1}），已自动重置和弦/调性/BPM 分析历史，实时捕获继续运行。': {'en': 'Track change ({v0} -> {v1}): '
-                                                               'harmony/BPM history reset; capture '
-                                                               'continues.',
-                                                         'ja': '曲変更 ({v0} -> {v1}): 和声/BPM '
-                                                               '履歴をリセット; キャプチャは継続。',
-                                                         'ko': '곡 전환 ({v0} -> {v1}): 화성/BPM 기록 '
-                                                               '초기화; 캡처는 계속됩니다.',
-                                                         'zh': '🎵 检测到切歌（{v0} -> '
-                                                               '{v1}），已自动重置和弦/调性/BPM '
+ '🎵 检测到切歌（{v0} -> {v1}），已自动重置和弦/调性/BPM 分析历史，实时捕获继续运行。': {'en': 'Track change ({v0} -> {v1}): harmony/BPM '
+                                                               'history reset; capture continues.',
+                                                         'ja': '曲変更 ({v0} -> {v1}): 和声/BPM 履歴をリセット; '
+                                                               'キャプチャは継続。',
+                                                         'ko': '곡 전환 ({v0} -> {v1}): 화성/BPM 기록 초기화; 캡처는 '
+                                                               '계속됩니다.',
+                                                         'zh': '🎵 检测到切歌（{v0} -> {v1}），已自动重置和弦/调性/BPM '
                                                                '分析历史，实时捕获继续运行。'},
- '🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 RAM={v0:.0f} MB，音频捕获与实时频谱继续正常运行。': {'en': 'Emergency AI stop: '
-                                                                           'workers cleaned up; '
-                                                                           'free RAM={v0:.0f} MB; '
-                                                                           'capture and live '
-                                                                           'spectrum continue.',
-                                                                     'ja': 'AI 緊急停止: ワーカー解放済み; '
-                                                                           '利用可能 RAM={v0:.0f} MB; '
+ '🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 RAM={v0:.0f} MB，音频捕获与实时频谱继续正常运行。': {'en': 'Emergency AI stop: workers '
+                                                                           'cleaned up; free RAM={v0:.0f} '
+                                                                           'MB; capture and live spectrum '
+                                                                           'continue.',
+                                                                     'ja': 'AI 緊急停止: ワーカー解放済み; 利用可能 '
+                                                                           'RAM={v0:.0f} MB; '
                                                                            'キャプチャとスペクトルは継続します。',
                                                                      'ko': 'AI 긴급 정지: 워커 정리됨; 가용 '
-                                                                           'RAM={v0:.0f} MB; 캡처와 '
-                                                                           '실시간 스펙트럼은 계속됩니다.',
-                                                                     'zh': '🛑 用户手动紧急停止 '
-                                                                           'AI：子进程与临时输出已清理，当前可用 '
+                                                                           'RAM={v0:.0f} MB; 캡처와 실시간 스펙트럼은 '
+                                                                           '계속됩니다.',
+                                                                     'zh': '🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 '
                                                                            'RAM={v0:.0f} '
                                                                            'MB，音频捕获与实时频谱继续正常运行。'}}
