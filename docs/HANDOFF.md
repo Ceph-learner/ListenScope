@@ -1,8 +1,16 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
+- **日期**：2026-12-03
+- **当前分支与基线**：`cursor/p3-arch-2-split-services-8c27`（Issue #72 P3-ARCH-2，行为保持拆分；**未在 Windows 11 真机验证**）
+- **验证环境**：Linux cloud agent + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #72（P3-ARCH-2）本轮
+
+- 新增 Qt-free 模块：`core/export_service.py`（`plan_ab_export`）、`core/track_monitor_service.py`、`core/ai_job_orchestrator.py`（`decide_ai_launch`）；`ListenScopeController` 接入导出计划、曲目监测服务与 AI 准入编排。
+- `ui/main_window.py`：窗口最小化/最大化/关闭按钮提取为 `_build_window_controls()`。
+- `ui/settings_dialog.py`：AI/MIDI 环境页提取为 `_build_ai_environment_section()`。
+- `ui/acid_style.py`：`_acid_controls_qss` 拆为 `_qss_buttons` / `_qss_inputs` / `_qss_tables` 拼接，输出字节不变。
+- **测试**：`QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_arch2_services.py tests/test_turnkey_cubase_bass_theme.py::test_theme_modes_font_scanning_live_preview_and_system_follow tests/test_ux_polish_bootstrap_tray_marquee.py::test_mainwindow_ux_polish_marquee_dismiss_hide_a_resize_tray_and_4lang` → **`5 passed in 3.13s`**。
 
 ## 本轮已完成内容
 

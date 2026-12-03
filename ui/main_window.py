@@ -813,33 +813,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._skin_badge.setObjectName("telemetryPill")
         self._skin_badge.setVisible(False)
 
-        # Frameless Window Control Buttons (Minimize / Maximize-Restore / Close)
-        self._win_ctrl_box = QtWidgets.QWidget()
-        win_ctrl_l = QtWidgets.QHBoxLayout(self._win_ctrl_box)
-        win_ctrl_l.setContentsMargins(0, 0, 0, 0)
-        win_ctrl_l.setSpacing(1)
-        self.win_min_btn = WindowGlyphButton("min", "")
-        self.win_min_btn.setObjectName("windowCtrlBtn")
-        self.win_min_btn.setAccessibleName("最小化窗口")
-        self.win_min_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_min_btn.clicked.connect(self.showMinimized)
-
-        self.win_max_btn = WindowGlyphButton("max", "")
-        self.win_max_btn.setObjectName("windowCtrlBtn")
-        self.win_max_btn.setAccessibleName("最大化 / 还原窗口")
-        self.win_max_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_max_btn.clicked.connect(self._toggle_maximize_restore)
-
-        self.win_close_btn = WindowGlyphButton("close", "")
-        self.win_close_btn.setObjectName("windowCloseBtn")
-        self.win_close_btn.setAccessibleName("关闭 ListenScope")
-        self.win_close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_close_btn.clicked.connect(self.close)
-
-        win_ctrl_l.addWidget(self.win_min_btn)
-        win_ctrl_l.addWidget(self.win_max_btn)
-        win_ctrl_l.addWidget(self.win_close_btn)
-
+        self._build_window_controls()
         row_cmd.addWidget(self.resource_bar)
         row_cmd.addWidget(self.ai_status_badge)
         row_cmd.addWidget(self._skin_switcher)
@@ -1381,6 +1355,34 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QToolTip.showText(pos, tip, cur)
                 return
             cur = cur.parentWidget()
+
+    def _build_window_controls(self) -> None:
+        # Frameless Window Control Buttons (Minimize / Maximize-Restore / Close)
+        self._win_ctrl_box = QtWidgets.QWidget()
+        win_ctrl_l = QtWidgets.QHBoxLayout(self._win_ctrl_box)
+        win_ctrl_l.setContentsMargins(0, 0, 0, 0)
+        win_ctrl_l.setSpacing(1)
+        self.win_min_btn = WindowGlyphButton("min", "")
+        self.win_min_btn.setObjectName("windowCtrlBtn")
+        self.win_min_btn.setAccessibleName("最小化窗口")
+        self.win_min_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_min_btn.clicked.connect(self.showMinimized)
+
+        self.win_max_btn = WindowGlyphButton("max", "")
+        self.win_max_btn.setObjectName("windowCtrlBtn")
+        self.win_max_btn.setAccessibleName("最大化 / 还原窗口")
+        self.win_max_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_max_btn.clicked.connect(self._toggle_maximize_restore)
+
+        self.win_close_btn = WindowGlyphButton("close", "")
+        self.win_close_btn.setObjectName("windowCloseBtn")
+        self.win_close_btn.setAccessibleName("关闭 ListenScope")
+        self.win_close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_close_btn.clicked.connect(self.close)
+
+        win_ctrl_l.addWidget(self.win_min_btn)
+        win_ctrl_l.addWidget(self.win_max_btn)
+        win_ctrl_l.addWidget(self.win_close_btn)
 
     def _toggle_maximize_restore(self) -> None:
         if self.isMaximized():

@@ -86,3 +86,13 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #72 P3-ARCH-2（拆分超大类与超长函数）
+
+- **任务范围**：Issue #72 — 从控制层/UI 拆出 Qt-free 服务、`_build_*` 区块方法与 QSS 分段；保持 settings schema、内存阈值、单 Worker 与手动「换歌重置」行为不变。
+- **模型**：`composer-2.5`
+- **建议采纳**：按计划拆分 `export_service` / `track_monitor_service` / `ai_job_orchestrator`；`_acid_controls_qss` 三段拼接后 offscreen 对照原 QSS 长度一致。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_arch2_services.py` + 指定 theme/UX 用例：`5 passed in 3.13s`；
+  - **未在 Windows 11 目标机验证本拆分。**
+- **下轮**：目标机复测 SMTC 曲目监测与 AI 分轨拒批文案；全量 pytest 视 CI 调度。
