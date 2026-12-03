@@ -12,7 +12,10 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from analysis.chords import (
+    chord_follow_feedback_color,
+    chord_follow_target_template,
     chord_scale_degree,
+    chroma_template_correlation,
     spell_chord_tones,
     transpose_chord_symbol,
     transpose_key_label,
@@ -313,6 +316,9 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         self._acid_variant: Optional[str] = None
         self._acid_overlays: list[AcidGraphicOverlay] = []
         self._dot_matrices: list[DotMatrixWidget] = []
+        self._latest_beat_feedback_color: str = "red"
+        self._follow_target_chord: str | None = None
+        self._last_beat_gen: int | None = None
 
         outer = QtWidgets.QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -389,6 +395,17 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
         chord_l.addLayout(tones_deg_row)
         chord_l.addWidget(self.chord_secondary_lbl)
         chord_l.addWidget(self.chord_stability_lbl)
+        follow_row = QtWidgets.QHBoxLayout()
+        follow_row.setSpacing(6)
+        self.chord_follow_beat_lbl = QtWidgets.QLabel("跟弹节拍: —")
+        self.chord_follow_beat_lbl.setObjectName("chromaCaption")
+        self.chord_follow_swatch = QtWidgets.QLabel()
+        self.chord_follow_swatch.setFixedSize(18, 18)
+        self.chord_follow_swatch.setToolTip("当前拍跟弹反馈色：绿=高相关，琥珀=中等，红=偏低")
+        follow_row.addWidget(self.chord_follow_beat_lbl)
+        follow_row.addWidget(self.chord_follow_swatch)
+        follow_row.addStretch(1)
+        chord_l.addLayout(follow_row)
         chord_l.addStretch(1)
         chord_ov = AcidGraphicOverlay(chord_box, stencil="01")
         chord_ov.setVisible(False)
@@ -650,6 +667,10 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         self.track_status_lbl.setObjectName("chromaTrackStatus")
+        self.practice_stats_lbl = QtWidgets.QLabel("练习统计: 0 s · 连续 0 天")
+        self.practice_stats_lbl.setObjectName("chromaCaption")
+        self.practice_stats_lbl.setToolTip("本地累计练习时长与连续练习天数（不上传任何遥测）")
+        tools_bar.addWidget(self.practice_stats_lbl)
         tools_bar.addWidget(self.track_status_lbl, 1)
         root.addLayout(tools_bar)
 
@@ -1345,6 +1366,58 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
                 fallback_label = _safe_text(getattr(pt, "note_name", None), "-")
                 self._set_cached_text(self.pitch_lbl, f"主音高: {fallback_label}")
             self.tuning_bar.set_pitch(None, 0.0)
+
+    def set_beat_feedback_color(self, color: str, *, correlation: float | None = None) -> None:
+        tier = str(color or "red").strip().lower()
+        if tier not in ("green", "amber", "red"):
+            tier = "red"
+        self._latest_beat_feedback_color = tier
+        css = {
+            "green": "#22c55e",
+            "amber": "#f59e0b",
+            "red": "#ef4444",
+        }[tier]
+        self.chord_follow_swatch.setStyleSheet(
+            f"background-color: {css}; border: 1px solid rgba(255,255,255,0.25); border-radius: 4px;"
+        )
+        from core.i18n import tr
+
+        lang = get_current_language()
+        names = {
+            "green": tr("绿", "Green", "초록", "緑", lang=lang),
+            "amber": tr("琥珀", "Amber", "호박", "琥珀", lang=lang),
+            "red": tr("红", "Red", "빨강", "赤", lang=lang),
+        }
+        corr_txt = f" ({correlation:.2f})" if correlation is not None and math.isfinite(correlation) else ""
+        self._set_cached_text(self.chord_follow_beat_lbl, f"跟弹节拍: {names[tier]}{corr_txt}")
+
+    def update_chord_follow_beat(self, snap: AnalysisSnapshot) -> None:
+        sym = getattr(snap.chord, "primary", None)
+        if sym in (None, "Unknown", "N (静音)", "-", "") or getattr(snap.chord, "is_silent", False):
+            sym = self._follow_target_chord
+        else:
+            self._follow_target_chord = str(sym)
+        template = chord_follow_target_template(str(sym or ""))
+        if template is None or not snap.chroma_12 or len(snap.chroma_12) != 12:
+            self.set_beat_feedback_color("red", correlation=0.0)
+            return
+        corr = chroma_template_correlation(np.asarray(snap.chroma_12, dtype=np.float32), template)
+        color = chord_follow_feedback_color(corr)
+        self.set_beat_feedback_color(color, correlation=corr)
+
+    def on_practice_beat_generation(self, beat_gen: int, snap: AnalysisSnapshot) -> None:
+        if beat_gen == self._last_beat_gen:
+            return
+        self._last_beat_gen = int(beat_gen)
+        self.update_chord_follow_beat(snap)
+
+    def sync_practice_stats(self, total_seconds: float, streak_days: int) -> None:
+        ts = max(0.0, float(total_seconds))
+        streak = max(0, int(streak_days))
+        self._set_cached_text(
+            self.practice_stats_lbl,
+            f"练习统计: {int(round(ts))} s · 连续 {streak} 天",
+        )
 
     def update_analysis(self, snap: AnalysisSnapshot, chroma_history: np.ndarray | None = None) -> None:
         previous_key = self._last_snapshot.key.primary if self._last_snapshot is not None else None
