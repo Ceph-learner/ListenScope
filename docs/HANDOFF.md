@@ -1,5 +1,16 @@
 # ListenScope 最近开发交接（HANDOFF）
 
+- **日期**：2026-12-03
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-8c27`（Issue #75 第一批 i18n 键值迁移，未推送）
+
+## Issue #75 第一批（`tr_key` / `tr_status`）
+
+- **范围**：`core/i18n.py` 新增 `tr_key()`、`tr_status()`；`core/i18n_named_keys_batch1.py`（251 条，含 `main.py` 与 `ui/chord_practice.py` 用户可见文案）；上述两文件已改为 `tr_key` 调用；`tests/test_p3_i18n_tr_keys.py` 门禁；`tests/test_review_phase2g.py` 跳过 `i18n_named_keys_batch1.py`（与 `i18n.py` 同为翻译数据面）。
+- **未改**：其余 `ui/*` 控件树、`UI_PHRASE_MAP` / `translate_text` 流程。
+- **Linux/offscreen 验证**：`QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_i18n_tr_keys.py tests/test_review_phase2g.py::test_g1_ast_static_chinese_strings_covered_by_i18n tests/test_review_phase2f.py::test_f6_no_chinese_leak_in_en_ja_ko` → **7 passed**（未在 Windows 11 真机验证）。
+
+---
+
 - **日期**：2026-11-23
 - **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
 - **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
