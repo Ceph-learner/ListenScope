@@ -1,8 +1,14 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
+- **日期**：2026-12-03
+- **当前分支与基线**：`cursor/p3-alg-3-pyin-8c27`；Issue **#87** pYIN 离线贝斯追踪。
+- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机/GPU 实测**）
+
+### Issue #87（pYIN / A-ALG3）本轮摘要
+
+- **改动**：`analysis/yin.py` — CMNDF 分解、`pyin_frame_observation` / `pyin_viterbi_track`；`analyze_bass_stem` 先 Viterbi 再保留 `len(nbrs) == 3` 中值；`yin_frame_f0` 与 `PitchEstimator` 实时路径未改。高置信单帧 YIN 与 pYIN 冲突时仍用原来的 YIN。
+- **测试**：审阅复跑 `tests/test_p3_alg3_pyin.py`、贝斯中值扫描、W12、贝斯八度回归、`test_phase3_analysis.py` 与 `test_review_phase2b.py` 里的 bass/pitch/yin：**15 passed**。
+- **待办**：目标机复测贝斯 E1/B0 八度与转调显示；合并前全量 `pytest`。未跑冻结 A-BENCH 全套，CI 若包含该作业会再跑。
 
 ## 本轮已完成内容
 
