@@ -1,5 +1,11 @@
 # ListenScope 最近开发交接（HANDOFF）
 
+## Issue #86（P3-ALG-2）
+
+- **分支**：`cursor/p3-alg-2-chord-hmm-8c27` @ `f0932995d4aa5d7e8d297c66e1fa256a84b281c8`
+- **内容**：`ChordDetector` 用 6 帧缓冲区上的对数域 Viterbi 替代色度 EMA，输出最新一帧的最优路径状态。`ema_alpha` 仍保留并影响自环强度。低音根音仍用原来的滑动平均。新增 `beat_synchronous_chroma`，`analyze_harmony_and_chords(beat_times_sec=...)` 在传入节拍时按拍平均色度。默认不传节拍时窗口行为不变。
+- **验证**：Linux offscreen 复跑 `tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`，**14 passed**。未在 Windows 11 目标机验证。未改 `tests/bench/`。
+
 - **日期**：2026-11-23
 - **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
 - **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
