@@ -1,0 +1,5 @@
+# Phase 3 verification (Linux offscreen)
+
+| ID | Status | Tests | Notes |
+| --- | --- | --- | --- |
+| P3-UX-1 | Linux/offscreen `CONFIRMED` | `tests/test_p3_ux1_shortcuts.py` (12 tests, including `test_schema_version_2_roundtrip_shortcut_override`, `test_conflict_persist_keeps_non_conflicting_only`, `test_resolve_binding_overrides_swap_vacated_steal_and_collider`, `test_settings_dialog_on_accept_rejects_conflict`, `test_shortcut_settings_screenshots_light_and_dark`, `test_bookmark_key_1_selects_first_combo_entry`) | Settings page edits window shortcuts. Optional `settings.json` field `shortcut_bindings`; `schema_version` stays 2. Screenshots `docs/review/screens/p3_ux1_shortcuts_light.png` (content pixel luminance ~242) and `p3_ux1_shortcuts_dark.png` (~13). Not validated on Windows/GPU/exe. F11 on a frameless window is unverified on Windows 11. |

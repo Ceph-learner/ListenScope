@@ -30,9 +30,18 @@ from core.bootstrap_manager import (
     get_bootstrap_manager,
 )
 from core.config import AIConfig, ResourceLimits, TargetHardwareSpec
-from core.i18n import LANGUAGES, set_i18n_text, translate_widget_tree
+from core.i18n import LANGUAGES, set_i18n_text, translate_text, translate_widget_tree
 from core.logging import active_log_dir
 from core.models import SystemHardwareReport
+from core.shortcut_bindings import (
+    DEFAULT_SHORTCUT_BINDINGS,
+    SHORTCUT_ACTION_LABELS,
+    find_binding_conflicts,
+    effective_bindings,
+    iter_actions_for_ui,
+    normalize_key_sequence_string,
+    overrides_for_persist,
+)
 from core.paths import (
     default_export_dir,
     default_work_dir,
@@ -75,6 +84,7 @@ _discover_installed_runtime_pythons = discover_installed_runtime_pythons
 
 SETTINGS_CATEGORIES = {
     "appearance": ("外观与布局", "切换工作区、黑夜/白天/跟随系统主题、语言、数据路径与开源项目反馈"),
+    "shortcuts": ("快捷键", "自定义全局快捷键并查看冲突提示"),
     "resources": ("资源保护", "配置内存、显存阈值和分轨模型参数"),
     "midi": ("AI 与 MIDI 环境", "扫描本机 PyTorch 或一键自动配置独立 Python 运行环境"),
     "status": ("系统诊断", "查看硬件、捕获能力和运行环境"),
@@ -82,9 +92,10 @@ SETTINGS_CATEGORIES = {
 
 SETTINGS_EYEBROWS = {
     "appearance": "CONFIG // 01 · APPEARANCE, STORAGE & COMMUNITY",
-    "resources": "CONFIG // 02 · GUARDRAILS & CHUNKING",
-    "midi": "CONFIG // 03 · PYTORCH SCANNER & RUNTIMES",
-    "status": "CONFIG // 04 · HARDWARE DIAGNOSTICS",
+    "shortcuts": "CONFIG // 02 · KEYBOARD BINDINGS",
+    "resources": "CONFIG // 03 · GUARDRAILS & CHUNKING",
+    "midi": "CONFIG // 04 · PYTORCH SCANNER & RUNTIMES",
+    "status": "CONFIG // 05 · HARDWARE DIAGNOSTICS",
 }
 
 
@@ -141,6 +152,7 @@ class SettingsDialog(QtWidgets.QDialog):
         auto_check_updates: bool = True,
         include_prerelease_updates: bool = False,
         update_mirror_prefix: str = "",
+        shortcut_bindings: Optional[dict[str, str]] = None,
         acid_variant: Optional[str] = None,
         parent: QtWidgets.QWidget | None = None,
     ) -> None:
@@ -172,6 +184,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self._updated_auto_check_updates: bool = bool(auto_check_updates)
         self._updated_include_prerelease_updates: bool = bool(include_prerelease_updates)
         self._updated_update_mirror_prefix: str = str(update_mirror_prefix or "").strip()
+        self._shortcut_binding_overrides: dict[str, str] = dict(shortcut_bindings or {})
+        self._updated_shortcut_bindings: dict[str, str] = dict(self._shortcut_binding_overrides)
+        self._shortcut_key_edits: dict[str, QtWidgets.QKeySequenceEdit] = {}
         self._verified_ai_probe: Optional[dict[str, Any]] = None
         self._dialog_closed = False
         self._bootstrap_mgr = get_bootstrap_manager()
@@ -953,6 +968,8 @@ class SettingsDialog(QtWidgets.QDialog):
 
         self._add_page("midi", env_tab, scroll=True)
 
+        self._build_shortcuts_settings_page()
+
         btns = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
         )
@@ -1043,6 +1060,89 @@ class SettingsDialog(QtWidgets.QDialog):
             self.update_appearance_summary(appearance, _translate=_translate)
         if _translate:
             translate_widget_tree(self, appearance.language)
+
+    def _build_shortcuts_settings_page(self) -> None:
+        page = QtWidgets.QWidget()
+        layout = QtWidgets.QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 6, 0)
+        layout.setSpacing(10)
+
+        group = QtWidgets.QGroupBox("KEYBOARD // 快捷键绑定")
+        form = QtWidgets.QFormLayout(group)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(8)
+
+        eff = effective_bindings(self._shortcut_binding_overrides)
+        self._shortcut_key_edits.clear()
+        for action_id, label, default_seq in iter_actions_for_ui():
+            editor = QtWidgets.QKeySequenceEdit(QtGui.QKeySequence(eff.get(action_id, default_seq)))
+            editor.setClearButtonEnabled(True)
+            editor.keySequenceChanged.connect(self._refresh_shortcut_conflict_warning)
+            self._shortcut_key_edits[action_id] = editor
+            help_default = f"{translate_text('默认', self._appearance.language)}: {default_seq}"
+            form.addRow(wrap_with_help(QtWidgets.QLabel(label), label, help_default)[0], editor)
+
+        self._shortcut_conflict_lbl = QtWidgets.QLabel()
+        self._shortcut_conflict_lbl.setObjectName("shortcutConflictWarning")
+        self._shortcut_conflict_lbl.setWordWrap(True)
+        self._shortcut_conflict_lbl.setVisible(False)
+        set_widget_tone(self._shortcut_conflict_lbl, "warn")
+
+        reset_btn = QtWidgets.QPushButton("恢复默认快捷键")
+        reset_btn.clicked.connect(self._reset_shortcut_bindings_to_defaults)
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(reset_btn)
+        row.addStretch(1)
+
+        layout.addWidget(group)
+        layout.addWidget(self._shortcut_conflict_lbl)
+        layout.addLayout(row)
+        layout.addStretch(1)
+        self._add_page("shortcuts", page, scroll=True)
+        self._refresh_shortcut_conflict_warning()
+
+    def _reset_shortcut_bindings_to_defaults(self) -> None:
+        for action_id, editor in self._shortcut_key_edits.items():
+            editor.setKeySequence(QtGui.QKeySequence(DEFAULT_SHORTCUT_BINDINGS[action_id]))
+        self._refresh_shortcut_conflict_warning()
+
+    def _current_shortcut_draft_bindings(self) -> dict[str, str]:
+        draft: dict[str, str] = {}
+        for action_id, editor in self._shortcut_key_edits.items():
+            portable = normalize_key_sequence_string(editor.keySequence().toString(QtGui.QKeySequence.SequenceFormat.PortableText))
+            if portable:
+                draft[action_id] = portable
+        return effective_bindings(draft)
+
+    def _refresh_shortcut_conflict_warning(self) -> None:
+        eff = self._current_shortcut_draft_bindings()
+        conflicts = find_binding_conflicts(eff)
+        if not conflicts:
+            self._shortcut_conflict_lbl.setVisible(False)
+            self._shortcut_conflict_lbl.setText("")
+            return
+        lang = str(self._appearance.language or "zh")
+        prefix = translate_text("快捷键冲突：", lang)
+        template = translate_text("{a} 与 {b} 均绑定 {key}", lang)
+        parts = []
+        for a, b, key in conflicts:
+            la = translate_text(SHORTCUT_ACTION_LABELS.get(a, a), lang)
+            lb = translate_text(SHORTCUT_ACTION_LABELS.get(b, b), lang)
+            parts.append(template.format(a=la, b=lb, key=key))
+        self._shortcut_conflict_lbl.setText(prefix + "；".join(parts))
+        self._shortcut_conflict_lbl.setVisible(True)
+
+    def _collect_shortcut_bindings_for_save(self) -> tuple[dict[str, str], list[tuple[str, str, str]]]:
+        draft: dict[str, str] = {}
+        for action_id, editor in self._shortcut_key_edits.items():
+            portable = normalize_key_sequence_string(editor.keySequence().toString(QtGui.QKeySequence.SequenceFormat.PortableText))
+            if portable and portable != DEFAULT_SHORTCUT_BINDINGS[action_id]:
+                draft[action_id] = portable
+        eff = effective_bindings(draft)
+        return overrides_for_persist(draft), find_binding_conflicts(eff)
+
+    def focus_shortcuts(self) -> None:
+        self.open_category("shortcuts")
 
     def _add_page(self, key: str, widget: QtWidgets.QWidget, *, scroll: bool = False) -> None:
         if scroll:
@@ -1731,6 +1831,17 @@ class SettingsDialog(QtWidgets.QDialog):
                 self._updated_include_prerelease_updates = bool(self.include_prerelease_chk.isChecked())
             if hasattr(self, "update_mirror_edit"):
                 self._updated_update_mirror_prefix = str(self.update_mirror_edit.text() or "").strip()
+            if self._shortcut_key_edits:
+                binding_overrides, conflicts = self._collect_shortcut_bindings_for_save()
+                if conflicts:
+                    lang = str(self._appearance.language or "zh")
+                    QtWidgets.QMessageBox.warning(
+                        self,
+                        translate_text("快捷键冲突", lang),
+                        translate_text("存在重复的按键绑定，请修正冲突后再保存。", lang),
+                    )
+                    return
+                self._updated_shortcut_bindings = binding_overrides
             if self._verified_ai_probe is not None and str(self._verified_ai_probe.get("python_executable", "")) != entered_py:
                 self._verified_ai_probe = None
         except ValueError as exc:
@@ -1773,6 +1884,10 @@ class SettingsDialog(QtWidgets.QDialog):
     @property
     def updated_update_mirror_prefix(self) -> str:
         return self._updated_update_mirror_prefix
+
+    @property
+    def updated_shortcut_bindings(self) -> dict[str, str]:
+        return dict(self._updated_shortcut_bindings)
 
     @property
     def verified_ai_probe(self) -> Optional[dict[str, Any]]:
