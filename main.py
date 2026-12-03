@@ -50,6 +50,7 @@ from analysis.midi_transcription import transcribe_stem_to_midi
 from analysis.stem_analyzer import analyze_stems_offline, export_transcription_sheet
 from analysis.worker import AnalysisWorker
 from audio.bookmarks import ABBookmarkManager
+from audio.speed_trainer import GradualSpeedTrainer, SpeedTrainerConfig, clamp_speed_trainer_config
 from audio.capture_base import AudioCaptureBackend
 from audio.drum_preview import DrumPreviewPlayer, render_drum_preview
 from audio.metronome import PracticeMetronome
@@ -321,6 +322,15 @@ class ListenScopeController:
         self.drum_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
         self.chord_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
         self.bookmark_manager = ABBookmarkManager(max_bookmarks=12)
+        self.speed_trainer = GradualSpeedTrainer(
+            clamp_speed_trainer_config(
+                enabled=saved_settings.speed_trainer_enabled,
+                start_speed=saved_settings.speed_trainer_start_speed,
+                end_speed=saved_settings.speed_trainer_end_speed,
+                step_count=saved_settings.speed_trainer_step_count,
+                loops_per_step=saved_settings.speed_trainer_loops_per_step,
+            )
+        )
         self.ab_player = HistoryABPlayer(
             self.ring_buffer,
             audio_config=self.audio_config,
@@ -429,6 +439,13 @@ class ListenScopeController:
         self.window.chroma_widget.set_progression_mode(saved_settings.progression_mode)
         self.window.mixer_widget.set_transpose_semitones(saved_settings.transpose_semitones)
         self.window.chroma_widget.sync_auto_reset_ui(enabled=self._auto_reset_on_track_change)
+        self.window.apply_speed_trainer_persisted(
+            enabled=saved_settings.speed_trainer_enabled,
+            start_speed=saved_settings.speed_trainer_start_speed,
+            end_speed=saved_settings.speed_trainer_end_speed,
+            step_count=saved_settings.speed_trainer_step_count,
+            loops_per_step=saved_settings.speed_trainer_loops_per_step,
+        )
         self.window.chroma_widget.configure_chord_practice(
             preview_player=self.chord_preview,
             before_play=self._on_before_chord_preview,
@@ -1051,9 +1068,60 @@ class ListenScopeController:
         try:
             device_options = {} if self.use_mock_ai_for_demo else {"require_device": True}
             hint = self.ab_player.start_playback(open_audio_device=True, **device_options)
+            self._sync_speed_trainer_from_window()
+            if self.speed_trainer.config.enabled:
+                self.speed_trainer.reset()
+                spd = self.speed_trainer.current_speed()
+                self.window.set_ab_playback_speed(spd)
+                self.window.refresh_speed_trainer_status(
+                    speed=spd,
+                    step_index=self.speed_trainer.step_index,
+                    loops_in_step=self.speed_trainer.loops_in_step,
+                )
+            else:
+                self.window.clear_speed_trainer_status()
             self.window.show_banner_message(hint)
         except Exception as exc:
             self.window.show_banner_message(f"A/B 回放失败: {exc}")
+
+    def _sync_speed_trainer_from_window(self) -> None:
+        snap = self.window.speed_trainer_config_snapshot()
+        self.speed_trainer.config = clamp_speed_trainer_config(**snap)
+
+    def _speed_trainer_persisted_fields(self) -> dict[str, object]:
+        cfg = clamp_speed_trainer_config(**self.window.speed_trainer_config_snapshot())
+        return {
+            "speed_trainer_enabled": cfg.enabled,
+            "speed_trainer_start_speed": cfg.start_speed,
+            "speed_trainer_end_speed": cfg.end_speed,
+            "speed_trainer_step_count": cfg.step_count,
+            "speed_trainer_loops_per_step": cfg.loops_per_step,
+        }
+
+    def _tick_speed_trainer(self) -> None:
+        if not self.speed_trainer.config.enabled:
+            return
+        if not self.ab_player.is_playing or not self.ab_player.loop_enabled:
+            return
+        wraps = self.ab_player.drain_loop_completions()
+        if wraps <= 0:
+            return
+        changed: float | None = None
+        for _ in range(wraps):
+            step_spd = self.speed_trainer.on_loop_completed()
+            if step_spd is not None:
+                changed = step_spd
+        if changed is not None:
+            self.window.set_ab_playback_speed(changed)
+        self.window.refresh_speed_trainer_status(
+            speed=self.speed_trainer.current_speed(),
+            step_index=self.speed_trainer.step_index,
+            loops_in_step=self.speed_trainer.loops_in_step,
+        )
+        if self.speed_trainer.finished:
+            self.window.show_banner_message(
+                f"渐进提速训练完成，当前 {self.speed_trainer.current_speed():.2f}x。"
+            )
 
     def _post_ui_callback(self, fn: Callable[[], None]) -> None:
         if getattr(self, "_shutdown_done", False):
@@ -1215,8 +1283,23 @@ class ListenScopeController:
         if b <= a:
             self.window.show_banner_message("当前 A/B 区间已失效，请重新设定区间后再保存书签。")
             return
-        bm = self.bookmark_manager.add_bookmark(a, b, label=label, oldest_abs_frame=oldest)
+        color = self.window.bookmark_color_edit.text().strip() if hasattr(self.window, "bookmark_color_edit") else ""
+        section = (
+            self.window.bookmark_section_edit.text().strip() if hasattr(self.window, "bookmark_section_edit") else ""
+        )
+        bm = self.bookmark_manager.add_bookmark(
+            a,
+            b,
+            label=label,
+            color=color,
+            section_name=section,
+            oldest_abs_frame=oldest,
+        )
         self.window.bookmark_label_edit.clear()
+        if hasattr(self.window, "bookmark_section_edit"):
+            self.window.bookmark_section_edit.clear()
+        if hasattr(self.window, "bookmark_color_edit"):
+            self.window.bookmark_color_edit.clear()
         self._sync_ab_bookmarks()
         idx = self.window.bookmark_combo.findData(bm.bookmark_id)
         if idx >= 0:
@@ -2109,6 +2192,7 @@ class ListenScopeController:
             update_mirror_prefix=str(getattr(self.window, "update_mirror_prefix", "") or "").strip(),
             skipped_update_version=str(getattr(self.window, "skipped_update_version", "") or "").strip(),
             last_update_check_ts=float(getattr(self.window, "last_update_check_ts", 0.0) or 0.0),
+            **self._speed_trainer_persisted_fields(),
         )
 
     def check_for_updates(self, *, manual: bool = False) -> None:
@@ -2531,6 +2615,7 @@ class ListenScopeController:
         if self.chord_preview.close_if_finished():
             self.window.chroma_widget.sync_chord_preview_stopped(natural=True)
         self.ab_player.close_if_finished()
+        self._tick_speed_trainer()
         self.mixer_engine.close_if_finished()
         self.window.update_ab_playhead(
             active=self.ab_player.is_playing,

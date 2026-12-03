@@ -990,6 +990,9 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.ab_speed_combo.addItem(lbl, spd)
         self.ab_speed_combo.setCurrentIndex(4)
         self.ab_speed_combo.currentIndexChanged.connect(self._on_ab_speed_changed)
+        self.speed_trainer_status_lbl = QtWidgets.QLabel("")
+        self.speed_trainer_status_lbl.setMinimumWidth(72)
+        self.speed_trainer_status_lbl.setToolTip("渐进提速训练当前步倍率（与下拉框不一致时表示精确训练速度）")
 
         self.ab_export_wav_btn = QtWidgets.QPushButton("导出 A/B 片段 WAV")
         self.import_audio_btn = QtWidgets.QPushButton("导入本地音频(<=120s)")
@@ -1017,6 +1020,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         row_a.addWidget(self.ab_stop_btn)
         row_a.addWidget(self.ab_loop_chk)
         row_a.addWidget(self.ab_speed_combo)
+        row_a.addWidget(self.speed_trainer_status_lbl)
         row_a.addStretch(1)
         row_a.addWidget(self.ab_more_btn)
         bottom_l.addLayout(row_a)
@@ -1048,6 +1052,43 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.ab_snap_btn = QtWidgets.QPushButton("贴近零点")
         self.ab_snap_btn.clicked.connect(self.ab_snap_requested.emit)
         more_flow.addWidget(self.ab_snap_btn)
+        self.speed_trainer_chk = QtWidgets.QCheckBox("渐进提速训练")
+        self.speed_trainer_chk.setToolTip("A/B 循环播放时按步自动提速：从起始倍率线性增至目标倍率")
+        self.speed_trainer_start_spin = QtWidgets.QDoubleSpinBox()
+        self.speed_trainer_start_spin.setRange(0.5, 1.25)
+        self.speed_trainer_start_spin.setSingleStep(0.05)
+        self.speed_trainer_start_spin.setDecimals(2)
+        self.speed_trainer_start_spin.setValue(0.6)
+        self.speed_trainer_start_spin.setPrefix("起 ")
+        self.speed_trainer_start_spin.setSuffix("x")
+        self.speed_trainer_end_spin = QtWidgets.QDoubleSpinBox()
+        self.speed_trainer_end_spin.setRange(0.5, 1.25)
+        self.speed_trainer_end_spin.setSingleStep(0.05)
+        self.speed_trainer_end_spin.setDecimals(2)
+        self.speed_trainer_end_spin.setValue(1.0)
+        self.speed_trainer_end_spin.setPrefix("终 ")
+        self.speed_trainer_end_spin.setSuffix("x")
+        self.speed_trainer_steps_spin = QtWidgets.QSpinBox()
+        self.speed_trainer_steps_spin.setRange(1, 32)
+        self.speed_trainer_steps_spin.setValue(5)
+        self.speed_trainer_steps_spin.setPrefix("步数 ")
+        self.speed_trainer_loops_spin = QtWidgets.QSpinBox()
+        self.speed_trainer_loops_spin.setRange(1, 99)
+        self.speed_trainer_loops_spin.setValue(3)
+        self.speed_trainer_loops_spin.setPrefix("每步循环 ")
+        self.speed_trainer_loops_spin.setSuffix(" 次")
+        more_flow.addWidget(self.speed_trainer_chk)
+        more_flow.addWidget(self.speed_trainer_start_spin)
+        more_flow.addWidget(self.speed_trainer_end_spin)
+        more_flow.addWidget(self.speed_trainer_steps_spin)
+        more_flow.addWidget(self.speed_trainer_loops_spin)
+        more_flow.addWidget(
+            HelpBadge(
+                "渐进提速循环训练",
+                "• 在 A/B 循环开启时，每完成 M 次循环自动提升一步速度，共 N 步从起始倍率增至目标倍率。\n"
+                "• 若下拉框无对应档位，将直接设置播放器倍率并在旁显示「训练 x.xx x」。",
+            )
+        )
         more_flow.addWidget(
             HelpBadge(
                 "贴近零点微调与不变调变速",
@@ -1132,6 +1173,15 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.bookmark_label_edit.setPlaceholderText("书签名称 (如 副歌/Solo，可留空)")
         self.bookmark_label_edit.setMaxLength(40)
         self.bookmark_label_edit.setMaximumWidth(210)
+        self.bookmark_section_edit = QtWidgets.QLineEdit()
+        self.bookmark_section_edit.setPlaceholderText("段落/小节名 (可选)")
+        self.bookmark_section_edit.setMaxLength(40)
+        self.bookmark_section_edit.setMaximumWidth(140)
+        self.bookmark_color_edit = QtWidgets.QLineEdit()
+        self.bookmark_color_edit.setPlaceholderText("#RRGGBB")
+        self.bookmark_color_edit.setMaxLength(7)
+        self.bookmark_color_edit.setMaximumWidth(90)
+        self.bookmark_color_edit.setToolTip("书签颜色（十六进制，可选，用于列表区分）")
         self.bookmark_save_btn = QtWidgets.QPushButton("保存当前 A/B")
         self.bookmark_save_btn.clicked.connect(self._on_bookmark_save_clicked)
 
@@ -1145,6 +1195,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.bookmark_del_btn.clicked.connect(self._on_bookmark_del_clicked)
 
         bookmark_row.addWidget(self.bookmark_label_edit)
+        bookmark_row.addWidget(self.bookmark_section_edit)
+        bookmark_row.addWidget(self.bookmark_color_edit)
         bookmark_row.addWidget(self.bookmark_save_btn)
         bookmark_row.addWidget(self.bookmark_combo)
         bookmark_row.addWidget(self.bookmark_jump_btn)
@@ -2993,7 +3045,61 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._hist_min_curve.setData(self._hist_x_buf, np.asarray(mins, dtype=np.float32))
 
     def _on_ab_speed_changed(self) -> None:
-        self.ab_speed_changed.emit(float(self.ab_speed_combo.currentData() or 1.0))
+        spd = float(self.ab_speed_combo.currentData() or 1.0)
+        self.ab_speed_changed.emit(spd)
+        if hasattr(self, "speed_trainer_status_lbl") and not self.speed_trainer_status_lbl.text().startswith("训练 "):
+            self.speed_trainer_status_lbl.setText("")
+
+    def speed_trainer_config_snapshot(self) -> dict[str, object]:
+        from audio.speed_trainer import clamp_speed_trainer_config
+
+        return {
+            "enabled": self.speed_trainer_chk.isChecked(),
+            "start_speed": self.speed_trainer_start_spin.value(),
+            "end_speed": self.speed_trainer_end_spin.value(),
+            "step_count": self.speed_trainer_steps_spin.value(),
+            "loops_per_step": self.speed_trainer_loops_spin.value(),
+        }
+
+    def apply_speed_trainer_persisted(
+        self,
+        *,
+        enabled: bool,
+        start_speed: float,
+        end_speed: float,
+        step_count: int,
+        loops_per_step: int,
+    ) -> None:
+        self.speed_trainer_chk.setChecked(bool(enabled))
+        self.speed_trainer_start_spin.setValue(float(start_speed))
+        self.speed_trainer_end_spin.setValue(float(end_speed))
+        self.speed_trainer_steps_spin.setValue(int(step_count))
+        self.speed_trainer_loops_spin.setValue(int(loops_per_step))
+
+    def set_ab_playback_speed(self, speed: float) -> None:
+        spd = round(max(0.5, min(1.25, float(speed))), 4)
+        match_idx: int | None = None
+        for i in range(self.ab_speed_combo.count()):
+            data = self.ab_speed_combo.itemData(i)
+            if data is not None and abs(float(data) - spd) < 1e-3:
+                match_idx = i
+                break
+        if match_idx is not None:
+            if self.ab_speed_combo.currentIndex() != match_idx:
+                self.ab_speed_combo.setCurrentIndex(match_idx)
+            else:
+                self.ab_speed_changed.emit(spd)
+            self.speed_trainer_status_lbl.setText("")
+        else:
+            self.ab_speed_changed.emit(spd)
+            self.speed_trainer_status_lbl.setText(f"训练 {spd:.2f}x")
+
+    def refresh_speed_trainer_status(self, *, speed: float, step_index: int, loops_in_step: int) -> None:
+        txt = f"训练 {float(speed):.2f}x · 步{int(step_index) + 1} · 循环{int(loops_in_step)}"
+        self.speed_trainer_status_lbl.setText(txt)
+
+    def clear_speed_trainer_status(self) -> None:
+        self.speed_trainer_status_lbl.setText("")
 
     def update_ab_playhead(self, *, active: bool, ago_sec: float = 0.0) -> None:
         if not active:
@@ -3022,29 +3128,33 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     def update_ab_bookmarks(self, items: list[dict[str, Any]]) -> None:
         if self.bookmark_combo.view().isVisible():
             return
-        formatted: list[tuple[int, str]] = [
-            (
-                int(it["bookmark_id"]),
-                f"{it['label']} (-{it['start_ago_sec']:.1f}s~-{it['end_ago_sec']:.1f}s, 长{it['duration_sec']:.1f}s)",
-            )
-            for it in items
-        ]
+        formatted: list[tuple[int, str, str]] = []
+        for it in items:
+            sec = str(it.get("section_name") or "").strip()
+            prefix = f"[{sec}] " if sec else ""
+            color = str(it.get("color") or "").strip()
+            tail = f"(-{it['start_ago_sec']:.1f}s~-{it['end_ago_sec']:.1f}s, 长{it['duration_sec']:.1f}s)"
+            if color:
+                tail = f"{color} {tail}"
+            formatted.append((int(it["bookmark_id"]), f"{prefix}{it['label']} {tail}", color))
         existing_ids = [
             int(self.bookmark_combo.itemData(i))
             for i in range(self.bookmark_combo.count())
             if self.bookmark_combo.itemData(i) is not None
         ]
-        new_ids = [bid for bid, _ in formatted]
+        new_ids = [bid for bid, _txt, _c in formatted]
         if existing_ids == new_ids:
-            for idx, (_bid, txt) in enumerate(formatted):
+            for idx, (_bid, txt, color) in enumerate(formatted):
                 if self.bookmark_combo.itemText(idx) != txt:
                     self.bookmark_combo.setItemText(idx, txt)
+                self._apply_bookmark_combo_color(idx, color)
         else:
             prev_bid = self.bookmark_combo.currentData()
             self.bookmark_combo.blockSignals(True)
             self.bookmark_combo.clear()
-            for bid, txt in formatted:
+            for bid, txt, color in formatted:
                 self.bookmark_combo.addItem(txt, bid)
+                self._apply_bookmark_combo_color(self.bookmark_combo.count() - 1, color)
             if prev_bid is not None:
                 idx = self.bookmark_combo.findData(prev_bid)
                 if idx >= 0:
@@ -3053,6 +3163,19 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         has_items = len(formatted) > 0
         self.bookmark_jump_btn.setEnabled(has_items)
         self.bookmark_del_btn.setEnabled(has_items)
+
+    def _apply_bookmark_combo_color(self, index: int, color: str) -> None:
+        raw = str(color or "").strip()
+        if not raw.startswith("#") or len(raw) != 7:
+            return
+        try:
+            brush = QtGui.QBrush(QtGui.QColor(raw))
+        except Exception:
+            return
+        model = self.bookmark_combo.model()
+        if model is None or index < 0 or index >= model.rowCount():
+            return
+        model.setData(model.index(index, 0), brush, QtCore.Qt.ItemDataRole.ForegroundRole)
 
     def _on_sep_2stem(self) -> None:
         model_id = str(self.ai_2stem_combo.currentData() or "mdx_low_vram_2stem")

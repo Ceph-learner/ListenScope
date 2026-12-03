@@ -13,6 +13,8 @@ import tempfile
 import time
 from typing import Any, Optional
 
+from audio.speed_trainer import SpeedTrainerConfig, clamp_speed_trainer_config
+
 from .config import AIConfig, ResourceLimits
 from .appearance import Appearance
 from .paths import _is_writable_dir, get_app_root
@@ -44,6 +46,11 @@ class PersistedSettings:
     update_mirror_prefix: str = ""
     skipped_update_version: str = ""
     last_update_check_ts: float = 0.0
+    speed_trainer_enabled: bool = False
+    speed_trainer_start_speed: float = 0.6
+    speed_trainer_end_speed: float = 1.0
+    speed_trainer_step_count: int = 5
+    speed_trainer_loops_per_step: int = 3
 
 
 def default_settings_path() -> Path:
@@ -207,6 +214,13 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
             last_update_check_ts = 0.0
     except Exception:
         last_update_check_ts = 0.0
+    trainer = clamp_speed_trainer_config(
+        enabled=payload.get("speed_trainer_enabled", False),
+        start_speed=payload.get("speed_trainer_start_speed", 0.6),
+        end_speed=payload.get("speed_trainer_end_speed", 1.0),
+        step_count=payload.get("speed_trainer_step_count", 5),
+        loops_per_step=payload.get("speed_trainer_loops_per_step", 3),
+    )
     return PersistedSettings(
         resource_limits=limits,
         ai_config=ai_cfg,
@@ -223,6 +237,11 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         update_mirror_prefix=update_mirror_prefix,
         skipped_update_version=skipped_update_version,
         last_update_check_ts=last_update_check_ts,
+        speed_trainer_enabled=trainer.enabled,
+        speed_trainer_start_speed=trainer.start_speed,
+        speed_trainer_end_speed=trainer.end_speed,
+        speed_trainer_step_count=trainer.step_count,
+        speed_trainer_loops_per_step=trainer.loops_per_step,
         **practice,
     )
 
@@ -245,6 +264,13 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
     )
     raw_cb = str(getattr(settings, "close_behavior", "ask") or "ask").strip().lower()
     close_behavior = raw_cb if raw_cb in ("ask", "tray", "quit") else "ask"
+    trainer = clamp_speed_trainer_config(
+        enabled=settings.speed_trainer_enabled,
+        start_speed=settings.speed_trainer_start_speed,
+        end_speed=settings.speed_trainer_end_speed,
+        step_count=settings.speed_trainer_step_count,
+        loops_per_step=settings.speed_trainer_loops_per_step,
+    )
     payload = {
         "schema_version": int(settings.schema_version),
         "resource_limits": asdict(settings.resource_limits),
@@ -262,6 +288,11 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "update_mirror_prefix": str(getattr(settings, "update_mirror_prefix", "") or "").strip(),
         "skipped_update_version": str(getattr(settings, "skipped_update_version", "") or "").strip(),
         "last_update_check_ts": float(getattr(settings, "last_update_check_ts", 0.0) or 0.0),
+        "speed_trainer_enabled": trainer.enabled,
+        "speed_trainer_start_speed": trainer.start_speed,
+        "speed_trainer_end_speed": trainer.end_speed,
+        "speed_trainer_step_count": trainer.step_count,
+        "speed_trainer_loops_per_step": trainer.loops_per_step,
         **practice,
     }
     tmp_path: Optional[Path] = None
