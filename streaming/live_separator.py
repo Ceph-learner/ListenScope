@@ -42,11 +42,11 @@ from core.worker_lifecycle import BackgroundThreadLifecycle
 from core.models import LiveSeparationMetrics, ResourceStatus
 from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
 from core.pcm_transport import (
+    PcmSharedBuffer,
     chunk_control_from_array,
     read_chunk_control,
     read_stem_reply,
     release_all,
-    release_name,
     stem_reply_control,
 )
 from core.resource_manager import ResourceManager
@@ -159,6 +159,16 @@ def _external_worker_cli(config_json: Path) -> int:
         print(json.dumps(obj), file=ipc_out, flush=True)
 
     backend = None
+    held_stems: list[PcmSharedBuffer] = []
+
+    def _drop_held_stems() -> None:
+        while held_stems:
+            buf = held_stems.pop()
+            try:
+                buf.close(unlink=False)
+            except Exception:
+                pass  # intentional cleanup: close worker-held stem shared memory
+
     try:
         cfg_payload = json.loads(config_json.read_text(encoding="utf-8"))
         ai_cfg = AIConfig(**(cfg_payload.get("ai_config") or {}))
@@ -192,16 +202,6 @@ def _external_worker_cli(config_json: Path) -> int:
         )
         backend.load_model()
         _send({"type": "ready"})
-
-        held_stems: list[Any] = []
-
-        def _drop_held_stems() -> None:
-            while held_stems:
-                buf = held_stems.pop()
-                try:
-                    buf.close(unlink=False)
-                except Exception:
-                    pass
 
         for line in sys.stdin:
             # Windows drops a named mapping when the last handle closes.
@@ -242,6 +242,7 @@ def _external_worker_cli(config_json: Path) -> int:
         _send({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
         return 1
     finally:
+        _drop_held_stems()
         if backend is not None:
             try:
                 backend.unload_model()
@@ -465,7 +466,7 @@ class ExperimentalLiveSeparator:
         res_q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=4)
         run_stop = self._stop_event
         pending_inputs_lock = threading.Lock()
-        pending_inputs: dict[int, str] = {}
+        pending_inputs: dict[int, PcmSharedBuffer] = {}
         # Parent must finish copying a stem reply before the next stdin line,
         # or the worker would close that mapping while Windows still needs it.
         stem_reply_copied = threading.Event()
@@ -496,9 +497,11 @@ class ExperimentalLiveSeparator:
                         break
                     seq, chunk_bytes, shape = item
                     pcm = np.frombuffer(chunk_bytes, dtype=np.float32).reshape(shape)
-                    ctrl, _buf = chunk_control_from_array(int(seq), pcm)
+                    ctrl, buf = chunk_control_from_array(int(seq), pcm)
                     with pending_inputs_lock:
-                        pending_inputs[int(seq)] = _buf.name
+                        pending_inputs[int(seq)] = buf
+                    # Drop the local frame reference so only pending_inputs holds the creator handle.
+                    del buf
                     stem_reply_copied.clear()
                     pipe.write(json.dumps(ctrl) + "\n")
                     pipe.flush()
@@ -506,9 +509,10 @@ class ExperimentalLiveSeparator:
                 logger.debug("Live external stdin writer failed", exc_info=True)
             finally:
                 with pending_inputs_lock:
-                    for name in pending_inputs.values():
-                        release_name(name)
+                    leftover_bufs = list(pending_inputs.values())
                     pending_inputs.clear()
+                for leftover_buf in leftover_bufs:
+                    leftover_buf.close(unlink=True)
                 try:
                     pipe.close()
                 except Exception:
@@ -541,9 +545,9 @@ class ExperimentalLiveSeparator:
                             if "vocals_shm" in msg and "instrumental_shm" in msg:
                                 voc, inst, seq, infer_sec = read_stem_reply(msg)
                                 with pending_inputs_lock:
-                                    input_name = pending_inputs.pop(seq, None)
-                                if input_name is not None:
-                                    release_name(input_name)
+                                    input_buf = pending_inputs.pop(seq, None)
+                                if input_buf is not None:
+                                    input_buf.close(unlink=True)
                                 stem_reply_copied.set()
                                 decoded = {
                                     "type": "chunk",
@@ -1198,7 +1202,6 @@ class ExperimentalLiveSeparator:
                 pass  # intentional cleanup: close live output stream
 
     def _cleanup_worker_only(self) -> None:
-        release_all()
         if self._proc_stop_ev is not None:
             try:
                 self._proc_stop_ev.set()
@@ -1255,6 +1258,10 @@ class ExperimentalLiveSeparator:
             if th is not None and th.is_alive() and th is not threading.current_thread():
                 th.join(timeout=0.4)
             setattr(self, attr, None)
+
+        # Wait until worker processes and IPC reader/writer threads have closed their
+        # handles before sweeping remaining registered segments (Windows handle lifetime).
+        release_all()
 
         if self._subproc_tmp is not None:
             try:

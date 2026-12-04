@@ -132,10 +132,6 @@ def test_stem_reply_parent_unlinks_worker_segments() -> None:
         shared_memory.SharedMemory(name=str(ctrl["vocals_shm"]))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="release_name/release_all currently unlink by name without closing the creator handle",
-)
 def test_release_name_and_release_all_close_owned_creator_handle() -> None:
     arr = np.ones((64, 2), dtype=np.float32)
     ctrl1, owner1 = chunk_control_from_array(1, arr)
@@ -157,10 +153,6 @@ def test_release_name_and_release_all_close_owned_creator_handle() -> None:
         owner2.close(unlink=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="live_separator._write_stdin retains _buf without explicitly closing on reply",
-)
 def test_live_separator_closes_input_creator_buffer_on_reply_before_next_chunk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -320,10 +312,6 @@ def test_live_separator_closes_input_creator_buffer_on_reply_before_next_chunk(
         rm.close()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="_cleanup_worker_only calls release_all() before terminating worker and joining IPC threads",
-)
 def test_cleanup_worker_only_releases_shm_after_subproc_kill_and_thread_join(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -13,32 +13,39 @@ import numpy as np
 from multiprocessing import shared_memory
 
 _REGISTRY_LOCK = threading.Lock()
-_REGISTRY: set[str] = set()
+_REGISTRY: dict[str, Optional[PcmSharedBuffer]] = {}
 
 
-def register(name: str) -> None:
+def register(name: str, buf: Optional[PcmSharedBuffer] = None) -> None:
     with _REGISTRY_LOCK:
-        _REGISTRY.add(name)
+        if buf is not None or name not in _REGISTRY:
+            _REGISTRY[name] = buf
 
 
 def release_name(name: str) -> None:
-    """Drop from registry (if present) and unlink the segment (idempotent)."""
+    """Drop from registry (if present), close owned handle, and unlink (idempotent)."""
     with _REGISTRY_LOCK:
-        _REGISTRY.discard(name)
-    _unlink_quiet(name)
+        buf = _REGISTRY.pop(name, None)
+    if buf is not None:
+        buf.close(unlink=True)
+    else:
+        _unlink_quiet(name)
 
 
 def release_all() -> None:
     with _REGISTRY_LOCK:
-        names = list(_REGISTRY)
+        entries = list(_REGISTRY.items())
         _REGISTRY.clear()
-    for name in names:
-        _unlink_quiet(name)
+    for name, buf in entries:
+        if buf is not None:
+            buf.close(unlink=True)
+        else:
+            _unlink_quiet(name)
 
 
 def registered_names() -> frozenset[str]:
     with _REGISTRY_LOCK:
-        return frozenset(_REGISTRY)
+        return frozenset(_REGISTRY.keys())
 
 
 def _unlink_quiet(name: str) -> None:
@@ -66,7 +73,7 @@ def _unlink_quiet(name: str) -> None:
 def chunk_control_from_array(seq: int, array: np.ndarray) -> tuple[dict[str, Any], PcmSharedBuffer]:
     """Build a small JSON control dict and owning buffer for one input chunk."""
     buf = PcmSharedBuffer(array)
-    register(buf.name)
+    register(buf.name, buf)
     ctrl = {
         "type": "chunk",
         "seq": int(seq),
@@ -144,6 +151,8 @@ class PcmSharedBuffer:
         self._shape = tuple(int(x) for x in arr.shape)
         self._nbytes = int(arr.nbytes)
         self._owner = True
+        self._closed = False
+        self._close_lock = threading.Lock()
         self._shm = shared_memory.SharedMemory(create=True, size=self._nbytes)
         self._name = self._shm.name
         dst = np.ndarray(self._shape, dtype=np.float32, buffer=self._shm.buf)
@@ -155,9 +164,15 @@ class PcmSharedBuffer:
         inst._shape = tuple(int(x) for x in shape)
         inst._nbytes = int(nbytes)
         inst._owner = False
+        inst._closed = False
+        inst._close_lock = threading.Lock()
         inst._shm = shared_memory.SharedMemory(name=name)
         inst._name = name
         return inst
+
+    @property
+    def is_closed(self) -> bool:
+        return self._closed
 
     @property
     def name(self) -> str:
@@ -176,20 +191,23 @@ class PcmSharedBuffer:
         return np.array(src, copy=True)
 
     def close(self, *, unlink: Optional[bool] = None) -> None:
-        if unlink is None:
-            unlink = self._owner
-        try:
-            self._shm.close()
-        except FileNotFoundError:
-            pass
-        except Exception:
-            logger.debug("pcm_transport: buffer close failed (name=%s)", self._name, exc_info=True)
-        if unlink:
-            try:
-                self._shm.unlink()
-            except FileNotFoundError:
-                pass
-            except Exception:
-                logger.debug("pcm_transport: buffer unlink failed (name=%s)", self._name, exc_info=True)
-            with _REGISTRY_LOCK:
-                _REGISTRY.discard(self._name)
+        with self._close_lock:
+            if unlink is None:
+                unlink = self._owner
+            if not self._closed:
+                self._closed = True
+                try:
+                    self._shm.close()
+                except FileNotFoundError:
+                    pass
+                except Exception:
+                    logger.debug("pcm_transport: buffer close failed (name=%s)", self._name, exc_info=True)
+            if unlink:
+                try:
+                    self._shm.unlink()
+                except FileNotFoundError:
+                    pass
+                except Exception:
+                    logger.debug("pcm_transport: buffer unlink failed (name=%s)", self._name, exc_info=True)
+                with _REGISTRY_LOCK:
+                    _REGISTRY.pop(self._name, None)
