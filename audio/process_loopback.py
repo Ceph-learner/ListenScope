@@ -160,7 +160,7 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
                     elif hasattr(tap, "stop"):
                         tap.stop()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close ProcTap after start failure
                 self._cached_fmt = {}
                 self.queue.close()
                 self._stats.set_running(False)
@@ -174,7 +174,7 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
                 if isinstance(post_fmt, dict) and post_fmt:
                     self._cached_fmt = dict(post_fmt)
             except Exception:
-                pass
+                logger.debug("ProcTap post-start format query failed", exc_info=True)
 
             post_proc_specific = self._check_is_process_specific(tap)
             if post_proc_specific is not None:
@@ -315,7 +315,7 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
                             last_native_err = err
                             self._stats.set_error(f"底层 WASAPI 提示: {err}")
                     except Exception:
-                        pass
+                        logger.debug("ProcTap native get_last_error failed", exc_info=True)
 
                 if tap_obj is not None and not tap_running:
                     msg = (

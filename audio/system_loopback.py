@@ -234,7 +234,7 @@ def _probe_windows_default_render_endpoint_detailed(
             try:
                 ole32_to_uninit.CoUninitialize()
             except Exception:
-                pass
+                pass  # intentional cleanup: COM uninitialize after probe
 
 
 def _query_windows_default_render_endpoint(*, initialize_com: bool = True) -> Optional[tuple[str, str]]:
@@ -281,7 +281,7 @@ def get_portaudio_runtime_info() -> dict[str, Any]:
                 if ver_text.strip():
                     break
             except Exception:
-                pass
+                logger.debug("PortAudio version query failed", exc_info=True)
     if not ver_text.strip():
         fn_num = getattr(pyaudio, "get_portaudio_version", None)
         if callable(fn_num):
@@ -312,7 +312,7 @@ def get_portaudio_runtime_info() -> dict[str, Any]:
                     pyd_file = str(matches[0])
                     break
         except Exception:
-            pass
+            logger.debug("PortAudio pyd glob failed", exc_info=True)
     if pyd_file:
         try:
             p = Path(pyd_file).resolve()
@@ -320,7 +320,7 @@ def get_portaudio_runtime_info() -> dict[str, Any]:
             if p.is_file():
                 info["portaudio_pyd_size"] = int(p.stat().st_size)
         except Exception:
-            pass
+            logger.debug("PortAudio pyd stat failed", exc_info=True)
     return info
 
 
@@ -551,7 +551,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                     if out_name:
                         target_names.append(out_name)
             except Exception:
-                pass
+                logger.debug("Default WASAPI output device query failed", exc_info=True)
 
         pref = preferred_name.strip()
         if pref and pref not in target_names:
@@ -866,7 +866,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                         try:
                             pa.terminate()
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: terminate PortAudio after open failure
                         timing_entry["terminate_ms"] = round((time.perf_counter() - t_term) * 1000.0, 3)
                     timing_entry["total_ms"] = round((time.perf_counter() - attempt_t0) * 1000.0, 3)
                     timings.append(timing_entry)
@@ -906,16 +906,16 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
             try:
                 stream.stop_stream()
             except Exception:
-                pass
+                pass  # intentional cleanup: stop WASAPI stream
             try:
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close WASAPI stream
         if pa is not None:
             try:
                 pa.terminate()
             except Exception:
-                pass
+                pass  # intentional cleanup: terminate PortAudio
 
     def start(self) -> None:
         if self.is_running:
@@ -1053,7 +1053,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                 try:
                     ole32_to_uninit.CoUninitialize()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: COM uninitialize in reconnect waiter
 
     def _wait_interruptible(
         self,
@@ -1584,7 +1584,7 @@ def _run_probe_default_cli(seconds: float = 15.0) -> int:
             try:
                 ole32_to_uninit.CoUninitialize()
             except Exception:
-                pass
+                pass  # intentional cleanup: COM uninitialize in device switch helper
     return 0
 
 

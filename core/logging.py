@@ -24,6 +24,8 @@ _ACTIVE_LOG_DIR: Optional[Path] = None
 _PREV_QT_MSG_HANDLER: Any = None
 _QT_HANDLER_INSTALLED = False
 
+logger = logging.getLogger(__name__)
+
 
 def _qt_msg_handler(mode: Any, _ctx: Any, message: Any) -> None:
     """Module-level Qt message forwarder so C++ Qt hooks never depend on a local closure."""
@@ -39,7 +41,7 @@ def _qt_msg_handler(mode: Any, _ctx: Any, message: Any) -> None:
         elif mode == QtCore.QtMsgType.QtWarningMsg:
             qt_logger.warning("%s", msg_txt)
     except Exception:
-        pass
+        logger.debug("Qt message handler forwarding failed", exc_info=True)
 
 
 def resolve_log_dir(work_dir: Optional[Path | str] = None) -> Path:
@@ -77,7 +79,7 @@ def setup_application_file_logging(log_dir: Optional[Path | str] = None) -> Path
                 root_logger.removeHandler(_ACTIVE_FILE_HANDLER)
                 _ACTIVE_FILE_HANDLER.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close prior rotating log handler
             _ACTIVE_FILE_HANDLER = None
 
         handler = RotatingFileHandler(
@@ -130,7 +132,7 @@ def setup_application_file_logging(log_dir: Optional[Path | str] = None) -> Path
                 _PREV_QT_MSG_HANDLER = QtCore.qInstallMessageHandler(_qt_msg_handler)
                 _QT_HANDLER_INSTALLED = True
             except Exception:
-                pass
+                logger.debug("Qt log message handler install failed", exc_info=True)
 
         return log_file
 
@@ -145,7 +147,7 @@ def teardown_application_file_logging() -> None:
 
                 QtCore.qInstallMessageHandler(_PREV_QT_MSG_HANDLER)
             except Exception:
-                pass
+                pass  # intentional cleanup: restore previous Qt message handler
             _PREV_QT_MSG_HANDLER = None
             _QT_HANDLER_INSTALLED = False
         if _ACTIVE_FILE_HANDLER is not None:
@@ -154,7 +156,7 @@ def teardown_application_file_logging() -> None:
                 _ACTIVE_FILE_HANDLER.flush()
                 _ACTIVE_FILE_HANDLER.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close rotating log handler on teardown
             _ACTIVE_FILE_HANDLER = None
 
 

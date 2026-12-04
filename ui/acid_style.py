@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import dataclass
+import logging
 import math
 from pathlib import Path
 import sys
@@ -20,6 +21,8 @@ except Exception:  # pragma: no cover
 
 from core.appearance import Appearance
 from core.paths import get_bundle_root
+
+logger = logging.getLogger(__name__)
 
 
 def _is_qt_valid(obj: object) -> bool:
@@ -288,7 +291,7 @@ def acid_colormap_lut(kind: str, variant: str = "dark") -> np.ndarray:
                 _LUT_CACHE[key] = lut
                 return lut
         except Exception:
-            pass
+            logger.debug("inferno colormap LUT load failed", exc_info=True)
         stops = np.array([0.0, 0.25, 0.55, 0.80, 1.0], dtype=np.float32)
         colors = ["#000004", "#420A68", "#932667", "#DD513A", "#FCFFA4"]
         lut = pg.ColorMap(pos=stops, color=[pg.mkColor(c) for c in colors]).getLookupTable(0.0, 1.0, 256)
@@ -1326,7 +1329,7 @@ class MarqueeComboBox(QtWidgets.QComboBox):
         try:
             self.view().setTextElideMode(QtCore.Qt.TextElideMode.ElideNone)
         except Exception:
-            pass
+            logger.debug("combo view elide mode failed", exc_info=True)
 
     def _on_hover_intent(self) -> None:
         if self.isVisible() and self.underMouse():
@@ -1461,7 +1464,7 @@ class MarqueeComboBox(QtWidgets.QComboBox):
                     max_w = w
             view.setMinimumWidth(min(720, max_w))
         except Exception:
-            pass
+            logger.debug("combo popup width adjust failed", exc_info=True)
         super().showPopup()
 
     def paintEvent(self, event: QtGui.QPaintEvent) -> None:  # type: ignore[override]
@@ -2097,7 +2100,7 @@ class FramelessDialogChrome(QtCore.QObject):
                         self._win11_dwm_rounded = True
                         self._dialog.clearMask()
         except Exception:
-            pass
+            logger.debug("dialog DWM rounded corners failed", exc_info=True)
 
     def _update_rounded_mask(self) -> None:
         if not _is_qt_valid(self._dialog):
@@ -2234,7 +2237,7 @@ class FramelessDialogChrome(QtCore.QObject):
                                 if wh.startSystemResize(edges):
                                     return True
                             except Exception:
-                                pass
+                                logger.debug("dialog native resize start failed", exc_info=True)
                         self._resize_edges = edges
                         self._resize_start_global = event.globalPosition().toPoint()
                         self._resize_start_geom = QtCore.QRect(self._dialog.geometry())
@@ -2275,7 +2278,7 @@ class FramelessDialogChrome(QtCore.QObject):
                                 if wh.startSystemMove():
                                     return True
                             except Exception:
-                                pass
+                                logger.debug("dialog native move start failed", exc_info=True)
                         self._drag_offset = event.globalPosition().toPoint() - self._dialog.frameGeometry().topLeft()
                         return True
             elif etype == QtCore.QEvent.Type.MouseMove:
@@ -3854,7 +3857,7 @@ def apply_acid_plot_theme(
     try:
         plot.hideButtons()
     except Exception:
-        pass
+        logger.debug("plot hideButtons failed", exc_info=True)
     bg = p.hist_plot_bg if is_history else p.plot_bg
     axis_col = p.hist_plot_axis if is_history else p.plot_axis
     title_col = p.dock_ink if is_history else p.text_primary
@@ -3879,5 +3882,5 @@ def apply_acid_plot_theme(
                     color=axis_col,
                 )
         except Exception:
-            pass
+            logger.debug("plot axis label style failed", exc_info=True)
 
