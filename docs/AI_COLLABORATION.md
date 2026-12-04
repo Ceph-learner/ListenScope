@@ -96,3 +96,13 @@
 - **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
 - **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_ai_exceptions.py`：`6 passed in 0.03s`。
 - **下轮调度调整**：#71 其余模块（主窗口、分轨、音频）还要单独 PR。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 音频与分轨静默异常（实现 → 复审）
+
+- **任务范围**：`streaming/live_separator.py`、`streaming/benchmark.py`、`audio/playback.py`、`audio/system_loopback.py`、`audio/process_loopback.py`、`core/logging.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：清理类保留 pass，其余改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：把测试里 `core/logging.py` 改成按文件名 `logging.py` 断言，否则 `exc_info=True` 会被跳过。证据提交 `c40fc182d31c8c3796a4566e910281bcbeba0b07`。
+- **建议采纳与误报**：测试文件名写错会漏检日志，已改。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`11 passed, 1 skipped in 0.06s`。跳过的是 `playback.py`，该文件这一轮全是清理类。
+- **下轮调度调整**：#71 还剩 `ui/main_window.py`、`main.py`、`ui/acid_style.py` 等。
