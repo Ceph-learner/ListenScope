@@ -136,3 +136,13 @@
 - **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
 - **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_rest_exceptions.py`：`36 passed in 0.39s`。
 - **下轮调度调整**：#71 的四块合进 main 后，产品代码里的 pass-only `except Exception` 应只剩注明清理的。再做下一条独立 issue。
+
+## 2026-12-03｜Issue #72 P3-ARCH-2（拆分超大类与超长函数）
+
+- **任务范围**：Issue #72 — 从控制层/UI 拆出 Qt-free 服务、`_build_*` 区块方法与 QSS 分段；保持 settings schema、内存阈值、单 Worker 与手动「换歌重置」行为不变；并按核对意见移除 `_on_start_ai_separation` 中重复的 `can_start_ai_job` 前置检查，恢复 `submit_job()` 作为唯一资源准入判断源头。
+- **模型**：`composer-2.5`
+- **建议采纳**：按计划拆分 `export_service` / `track_monitor_service` / `ai_job_orchestrator`；`_acid_controls_qss` 三段拼接后 offscreen 对照原 QSS 长度一致。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_arch2_services.py` + 指定 theme/UX 用例验证通过；
+  - **未在 Windows 11 目标机验证本拆分。**
+- **下轮**：目标机复测 SMTC 曲目监测与 AI 分轨拒批文案；全量 pytest 视 CI 调度。

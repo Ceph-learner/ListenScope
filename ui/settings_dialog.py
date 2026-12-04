@@ -764,6 +764,127 @@ class SettingsDialog(QtWidgets.QDialog):
         env_layout.setContentsMargins(0, 4, 0, 0)
         env_layout.setSpacing(14)
 
+        self._build_ai_environment_section(
+            env_layout,
+            ai_python_executable=ai_python_executable,
+            midi_python_executable=midi_python_executable,
+        )
+        env_layout.addStretch(1)
+
+        self._add_page("midi", env_tab, scroll=True)
+
+        btns = QtWidgets.QDialogButtonBox(
+            QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        btns.accepted.connect(self._on_accept)
+        btns.rejected.connect(self.reject)
+        save = btns.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+        save.setText("保存设置")
+        save.setObjectName("settingsSave")
+        save.setAutoDefault(False)
+        save.setDefault(False)
+        btns.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        root.addWidget(btns)
+
+        self._orig_limits = resource_limits
+        self._orig_ai_cfg = ai_config
+        install_focus_animations(self)
+        self.apply_skin(appearance, acid_variant=self._acid_variant or "", _translate=False)
+        self._sync_bootstrap_ui(self._bootstrap_mgr.snapshot())
+        self.open_category("appearance")
+
+    @staticmethod
+    def _icon_color(appearance: Appearance, acid_variant: Optional[str]) -> str:
+        if acid_variant == "light":
+            return get_acid_palette("light").accent_strong
+        if acid_variant == "dark":
+            return get_acid_palette("dark").accent
+        _, _, accent = appearance.effective_colors(system_is_dark=detect_system_is_dark())
+        return accent
+
+    def apply_skin(
+        self,
+        appearance: Appearance,
+        *,
+        acid_variant: Optional[str] = None,
+        _translate: bool = True,
+    ) -> None:
+        self._appearance = appearance
+        self._updated_appearance = appearance
+        if acid_variant is not None:
+            self._acid_variant = acid_variant or None
+        else:
+            self._acid_variant = resolve_acid_variant(
+                appearance,
+                system_is_dark=detect_system_is_dark(),
+            )
+        icon_color = self._icon_color(appearance, self._acid_variant)
+        for key, btn in self._category_buttons.items():
+            btn.setIcon(QtGui.QIcon(_category_icon(key, color=icon_color)))
+        if hasattr(self, "bootstrap_progress"):
+            if self._acid_variant in ("light", "dark"):
+                p = get_acid_palette(self._acid_variant)
+                self.bootstrap_progress.set_theme_colors(
+                    accent=p.accent,
+                    accent_hi=p.accent_secondary,
+                    shell_bg=p.bg_code,
+                    shell_border=p.border_strong,
+                    empty_cell=p.bg_elevated,
+                    text_fg=p.text_primary,
+                    is_acid=True,
+                )
+            else:
+                mode = appearance.resolve_theme_mode(system_is_dark=detect_system_is_dark())
+                bg, fg, accent = appearance.effective_colors(system_is_dark=detect_system_is_dark())
+                is_l = mode == "light"
+                self.bootstrap_progress.set_theme_colors(
+                    accent=accent,
+                    accent_hi=QtGui.QColor(accent).lighter(135).name(),
+                    shell_bg=bg,
+                    shell_border="#CBD5E1" if is_l else "#475569",
+                    empty_cell="#E2E8F0" if is_l else "#1E293B",
+                    text_fg=fg,
+                    is_acid=False,
+                )
+        if hasattr(self, "_chrome"):
+            if self._acid_variant in ("light", "dark"):
+                p = get_acid_palette(self._acid_variant)
+                self._chrome.sync_colors(p.text_secondary, "#FFFFFF")
+            else:
+                _, fg, _ = appearance.effective_colors(system_is_dark=detect_system_is_dark())
+                self._chrome.sync_colors(fg, "#FFFFFF")
+            self._chrome.apply_frameless(bool(appearance.frameless))
+        if self.parent() is None:
+            if self._acid_variant in ("light", "dark"):
+                self.setStyleSheet(acid_stylesheet(appearance, self._acid_variant))
+            else:
+                self.setStyleSheet("")
+        if hasattr(self, "_theme_summary"):
+            self.update_appearance_summary(appearance, _translate=_translate)
+        if _translate:
+            translate_widget_tree(self, appearance.language)
+
+    def _add_page(self, key: str, widget: QtWidgets.QWidget, *, scroll: bool = False) -> None:
+        if scroll:
+            widget.setObjectName("settingsScrollPage")
+            area = QtWidgets.QScrollArea()
+            area.setObjectName("settingsScrollArea")
+            area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+            area.setWidgetResizable(True)
+            area.viewport().setAutoFillBackground(False)
+            area.setWidget(widget)
+            widget.setAutoFillBackground(False)
+            widget = area
+        self._page_map[key] = widget
+        self._pages.addWidget(widget)
+
+    def _build_ai_environment_section(
+        self,
+        env_layout: QtWidgets.QVBoxLayout,
+        *,
+        ai_python_executable: str,
+        midi_python_executable: str,
+    ) -> None:
         bootstrap_group = QtWidgets.QGroupBox("TURNKEY BOOTSTRAP // 零配置集成、本机 PyTorch 扫描与一键修复")
         bootstrap_layout = QtWidgets.QVBoxLayout(bootstrap_group)
         bootstrap_layout.setSpacing(6)
@@ -949,9 +1070,7 @@ class SettingsDialog(QtWidgets.QDialog):
             section.addRow(controls)
             section.addRow(feedback)
             env_layout.addWidget(group)
-        env_layout.addStretch(1)
 
-        self._add_page("midi", env_tab, scroll=True)
 
         btns = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
@@ -962,101 +1081,6 @@ class SettingsDialog(QtWidgets.QDialog):
         save.setText("保存设置")
         save.setObjectName("settingsSave")
         save.setAutoDefault(False)
-        save.setDefault(False)
-        btns.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel).setText("取消")
-        root.addWidget(btns)
-
-        self._orig_limits = resource_limits
-        self._orig_ai_cfg = ai_config
-        install_focus_animations(self)
-        self.apply_skin(appearance, acid_variant=self._acid_variant or "", _translate=False)
-        self._sync_bootstrap_ui(self._bootstrap_mgr.snapshot())
-        self.open_category("appearance")
-
-    @staticmethod
-    def _icon_color(appearance: Appearance, acid_variant: Optional[str]) -> str:
-        if acid_variant == "light":
-            return get_acid_palette("light").accent_strong
-        if acid_variant == "dark":
-            return get_acid_palette("dark").accent
-        _, _, accent = appearance.effective_colors(system_is_dark=detect_system_is_dark())
-        return accent
-
-    def apply_skin(
-        self,
-        appearance: Appearance,
-        *,
-        acid_variant: Optional[str] = None,
-        _translate: bool = True,
-    ) -> None:
-        self._appearance = appearance
-        self._updated_appearance = appearance
-        if acid_variant is not None:
-            self._acid_variant = acid_variant or None
-        else:
-            self._acid_variant = resolve_acid_variant(
-                appearance,
-                system_is_dark=detect_system_is_dark(),
-            )
-        icon_color = self._icon_color(appearance, self._acid_variant)
-        for key, btn in self._category_buttons.items():
-            btn.setIcon(QtGui.QIcon(_category_icon(key, color=icon_color)))
-        if hasattr(self, "bootstrap_progress"):
-            if self._acid_variant in ("light", "dark"):
-                p = get_acid_palette(self._acid_variant)
-                self.bootstrap_progress.set_theme_colors(
-                    accent=p.accent,
-                    accent_hi=p.accent_secondary,
-                    shell_bg=p.bg_code,
-                    shell_border=p.border_strong,
-                    empty_cell=p.bg_elevated,
-                    text_fg=p.text_primary,
-                    is_acid=True,
-                )
-            else:
-                mode = appearance.resolve_theme_mode(system_is_dark=detect_system_is_dark())
-                bg, fg, accent = appearance.effective_colors(system_is_dark=detect_system_is_dark())
-                is_l = mode == "light"
-                self.bootstrap_progress.set_theme_colors(
-                    accent=accent,
-                    accent_hi=QtGui.QColor(accent).lighter(135).name(),
-                    shell_bg=bg,
-                    shell_border="#CBD5E1" if is_l else "#475569",
-                    empty_cell="#E2E8F0" if is_l else "#1E293B",
-                    text_fg=fg,
-                    is_acid=False,
-                )
-        if hasattr(self, "_chrome"):
-            if self._acid_variant in ("light", "dark"):
-                p = get_acid_palette(self._acid_variant)
-                self._chrome.sync_colors(p.text_secondary, "#FFFFFF")
-            else:
-                _, fg, _ = appearance.effective_colors(system_is_dark=detect_system_is_dark())
-                self._chrome.sync_colors(fg, "#FFFFFF")
-            self._chrome.apply_frameless(bool(appearance.frameless))
-        if self.parent() is None:
-            if self._acid_variant in ("light", "dark"):
-                self.setStyleSheet(acid_stylesheet(appearance, self._acid_variant))
-            else:
-                self.setStyleSheet("")
-        if hasattr(self, "_theme_summary"):
-            self.update_appearance_summary(appearance, _translate=_translate)
-        if _translate:
-            translate_widget_tree(self, appearance.language)
-
-    def _add_page(self, key: str, widget: QtWidgets.QWidget, *, scroll: bool = False) -> None:
-        if scroll:
-            widget.setObjectName("settingsScrollPage")
-            area = QtWidgets.QScrollArea()
-            area.setObjectName("settingsScrollArea")
-            area.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-            area.setWidgetResizable(True)
-            area.viewport().setAutoFillBackground(False)
-            area.setWidget(widget)
-            widget.setAutoFillBackground(False)
-            widget = area
-        self._page_map[key] = widget
-        self._pages.addWidget(widget)
 
     @staticmethod
     def _environment_actions(browse: QtWidgets.QPushButton, verify: QtWidgets.QPushButton) -> QtWidgets.QHBoxLayout:

@@ -67,7 +67,9 @@ from audio.system_loopback import (
     WasapiSystemLoopbackBackend,
     get_portaudio_runtime_info,
 )
+from core.ai_job_orchestrator import decide_ai_launch
 from core.bootstrap_manager import get_bootstrap_manager
+from core.export_service import plan_ab_export
 from core.config import AIConfig, AnalysisConfig, AudioConfig, ResourceLimits
 from core.diagnostics import export_diagnostic_bundle
 from core.logging import (
@@ -84,6 +86,7 @@ from core.media_session import (
     WindowsMediaSessionReader,
     is_python_winrt_smtc_available,
 )
+from core.track_monitor_service import TrackMonitorService
 from core.models import (
     AIJobProgress,
     AIJobRequest,
@@ -402,8 +405,7 @@ class ListenScopeController:
         self._auto_reset_on_track_change = bool(saved_settings.auto_reset_on_track_change)
         self._auto_track_reset_count = 0
         self._track_tracker = TrackChangeTracker(confirm_polls=2)
-        self._track_monitor_stop = threading.Event()
-        self._track_monitor_thread: Optional[threading.Thread] = None
+        self._track_monitor_svc = TrackMonitorService(self._track_tracker)
         self._track_target_process: Optional[str] = None
         self._last_ai_request: Optional[AIJobRequest] = None
         self._latest_deep_report: Optional[StemDeepAnalysisReport] = None
@@ -729,24 +731,15 @@ class ListenScopeController:
             self.window.chroma_widget.sync_auto_reset_ui(track_status_text=msg)
             return
 
-        stop_event = threading.Event()
-        self._track_monitor_stop = stop_event
         self.window.chroma_widget.sync_auto_reset_ui(
             track_status_text=f"曲目监测 (SMTC/{backend_name}): 正在等待 {target_process_name or '播放会话'} 元数据..."
         )
-        self._track_monitor_thread = threading.Thread(
-            target=self._track_monitor_loop,
-            args=(target_process_name, stop_event),
-            name="ListenScope-SmtcTrackWatch",
-            daemon=True,
-        )
-        self._track_monitor_thread.start()
+        reader = WindowsMediaSessionReader()
+        self._track_monitor_svc.start(target_process_name, reader, self._enqueue_track_decision)
 
     def _stop_track_monitor(self) -> None:
-        self._track_monitor_stop.set()
-        if self._track_monitor_thread is not None and self._track_monitor_thread.is_alive():
-            self._track_monitor_thread.join(timeout=1.5)
-        self._track_monitor_thread = None
+        self._track_monitor_svc.request_stop()
+        self._track_monitor_svc.join(timeout=1.5)
         self._track_target_process = None
         while True:
             try:
@@ -765,35 +758,6 @@ class ListenScopeController:
                 self._ui_track_decision_q.put_nowait(decision)
             except Exception:
                 logger.debug("track decision queue resize failed", exc_info=True)
-
-    def _track_monitor_loop(
-        self,
-        _target_process_name: Optional[str],
-        stop_event: Optional[threading.Event] = None,
-    ) -> None:
-        ev = stop_event if stop_event is not None else self._track_monitor_stop
-        reader = WindowsMediaSessionReader()
-        last_status_key: Optional[tuple[Any, ...]] = None
-        try:
-            while not ev.is_set() and not getattr(self, "_shutdown_done", False):
-                snaps, _backend = reader.query_sessions()
-                decision = self._track_tracker.update(snaps)
-                cur_sess = decision.selected_session
-                key = (
-                    decision.triggered_reset,
-                    decision.reason,
-                    decision.active_track.title_norm if decision.active_track else "",
-                    decision.active_track.artist_norm if decision.active_track else "",
-                    cur_sess.playback_status if cur_sess else "",
-                    decision.pending_count,
-                )
-                if decision.triggered_reset or key != last_status_key:
-                    last_status_key = key
-                    self._enqueue_track_decision(decision)
-                if ev.wait(1.0):
-                    break
-        finally:
-            reader.close()
 
     def process_media_session_snapshots(
         self,
@@ -1111,15 +1075,24 @@ class ListenScopeController:
                 logger.exception("Error in deferred UI callback")
 
     def _on_export_ab_wav(self, out_path: str) -> None:
-        if not out_path:
-            return
-        if self.ring_buffer.available_seconds < 0.2:
-            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足，请先捕获或导入本地音频。")
+        with self._io_lock:
+            export_busy = self._io_busy_flags["export_ab"]
+        a_frame, b_frame = self.ab_player.loop_range
+        export_plan = plan_ab_export(
+            out_path=out_path,
+            available_seconds=float(self.ring_buffer.available_seconds),
+            export_busy=export_busy,
+            loop_start=a_frame,
+            loop_end=b_frame,
+            speed=float(self.ab_player.speed),
+            include_metronome=bool(self.metronome.overlay_enabled),
+            bpm=float(self.metronome.bpm),
+        )
+        if not export_plan.proceed:
+            if export_plan.refuse_message:
+                self.window.show_banner_message(export_plan.refuse_message)
             return
         with self._io_lock:
-            if self._io_busy_flags["export_ab"]:
-                self.window.show_banner_message("正在导出 A/B 片段，请稍候...")
-                return
             self._io_busy_flags["export_ab"] = True
         if self.ab_player.loop_range[1] <= self.ab_player.loop_range[0]:
             self.ab_player.select_recent_seconds(min(30.0, self.ring_buffer.available_seconds))
@@ -1129,6 +1102,7 @@ class ListenScopeController:
         bpm = float(self.metronome.bpm)
         beats_per_bar = int(self.metronome.beats_per_bar)
         met_vol = float(self.metronome.volume)
+        tag_txt = export_plan.tag_suffix
         self.window.show_banner_message("正在后台流式导出 A/B 片段 WAV...")
 
         def _worker() -> None:
@@ -1143,12 +1117,6 @@ class ListenScopeController:
                     beats_per_bar=beats_per_bar,
                     metronome_volume=met_vol,
                 )
-                tags: list[str] = []
-                if abs(spd - 1.0) >= 1e-3:
-                    tags.append(f"{spd:.2f}x不变调")
-                if inc_met:
-                    tags.append(f"节拍器{bpm:.0f}BPM")
-                tag_txt = f" | {'+'.join(tags)}" if tags else ""
                 msg = f"✅ 已流式导出 A/B 片段 WAV ({dur:.2f}s{tag_txt}): {saved}"
             except Exception as exc:
                 msg = f"导出 A/B 片段失败: {exc}"
@@ -1349,9 +1317,11 @@ class ListenScopeController:
 
     def _on_start_ai_separation(self, stem_mode: str, model_id: str, segment: int, use_gpu: bool) -> None:
         ai_logger = logging.getLogger(__name__)
-        if self.live_separator.is_active or self.live_separator.is_starting:
+        live_active = self.live_separator.is_active or self.live_separator.is_starting
+        launch_ok, launch_msg = decide_ai_launch(live_separator_active=live_active)
+        if not launch_ok:
             ai_logger.warning("ai launch rejected reason=live_separator_active stem_mode=%s", stem_mode)
-            self.window.show_banner_message("请先停止实验性近实时分轨，系统禁止并行运行多个人工智能分轨任务。", tone="warn")
+            self.window.show_banner_message(launch_msg, tone="warn")
             return
         if self.ring_buffer.available_seconds < 0.5:
             ai_logger.warning(
@@ -2672,8 +2642,8 @@ class ListenScopeController:
 
         if hasattr(self, "_res_stop_event"):
             self._res_stop_event.set()
-        if hasattr(self, "_track_monitor_stop") and self._track_monitor_stop is not None:
-            self._track_monitor_stop.set()
+        if hasattr(self, "_track_monitor_svc"):
+            self._track_monitor_svc.request_stop()
         self._probe_seq += 1
         try:
             get_bootstrap_manager().completed.disconnect(self._on_bootstrap_completed)
