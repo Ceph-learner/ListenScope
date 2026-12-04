@@ -69,14 +69,11 @@ def test_plan_ab_export_refusals_and_success_tag() -> None:
 
 
 def test_decide_ai_launch_gates() -> None:
-    ok, msg = decide_ai_launch(live_separator_active=False, resource_allowed=True, resource_reason="")
+    ok, msg = decide_ai_launch(live_separator_active=False)
     assert ok and msg == ""
 
-    ok, msg = decide_ai_launch(live_separator_active=True, resource_allowed=True, resource_reason="")
+    ok, msg = decide_ai_launch(live_separator_active=True)
     assert not ok and "近实时分轨" in msg
-
-    ok, msg = decide_ai_launch(live_separator_active=False, resource_allowed=False, resource_reason="RAM low")
-    assert not ok and msg == "RAM low"
 
 
 class _FakeReader:
@@ -228,10 +225,6 @@ def _make_start_ai_controller(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Controller pre-checks can_start_ai_job before submit_job(), inverting higher-priority gate order",
-)
 def test_start_ai_separation_preserves_submit_job_precedence_and_cleans_task_dir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -260,10 +253,6 @@ def test_start_ai_separation_preserves_submit_job_precedence_and_cleans_task_dir
         ctx.cleanup()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Controller calls can_start_ai_job once before submit_job(), duplicating resource gate sampling",
-)
 def test_start_ai_separation_calls_resource_gate_once_and_cleans_up_on_reject(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

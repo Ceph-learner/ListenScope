@@ -1318,14 +1318,9 @@ class ListenScopeController:
     def _on_start_ai_separation(self, stem_mode: str, model_id: str, segment: int, use_gpu: bool) -> None:
         ai_logger = logging.getLogger(__name__)
         live_active = self.live_separator.is_active or self.live_separator.is_starting
-        launch_ok, launch_msg = decide_ai_launch(
-            live_separator_active=live_active,
-            resource_allowed=True,
-            resource_reason="",
-        )
+        launch_ok, launch_msg = decide_ai_launch(live_separator_active=live_active)
         if not launch_ok:
-            if live_active:
-                ai_logger.warning("ai launch rejected reason=live_separator_active stem_mode=%s", stem_mode)
+            ai_logger.warning("ai launch rejected reason=live_separator_active stem_mode=%s", stem_mode)
             self.window.show_banner_message(launch_msg, tone="warn")
             return
         if self.ring_buffer.available_seconds < 0.5:
@@ -1373,37 +1368,6 @@ class ListenScopeController:
             chunk_seconds=self.ai_config.long_audio_chunk_seconds,
             use_mock_backend=self.use_mock_ai_for_demo,
         )
-        require_gpu = bool(use_gpu and not self.use_mock_ai_for_demo)
-        gpu_ready = self.hardware_report.gpu_ai_ready
-        gpu_block = self.hardware_report.gpu_ai_block_reason
-        resource_allowed, resource_reason = self.resource_manager.can_start_ai_job(
-            stem_mode=stem_mode,
-            require_gpu=require_gpu,
-            gpu_ai_ready=gpu_ready,
-            gpu_block_reason=gpu_block,
-        )
-        launch_ok, launch_msg = decide_ai_launch(
-            live_separator_active=live_active,
-            resource_allowed=resource_allowed,
-            resource_reason=resource_reason,
-        )
-        if not launch_ok:
-            shutil.rmtree(task_dir, ignore_errors=True)
-            if live_active:
-                ai_logger.warning("ai launch rejected reason=live_separator_active stem_mode=%s", stem_mode)
-            else:
-                ai_logger.warning(
-                    "ai launch rejected reason=resource_blocked stem_mode=%s detail=%s",
-                    stem_mode,
-                    launch_msg,
-                )
-            self.window.ai_status_badge.setText("AI: Blocked")
-            self.window.mixer_widget.job_progress.setValue(0)
-            from core.i18n import set_i18n_text
-            set_i18n_text(self.window.mixer_widget.job_status_lbl, f"❌ 拒绝启动 AI 分轨: {launch_msg}")
-            self._refresh_resource_ui_now()
-            self.window.show_banner_message(f"拒绝启动 AI 分轨: {launch_msg}", tone="warn")
-            return
         ok, msg = self.ai_job_manager.submit_job(req)
         if not ok:
             shutil.rmtree(task_dir, ignore_errors=True)

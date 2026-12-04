@@ -8,15 +8,8 @@ _LIVE_SEPARATOR_BLOCK_MSG = (
 )
 
 
-def decide_ai_launch(
-    *,
-    live_separator_active: bool,
-    resource_allowed: bool,
-    resource_reason: str,
-) -> tuple[bool, str]:
-    """Return (allowed, user_facing_or_log_message)."""
+def decide_ai_launch(*, live_separator_active: bool) -> tuple[bool, str]:
+    """Return (allowed, user_facing_message) for controller-level live-separator exclusion."""
     if live_separator_active:
         return False, _LIVE_SEPARATOR_BLOCK_MSG
-    if not resource_allowed:
-        return False, resource_reason
     return True, ""
