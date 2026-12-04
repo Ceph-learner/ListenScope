@@ -483,7 +483,7 @@ async def _async_query_winrt_sessions(wmc: Any, backend_name: str) -> list[Media
                 artist = normalize_track_text(getattr(props, "artist", ""))
                 album = normalize_track_text(getattr(props, "album_title", ""))
         except Exception:
-            pass
+            logger.debug("WinRT media properties read failed", exc_info=True)
 
         pos_sec: Optional[float] = None
         dur_sec: Optional[float] = None
@@ -498,7 +498,7 @@ async def _async_query_winrt_sessions(wmc: Any, backend_name: str) -> list[Media
                 if end_s is not None and end_s > start_s:
                     dur_sec = round(end_s - start_s, 3)
         except Exception:
-            pass
+            logger.debug("WinRT timeline properties read failed", exc_info=True)
 
         is_cur = False
         if cur_sess is not None:
@@ -562,7 +562,7 @@ class WindowsMediaSessionReader:
             try:
                 self._loop.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close WinRT asyncio loop
         self._loop = None
 
 

@@ -116,3 +116,13 @@
 - **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
 - **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_ui_exceptions.py`：`6 passed in 0.11s`。
 - **下轮调度调整**：#71 还剩零散模块（core、separation、scripts）。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 其余模块静默异常（实现 → 复审）
+
+- **任务范围**：不在 #129/#130/#131 里的产品代码。不含 tests。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：15 处清理保留，26 处改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：确认 `core/version.py` 失败后仍回退版本号；PyInstaller spec 的收集失败只记日志。证据提交 `d4ca026306215eeb6258fdabd8831804f4341293`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_rest_exceptions.py`：`36 passed in 0.39s`。
+- **下轮调度调整**：#71 的四块合进 main 后，产品代码里的 pass-only `except Exception` 应只剩注明清理的。再做下一条独立 issue。
