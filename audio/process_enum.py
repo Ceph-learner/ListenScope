@@ -105,7 +105,7 @@ def _enumerate_windows_wasapi_sessions() -> list[AudioProcessInfo]:
             try:
                 comtypes.CoUninitialize()
             except Exception:
-                pass
+                pass  # intentional cleanup: CoUninitialize COM
 
     results = list(by_pid.values())
     state_rank = {"active": 0, "inactive": 1, "expired": 2, "unknown": 3}

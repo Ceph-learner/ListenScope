@@ -407,12 +407,12 @@ class AIJobManager:
                                 except queue.Full:
                                     pass
                 except Exception:
-                    pass
+                    logger.debug("AI worker stdout reader failed", exc_info=True)
                 finally:
                     try:
                         pipe.close()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close stdout pipe
 
             def _read_stderr() -> None:
                 pipe = proc.stderr
@@ -424,12 +424,12 @@ class AIJobManager:
                         if text:
                             self._subproc_stderr_tail.append(text[-400:])
                 except Exception:
-                    pass
+                    logger.debug("AI worker stderr drain failed", exc_info=True)
                 finally:
                     try:
                         pipe.close()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close stderr pipe
 
             self._subproc_reader_thread = threading.Thread(
                 target=_read_stdout,
@@ -479,12 +479,12 @@ class AIJobManager:
             try:
                 self._cancel_event.set()
             except Exception:
-                pass
+                logger.debug("Failed to signal worker cancel event", exc_info=True)
         if self._cancel_flag_path is not None:
             try:
                 self._cancel_flag_path.write_text("cancel", encoding="utf-8")
             except Exception:
-                pass
+                logger.debug("Failed to write worker cancel flag file", exc_info=True)
 
     @staticmethod
     def _terminate_process_tree(pid: Optional[int], grace_timeout: float = 0.6) -> None:
@@ -502,7 +502,7 @@ class AIJobManager:
             try:
                 p.terminate()
             except Exception:
-                pass
+                pass  # intentional cleanup: terminate process in tree
         try:
             _gone, alive = psutil.wait_procs(targets, timeout=max(0.1, grace_timeout))
         except Exception:
@@ -511,12 +511,12 @@ class AIJobManager:
             try:
                 p.kill()
             except Exception:
-                pass
+                pass  # intentional cleanup: kill stubborn process in tree
         if alive:
             try:
                 psutil.wait_procs(alive, timeout=0.4)
             except Exception:
-                pass
+                pass  # intentional cleanup: wait for killed processes
 
     def _terminate_workers_only(self, grace_timeout: float) -> None:
         self._signal_worker_cancel()
@@ -531,13 +531,13 @@ class AIJobManager:
                 try:
                     proc.terminate()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: terminate spawn worker
                 proc.join(timeout=0.3)
             if proc.is_alive():
                 try:
                     proc.kill()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: kill spawn worker
                 proc.join(timeout=0.4)
             else:
                 proc.join(timeout=0.2)
@@ -556,13 +556,13 @@ class AIJobManager:
                             sub.kill()
                             sub.wait(timeout=0.4)
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: kill subprocess after failed terminate
             for pipe in (sub.stdout, sub.stderr):
                 if pipe is not None:
                     try:
                         pipe.close()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close subprocess pipe
             self._subproc = None
 
         if self._subproc_reader_thread is not None and self._subproc_reader_thread.is_alive():
@@ -578,13 +578,13 @@ class AIJobManager:
                 while True:
                     self._msg_queue.get_nowait()
             except Exception:
-                pass
+                pass  # intentional cleanup: drain IPC message queue
             close_fn = getattr(self._msg_queue, "close", None)
             if callable(close_fn):
                 try:
                     close_fn()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close IPC message queue
         self._msg_queue = None
         self._cancel_event = None
         self._cancel_flag_path = None
@@ -593,7 +593,7 @@ class AIJobManager:
             try:
                 self._subproc_tmp.cleanup()
             except Exception:
-                pass
+                pass  # intentional cleanup: remove subprocess temp dir
             self._subproc_tmp = None
 
     def _terminate_and_cleanup_ipc(self, grace_timeout: float) -> None:

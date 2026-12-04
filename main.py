@@ -20,6 +20,8 @@ from typing import Any, Literal, Optional
 import uuid
 import wave
 
+logger = logging.getLogger(__name__)
+
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -28,6 +30,7 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from core.paths import (
+    default_export_dir,
     default_work_dir,
     ensure_current_process_in_kill_job,
     get_bundle_root,
@@ -135,7 +138,7 @@ def _discover_ai_python_executable(*, allow_broad_scan: bool = True) -> Optional
                 if cur_resolved is not None and cand.resolve() == cur_resolved:
                     continue
             except Exception:
-                pass
+                logger.debug("skip current python in AI discovery resolve", exc_info=True)
             return str(cand)
     if allow_broad_scan:
         scanned = scan_local_pytorch_installations(tuple(roots), timeout_per_env_sec=2.5)
@@ -177,7 +180,7 @@ def _discover_midi_python_executable() -> Optional[str]:
                 if cur_resolved is not None and cand.resolve() == cur_resolved:
                     continue
             except Exception:
-                pass
+                logger.debug("skip current python in MIDI discovery resolve", exc_info=True)
             return str(cand)
     return None
 
@@ -336,6 +339,24 @@ class ListenScopeController:
         )
         self.perf_logger = PerformanceLogger(log_dir=self.work_dir / "logs" / "performance")
 
+        def _startup_storage_janitor() -> None:
+            try:
+                from core.storage_janitor import StorageJanitor
+
+                StorageJanitor.sweep(
+                    work_dir=self.work_dir,
+                    export_dir=default_export_dir(),
+                    performance_log_dir=self.work_dir / "logs" / "performance",
+                )
+            except Exception:
+                logging.getLogger(__name__).debug("Startup storage janitor failed", exc_info=True)
+
+        threading.Thread(
+            target=_startup_storage_janitor,
+            name="ListenScope-StorageJanitor",
+            daemon=True,
+        ).start()
+
         self.ai_job_manager = AIJobManager(
             self.resource_manager,
             ai_config=self.ai_config,
@@ -460,7 +481,7 @@ class ListenScopeController:
                 try:
                     self._latest_rsnap = self.resource_manager.sample()
                 except Exception:
-                    pass
+                    logger.debug("background resource sample failed", exc_info=True)
                 self._res_stop_event.wait(1.2)
 
         threading.Thread(
@@ -664,7 +685,7 @@ class ListenScopeController:
             try:
                 backend.stop()
             except Exception:
-                pass
+                pass  # intentional cleanup: stop capture backend
         if self._drain_thread is not None and self._drain_thread.is_alive():
             self._drain_thread.join(timeout=2.0)
         self._drain_thread = None
@@ -736,7 +757,7 @@ class ListenScopeController:
                 self._ui_track_decision_q.get_nowait()
                 self._ui_track_decision_q.put_nowait(decision)
             except Exception:
-                pass
+                logger.debug("track decision queue resize failed", exc_info=True)
 
     def process_media_session_snapshots(
         self,
@@ -2205,7 +2226,7 @@ class ListenScopeController:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except Exception:
-            pass
+            logger.debug("save settings before update apply failed", exc_info=True)
 
         try:
             if install_kind == "installer":
@@ -2235,7 +2256,7 @@ class ListenScopeController:
                         tone="warn",
                     )
                 except Exception:
-                    pass
+                    logger.debug("update failure banner failed", exc_info=True)
             return False
 
         self.shutdown()
@@ -2243,7 +2264,7 @@ class ListenScopeController:
             try:
                 self.window.force_quit()
             except Exception:
-                pass
+                pass  # intentional cleanup: force quit after update apply
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.quit()
@@ -2296,7 +2317,7 @@ class ListenScopeController:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except Exception:
-            pass
+            logger.debug("save settings before restart failed", exc_info=True)
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
         restart_cwd = str(self.work_dir.parent if self.work_dir.name == "workspace_outputs" else os.getcwd())
         child_env = os.environ.copy()
@@ -2309,14 +2330,14 @@ class ListenScopeController:
                 try:
                     self.window.show_banner_message("重启失败，请手动重新打开", tone="warn")
                 except Exception:
-                    pass
+                    logger.debug("restart failure banner failed", exc_info=True)
             return
         self.shutdown()
         if hasattr(self, "window") and self.window is not None:
             try:
                 self.window.force_quit()
             except Exception:
-                pass
+                pass  # intentional cleanup: force quit after restart launch
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.quit()
@@ -2667,13 +2688,13 @@ class ListenScopeController:
         try:
             get_bootstrap_manager().cancel()
         except Exception:
-            pass
+            logger.debug("bootstrap cancel during shutdown failed", exc_info=True)
         if getattr(self, "_practice_dirty", False) and hasattr(self, "window") and self.window is not None:
             try:
                 save_settings(self._build_persisted_settings(), self._settings_path)
                 self._practice_dirty = False
             except Exception:
-                pass
+                logger.debug("save practice settings during shutdown failed", exc_info=True)
         if hasattr(self, "_timer"):
             self._timer.stop()
         _run_bounded("previews", lambda: (self._stop_drum_preview(), self._stop_chord_preview()), max_timeout_s=0.15)
@@ -2698,7 +2719,7 @@ class ListenScopeController:
             try:
                 self.window.prepare_for_shutdown()
             except Exception:
-                pass
+                pass  # intentional cleanup: main window prepare_for_shutdown
             self.window.deleteLater()
 
 
@@ -2746,7 +2767,7 @@ def _run_loopback_smoke(json_path: str) -> int:
                     Path(str(_sounddevice_data.__file__)).resolve().parent / "portaudio-binaries" / "libportaudio64bit.dll",
                 )
         except Exception:
-            pass
+            logger.debug("optional sounddevice data import failed", exc_info=True)
         for sd_cand in sd_candidates:
             try:
                 if sd_cand.is_file():
@@ -2755,7 +2776,7 @@ def _run_loopback_smoke(json_path: str) -> int:
                     sounddevice_dll_size = int(resolved.stat().st_size)
                     break
             except Exception:
-                pass
+                logger.debug("loopback smoke sounddevice DLL probe failed", exc_info=True)
 
         backend = WasapiSystemLoopbackBackend(audio_config=AudioConfig())
         opened = False
@@ -2769,7 +2790,7 @@ def _run_loopback_smoke(json_path: str) -> int:
             try:
                 backend.stop()
             except Exception:
-                pass
+                pass  # intentional cleanup: loopback smoke backend stop
 
         payload: dict[str, Any] = {
             "opened": opened,
