@@ -13,6 +13,7 @@ import psutil
 
 from core.config import AudioConfig, TargetHardwareSpec
 from core.models import CaptureMode, CaptureStats
+from core.worker_lifecycle import BackgroundThreadLifecycle
 
 from .capture_base import AudioCaptureBackend, CaptureStatsTracker
 from .pcm_utils import StreamingResampler, normalize_to_canonical_pcm
@@ -53,7 +54,7 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
 
         self._tap: Any = None
         self._cached_fmt: dict[str, Any] = {}
-        self._stop_event = threading.Event()
+        self._watchdog_lifecycle = BackgroundThreadLifecycle()
         self._closing = threading.Event()
         self._watchdog_thread: Optional[threading.Thread] = None
         self._lock = threading.RLock()
@@ -75,6 +76,10 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
     @property
     def pid(self) -> int:
         return self._pid
+
+    @property
+    def _stop_event(self) -> threading.Event:
+        return self._watchdog_lifecycle.stop_event
 
     @property
     def is_running(self) -> bool:
@@ -101,7 +106,6 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
 
             self.queue.reset_open()
             self._closing.clear()
-            self._stop_event.clear()
             with self._timing_lock:
                 self._last_chunk_time = time.monotonic()
                 self._was_active_audio = False
@@ -187,12 +191,11 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
             self._stats.set_error(None)
             self._stats.set_running(True)
 
-            self._watchdog_thread = threading.Thread(
-                target=self._watchdog_loop,
+            self._watchdog_lifecycle.begin_run(
+                self._watchdog_loop,
                 name=f"ListenScope-ProcLoopbackWatchdog-{self._pid}",
-                daemon=True,
             )
-            self._watchdog_thread.start()
+            self._watchdog_thread = self._watchdog_lifecycle.thread
 
     def _get_native_handle(self, tap: Any) -> Any:
         backend = getattr(tap, "_backend", None)
@@ -288,10 +291,10 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
             logger.exception("Error processing WASAPI process loopback chunk")
             self._stats.set_error(f"音频块处理异常: {exc}")
 
-    def _watchdog_loop(self) -> None:
+    def _watchdog_loop(self, stop_event: threading.Event) -> None:
         """Monitors target process exit, native WASAPI errors, and decays live meter during pause/silence."""
         last_native_err: str = ""
-        while not self._stop_event.wait(timeout=0.25):
+        while not stop_event.wait(timeout=0.25):
             try:
                 if not self._pid_exists_fn(self._pid):
                     msg = f"目标进程已退出 (PID={self._pid}, {self._process_name})，已安全停止捕获。"
@@ -343,7 +346,7 @@ class WasapiProcessLoopbackBackend(AudioCaptureBackend):
                 logger.debug("Watchdog loop error: %s", exc)
 
     def _stop_internal(self, *, clear_error: bool) -> None:
-        self._stop_event.set()
+        self._watchdog_lifecycle.request_stop()
         with self._lock:
             tap = self._tap
             self._tap = None

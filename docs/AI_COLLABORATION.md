@@ -2,6 +2,16 @@
 
 记录多 AI 协同的验证、修改、复审过程、建议采纳情况、测试结果与下轮调度调整（仅保留脱敏工程结论，不含凭据与会话标识）。
 
+## 2026-12-03｜Issue #74 P3-ARCH-4（线程生命周期 + 磁盘 janitor）
+
+- **模型**：`composer-2.5`（Cloud Agent）
+- **任务**：Issue #74 — `BackgroundThreadLifecycle`、`StorageJanitor`、worker/loopback/live feed 接入、CI `arch4-gates`、测试与文档。
+- **测试结果（Linux/offscreen）**：
+  - 全量 `python -m pytest -q --tb=line -m "not perf"`：**478 passed**，12 skipped。
+  - `test_w1_system_loopback_follows_default_device_change_without_stream_error` 曾因 `_capture_loop` 定义被拆行而失败，签名改回单行后复测通过。
+  - `test_benchmark_cancel_event_and_chunk_stem_alignment` 在本机失败：隔离子进程 `PYTHONNOUSERSITE=1`，scipy 只装在用户目录。CI 安装 `requirements-core.txt` 后应可导入。
+- **审阅**：主代理复核了 per-run stop event 绑定，以及性能日志不删除最新一天的文件。未记录 token 用量。Windows 线程与磁盘清扫未在目标机验证。
+
 ## 2026-11-22｜Issue #31 Phase 1（验证 → 修改 → 复审）
 
 - **任务范围**：Issue #31 全部 30 条（引擎/打包 7 条、算法 7 条、UI/i18n 16 条）。

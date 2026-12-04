@@ -16,6 +16,8 @@ from typing import Any, Optional
 from .models import AIJobRequest, AIJobResult
 from .paths import default_work_dir
 
+logger = logging.getLogger(__name__)
+
 _FILE_HANDLER_LOCK = threading.Lock()
 _ACTIVE_FILE_HANDLER: Optional[RotatingFileHandler] = None
 _ACTIVE_LOG_DIR: Optional[Path] = None
@@ -244,6 +246,12 @@ class PerformanceLogger:
             self._recent.append(rec)
             with open(out_file, "a", encoding="utf-8") as f:
                 f.write(line + "\n")
+        try:
+            from core.storage_janitor import StorageJanitor
+
+            StorageJanitor.sweep(performance_log_dir=self.log_dir)
+        except Exception:
+            logger.debug("Performance log janitor sweep skipped", exc_info=True)
         return out_file
 
     def recent_records(self) -> list[PerformanceRecord]:

@@ -14,6 +14,7 @@ import numpy as np
 
 from core.config import AudioConfig
 from core.models import CaptureMode, CaptureStats
+from core.worker_lifecycle import BackgroundThreadLifecycle
 
 from .capture_base import AudioCaptureBackend, CaptureStatsTracker
 from .pcm_utils import StreamingResampler, normalize_to_canonical_pcm
@@ -419,7 +420,8 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
         self._switch_backoff_initial_sec = max(0.0, float(switch_backoff_initial_sec))
         self._switch_backoff_max_sec = max(self._switch_backoff_initial_sec, float(switch_backoff_max_sec))
 
-        self._stop_event = threading.Event()
+        self._capture_lifecycle = BackgroundThreadLifecycle()
+        self._run_stop_override: Optional[threading.Event] = None
         self._closing = threading.Event()
         self._device_switch_requested = threading.Event()
         self._startup_ready = threading.Event()
@@ -459,6 +461,12 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
             queue_maxsize=self.audio_config.capture_queue_maxsize,
         )
         self._stats.set_mode_and_warning(CaptureMode.SYSTEM_LOOPBACK, SYSTEM_LOOPBACK_WARNING)
+
+    @property
+    def _stop_event(self) -> threading.Event:
+        if self._run_stop_override is not None:
+            return self._run_stop_override
+        return self._capture_lifecycle.stop_event
 
     @property
     def is_running(self) -> bool:
@@ -921,7 +929,6 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
 
         self.queue.reset_open()
         self._closing.clear()
-        self._stop_event.clear()
         with self._wakeup_cond:
             self._device_switch_requested.clear()
             self._switch_generation = 0
@@ -940,12 +947,8 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
         self._proactive_switch_retry_total = 0
         self._unexpected_disconnect_retry_total = 0
 
-        self._thread = threading.Thread(
-            target=self._capture_loop,
-            name="ListenScope-SystemLoopback",
-            daemon=True,
-        )
-        self._thread.start()
+        self._capture_lifecycle.begin_run(self._capture_loop_run, name="ListenScope-SystemLoopback")
+        self._thread = self._capture_lifecycle.thread
         startup_wait_sec = self._compute_startup_wait_sec()
         if not self._startup_ready.wait(timeout=startup_wait_sec):
             with self._lock:
@@ -968,8 +971,10 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
             raise err
 
         if self._follow_default_device:
+            run_stop = self._capture_lifecycle.stop_event
             self._watcher_thread = threading.Thread(
                 target=self._device_watcher_loop,
+                args=(run_stop,),
                 name="ListenScope-DefaultDeviceWatcher",
                 daemon=True,
             )
@@ -1004,7 +1009,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
             self._last_probe_warn_ts[hr] = now
             logger.warning("default endpoint probe failed hr=0x%08X", hr & 0xFFFFFFFF)
 
-    def _device_watcher_loop(self) -> None:
+    def _device_watcher_loop(self, stop_event: threading.Event) -> None:
         """Dedicated watcher thread that polls default render endpoint ID independently of PortAudio."""
         ole32_to_uninit: Any = None
         should_uninit = False
@@ -1023,8 +1028,8 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                         self._warn_probe_failure(init_hr)
                     logger.info("default endpoint watcher started id=<none>")
 
-            while not self._stop_event.wait(timeout=self._device_poll_interval_sec):
-                if self._closing.is_set() or self._stop_event.is_set():
+            while not stop_event.wait(timeout=self._device_poll_interval_sec):
+                if self._closing.is_set() or stop_event.is_set():
                     break
                 if not self._follow_default_device:
                     continue
@@ -1050,35 +1055,58 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                 except Exception:
                     pass  # intentional cleanup: COM uninitialize in reconnect waiter
 
-    def _wait_interruptible(self, timeout: float, target_gen: int) -> bool:
+    def _wait_interruptible(
+        self,
+        timeout: float,
+        target_gen: int,
+        stop_event: Optional[threading.Event] = None,
+    ) -> bool:
         """Wait for timeout unless stopped or a newer switch generation arrives.
 
         Returns True if stopped/closing, False otherwise.
         """
-        if self._stop_event.is_set() or self._closing.is_set():
+        run_stop = stop_event if stop_event is not None else self._stop_event
+        if run_stop.is_set() or self._closing.is_set():
             return True
         if timeout <= 0.0:
             return False
-        if "wait" in getattr(self._stop_event, "__dict__", {}):
-            self._stop_event.wait(timeout=timeout)
-            return self._stop_event.is_set() or self._closing.is_set()
+        if "wait" in getattr(run_stop, "__dict__", {}):
+            run_stop.wait(timeout=timeout)
+            return run_stop.is_set() or self._closing.is_set()
         with self._wakeup_cond:
             self._wakeup_cond.wait_for(
                 lambda: (
-                    self._stop_event.is_set()
+                    run_stop.is_set()
                     or self._closing.is_set()
                     or self._device_switch_requested.is_set()
                     or self._switch_generation != target_gen
                 ),
                 timeout=timeout,
             )
-        return self._stop_event.is_set() or self._closing.is_set()
+        return run_stop.is_set() or self._closing.is_set()
 
     def _compute_switch_backoff_sec(self, attempt: int) -> float:
         exp = min(max(0, attempt - 1), 6)
         return min(self._switch_backoff_max_sec, self._switch_backoff_initial_sec * (2**exp))
 
-    def _capture_loop(self, dev_info: Optional[dict[str, Any]] = None, frames_per_buffer: int = 0, src_dtype: str = "float32") -> None:
+    def _capture_loop_run(self, stop_event: threading.Event) -> None:
+        self._capture_loop(
+            dev_info=None,
+            frames_per_buffer=0,
+            src_dtype="float32",
+            stop_event=stop_event,
+        )
+
+    def _capture_loop(self, dev_info: Optional[dict[str, Any]] = None, frames_per_buffer: int = 0, src_dtype: str = "float32", *, stop_event: Optional[threading.Event] = None) -> None:
+        override: Optional[threading.Event] = None
+        if stop_event is not None:
+            run_stop = stop_event
+        elif self._capture_lifecycle.is_running:
+            run_stop = self._capture_lifecycle.stop_event
+        else:
+            run_stop = threading.Event()
+            override = run_stop
+        self._run_stop_override = override
         if dev_info is None:
             try:
                 pa, stream, dev_info, frames_per_buffer, src_dtype = self._invoke_open_default_loopback(
@@ -1124,7 +1152,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
         )
 
         try:
-            while not self._stop_event.is_set() and not self._closing.is_set():
+            while not run_stop.is_set() and not self._closing.is_set():
                 with self._lock:
                     stream = self._stream
                 if stream is None:
@@ -1136,7 +1164,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                     if callable(read_avail_fn):
                         idle_started_at = time.monotonic()
                         next_keepalive_at: Optional[float] = None
-                        while not self._stop_event.is_set() and not self._closing.is_set():
+                        while not run_stop.is_set() and not self._closing.is_set():
                             if self._follow_default_device and self._device_switch_requested.is_set():
                                 raise RuntimeError("DEFAULT_DEVICE_CHANGED")
                             if int(read_avail_fn()) >= frames_per_buffer:
@@ -1150,14 +1178,14 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                                         keepalive_frames,
                                     )
                                     next_keepalive_at = now + keepalive_step_sec
-                            if self._stop_event.wait(timeout=0.01):
+                            if run_stop.wait(timeout=0.01):
                                 break
-                        if self._closing.is_set() or self._stop_event.is_set():
+                        if self._closing.is_set() or run_stop.is_set():
                             break
                         if self._follow_default_device and self._device_switch_requested.is_set():
                             raise RuntimeError("DEFAULT_DEVICE_CHANGED")
                     raw_bytes = stream.read(frames_per_buffer, exception_on_overflow=False)
-                    if self._closing.is_set() or self._stop_event.is_set():
+                    if self._closing.is_set() or run_stop.is_set():
                         break
                     if self._follow_default_device and self._device_switch_requested.is_set():
                         raise RuntimeError("DEFAULT_DEVICE_CHANGED")
@@ -1195,7 +1223,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                             overruns=self.queue.overruns,
                         )
                 except Exception as exc:
-                    if self._stop_event.is_set() or self._closing.is_set():
+                    if run_stop.is_set() or self._closing.is_set():
                         break
                     with self._wakeup_cond:
                         is_device_switch = str(exc) == "DEFAULT_DEVICE_CHANGED" or self._device_switch_requested.is_set()
@@ -1220,7 +1248,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
 
                     def _ensure_keepalive() -> None:
                         nonlocal keepalive
-                        if keepalive is None and not self._stop_event.is_set() and not self._closing.is_set():
+                        if keepalive is None and not run_stop.is_set() and not self._closing.is_set():
                             ka = _SwitchSilenceKeepalive(
                                 self,
                                 target_sr=self.audio_config.sample_rate,
@@ -1237,7 +1265,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                     try:
                         if is_device_switch:
                             _ensure_keepalive()
-                        while not self._stop_event.is_set() and not self._closing.is_set():
+                        while not run_stop.is_set() and not self._closing.is_set():
                             with self._wakeup_cond:
                                 if self._device_switch_requested.is_set() or self._switch_generation != target_gen:
                                     target_gen = self._switch_generation
@@ -1251,7 +1279,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                                 _ensure_keepalive()
                                 self._proactive_switch_attempts += 1
                                 wait_sec = self._compute_switch_backoff_sec(self._proactive_switch_attempts)
-                                if self._wait_interruptible(wait_sec, target_gen):
+                                if self._wait_interruptible(wait_sec, target_gen, run_stop):
                                     break
                                 with self._wakeup_cond:
                                     if self._device_switch_requested.is_set() or self._switch_generation != target_gen:
@@ -1266,7 +1294,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                                 self._unexpected_disconnect_attempts += 1
                                 self._unexpected_disconnect_retry_total += 1
                                 wait_sec = 0.35 * self._unexpected_disconnect_attempts
-                                if self._wait_interruptible(wait_sec, target_gen):
+                                if self._wait_interruptible(wait_sec, target_gen, run_stop):
                                     break
                                 with self._wakeup_cond:
                                     if self._device_switch_requested.is_set() or self._switch_generation != target_gen:
@@ -1285,7 +1313,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                                     retry_delay_sec=0.0,
                                 )
                                 with self._wakeup_cond:
-                                    if self._stop_event.is_set() or self._closing.is_set():
+                                    if run_stop.is_set() or self._closing.is_set():
                                         self._close_pa_pair(new_pa, new_stream)
                                         break
                                     if self._device_switch_requested.is_set() or self._switch_generation != target_gen:
@@ -1305,7 +1333,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                                 resolved_name = str(new_dev.get("name") or "").strip() or target_name.strip() or current_dev_name or self._device_name
                                 current_dev_name = resolved_name
                                 with self._lock:
-                                    if self._stop_event.is_set() or self._closing.is_set():
+                                    if run_stop.is_set() or self._closing.is_set():
                                         self._close_pa_pair(new_pa, new_stream)
                                         break
                                     self._pa = new_pa
@@ -1383,7 +1411,7 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
                                     self._active_keepalive = None
                             keepalive = None
 
-                    if self._stop_event.is_set() or self._closing.is_set():
+                    if run_stop.is_set() or self._closing.is_set():
                         break
                     if not reconnected:
                         has_transient_reconnect_notice = False
@@ -1393,13 +1421,14 @@ class WasapiSystemLoopbackBackend(AudioCaptureBackend):
             self._close_stream()
             self.queue.close()
             self._stats.set_running(False)
-            self._stop_event.set()
+            run_stop.set()
+            self._run_stop_override = None
             with self._wakeup_cond:
                 self._wakeup_cond.notify_all()
 
     def stop(self) -> None:
         self._closing.set()
-        self._stop_event.set()
+        self._capture_lifecycle.request_stop()
         with self._lock:
             ka = self._active_keepalive
         if ka is not None:
