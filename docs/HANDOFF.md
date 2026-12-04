@@ -1,8 +1,19 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-arch-4-storage-threads-8c27` @ `e765c1fa26f60f886aca17fbae914c78812f6a02`（Issue #74：统一后台线程生命周期与磁盘预算；已包含 `main` 与 #71 全部四个静默异常切片 #129/#130/#131/#132）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机实测**；线程 join 与磁盘清扫行为未在 Windows 上复测）
+- **当前分支与基线**：`cursor/p3-arch-3-binary-ipc-8c27`（基于 `main` @ `d4fb121`，含 #71 四个异常切片与 #74 生命周期/磁盘预算）
+- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen`（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #73（P3-ARCH-3 共享内存 PCM IPC）
+
+- **变更摘要**：
+  - 新增 `core/pcm_transport.py`：`PcmSharedBuffer`、`register` / `release_name` / `release_all`，输入/输出分轨块以短 JSON 控制行 + `multiprocessing.shared_memory` 传输（无 base64、无 PyTorch）。
+  - `streaming/live_separator.py` 外部 `.venv-ai` worker 的大块 PCM 改走共享内存；输入段保留到同一 `seq` 的分轨回复被拷贝之后显式关闭并 unlink。Worker 先保留上一轮输出句柄并在下一轮读取或退出前关闭。保留 `os.dup`/`os.dup2` 与 `ready`/`stop`/`error` JSON 行。`_cleanup_worker_only` 在终止/join 外部子进程及读写线程后再调用 `release_all()`。
+  - `ai/job_manager.py`：`emergency_stop` 在终止 worker 与 IPC 清理后调用 `release_all()`。
+  - 新增 `tests/test_p3_arch3_pcm_transport.py`。
+- **Windows 备注**：共享内存急停/残留段清理需在 Windows 11 目标机使用真实 `.venv-ai` 外部 worker 实测确认。
+
+---
 
 ## Issue #74（P3-ARCH-4）
 
@@ -12,36 +23,12 @@
 4. **CI**：`.github/workflows/tests.yml` 新增独立 `arch4-gates` 作业（A-BENCH、i18n AST、`pip install . --dry-run`）。
 5. **测试**：`tests/test_p3_arch4_lifecycle_storage.py`。
 
-聚焦复测（Linux/offscreen）：
-
-```bash
-QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short \
-  tests/test_p3_arch4_lifecycle_storage.py \
-  tests/test_review_phase2d.py::test_w1_system_loopback_follows_default_device_change_without_stream_error \
-  tests/test_review_phase1.py::test_e5_system_loopback_retries_up_to_max_device_reconnects \
-  tests/test_review_phase2a.py::test_e15_live_separator_does_not_reuse_cleared_stop_event \
-  tests/test_phase2_ring_buffer.py::test_performance_logger_writes_bounded_jsonl
-```
-
----
-
 ## 已完成切片（#71）
 
-1. **AI 模块切片（PR #129，`main` @ `b76e572`）**：
-   - 证据提交：`3a37909d980841cf0a48ae89183816c1fd23abce`
-   - 结果：`ai/job_manager.py`、`ai/worker.py`、`ai/resource_guard.py` 里非清理类 `except Exception: pass` 改为 debug 日志。close/unload/drain 仍是 pass，并注明是清理。
-   - 测试：`tests/test_p3_arch1_ai_exceptions.py`：`6 passed in 0.03s`（源码扫描，非 Windows/GPU 实测）。
-2. **分轨与音频切片（PR #130，`main` @ `a0f9658`）**：
-   - 证据提交：`c40fc182d31c8c3796a4566e910281bcbeba0b07`
-   - 结果：`live_separator`、`benchmark`、`playback`、两路 loopback、`core/logging.py` 里非清理类 `except Exception: pass` 改为 debug 日志。关闭/终止仍是 pass 并注明清理。
-   - 测试：`tests/test_p3_arch1_audio_exceptions.py`：`11 passed, 1 skipped in 0.06s`（源码扫描，非 Windows/GPU 实测）。
-3. **界面入口切片（`cursor/p3-arch-1-ui-exceptions-8c27`）**：
-   - 结果：`ui/main_window.py` 14 处、`main.py` 12 处、`ui/acid_style.py` 8 处非清理异常改为 debug 日志。关闭和拆卸仍是 pass 并注明清理。
-   - 测试：`tests/test_p3_arch1_ui_exceptions.py`：`6 passed in 0.11s`（源码扫描，非 Windows/GPU 实测）。
-4. **其余产品模块切片（`cursor/p3-arch-1-rest-exceptions-8c27`）**：
-   - 证据提交：`d4ca026306215eeb6258fdabd8831804f4341293`
-   - 结果：core、separation、部分 ui、脚本和打包 spec 里 26 处非清理类 `except Exception: pass` 改为 debug 日志，15 处清理仍是 pass 并注明清理。没动 #129/#130/#131 已覆盖的文件。
-   - 测试：`tests/test_p3_arch1_rest_exceptions.py`：`36 passed in 0.39s`（源码扫描，非 Windows/GPU 实测）。
+1. **AI 模块切片（PR #129，`main` @ `b76e572`）**：`tests/test_p3_arch1_ai_exceptions.py` `6 passed`。
+2. **分轨与音频切片（PR #130，`main` @ `a0f9658`）**：`tests/test_p3_arch1_audio_exceptions.py` `11 passed, 1 skipped`。
+3. **界面入口切片（PR #131，`main` @ `2b05139`）**：`tests/test_p3_arch1_ui_exceptions.py` `6 passed`。
+4. **其余产品模块切片（PR #132，`main` @ `d342ef6`）**：`tests/test_p3_arch1_rest_exceptions.py` `36 passed`。
 
 ---
 

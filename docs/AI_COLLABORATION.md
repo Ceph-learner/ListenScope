@@ -2,6 +2,13 @@
 
 记录多 AI 协同的验证、修改、复审过程、建议采纳情况、测试结果与下轮调度调整（仅保留脱敏工程结论，不含凭据与会话标识）。
 
+## 2026-12-03｜Issue #73 P3-ARCH-3（共享内存 PCM IPC）
+
+- **任务范围**：Issue #73 — 实时分轨外部 worker 大块 PCM 由 JSON+base64 改为 `multiprocessing.shared_memory` + 短 JSON 控制头；急停清理注册表。
+- **模型**：`composer-2.5`
+- **协同分工**：Composer 实现传输层与接线。审阅后补了一处时序：输入共享内存要等到同一序号的分轨回复拷贝完成再 unlink，避免下一块到来时提前释放。后续补充修复创建者 `PcmSharedBuffer` 句柄显式保存关闭及 `_cleanup_worker_only()` 在子进程与读写线程退出后再调用 `release_all()`。
+- **测试结果（Linux/offscreen）**：上述传输测试、急停清理、live separator 取消/畸形包/worker 退出、句柄生命周期回归，见 `tests/test_p3_arch3_pcm_transport.py`。未记录 token 用量。Windows 共享内存清理仍待目标机真实 worker 验证。
+
 ## 2026-12-03｜Issue #74 P3-ARCH-4（线程生命周期 + 磁盘 janitor）
 
 - **模型**：`composer-2.5`（Cloud Agent）
