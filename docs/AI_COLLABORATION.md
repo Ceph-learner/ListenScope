@@ -6,8 +6,18 @@
 
 - **任务范围**：Issue #73 — 实时分轨外部 worker 大块 PCM 由 JSON+base64 改为 `multiprocessing.shared_memory` + 短 JSON 控制头；急停清理注册表。
 - **模型**：`composer-2.5`
-- **协同分工**：Composer 实现传输层与接线。审阅后补了一处时序：输入共享内存要等到同一序号的分轨回复拷贝完成再 unlink，避免下一块到来时提前释放。
-- **测试结果（Linux/offscreen）**：上述传输测试、急停清理、live separator 取消/畸形包/worker 退出，共 **9 passed**。未记录 token 用量。Windows 共享内存清理未在目标机验证。
+- **协同分工**：Composer 实现传输层与接线。审阅后补了一处时序：输入共享内存要等到同一序号的分轨回复拷贝完成再 unlink，避免下一块到来时提前释放。后续补充修复创建者 `PcmSharedBuffer` 句柄显式保存关闭及 `_cleanup_worker_only()` 在子进程与读写线程退出后再调用 `release_all()`。
+- **测试结果（Linux/offscreen）**：上述传输测试、急停清理、live separator 取消/畸形包/worker 退出、句柄生命周期回归，见 `tests/test_p3_arch3_pcm_transport.py`。未记录 token 用量。Windows 共享内存清理仍待目标机真实 worker 验证。
+
+## 2026-12-03｜Issue #74 P3-ARCH-4（线程生命周期 + 磁盘 janitor）
+
+- **模型**：`composer-2.5`（Cloud Agent）
+- **任务**：Issue #74 — `BackgroundThreadLifecycle`、`StorageJanitor`、worker/loopback/live feed 接入、CI `arch4-gates`、测试与文档。
+- **测试结果（Linux/offscreen）**：
+  - 全量 `python -m pytest -q --tb=line -m "not perf"`：**478 passed**，12 skipped。
+  - `test_w1_system_loopback_follows_default_device_change_without_stream_error` 曾因 `_capture_loop` 定义被拆行而失败，签名改回单行后复测通过。
+  - `test_benchmark_cancel_event_and_chunk_stem_alignment` 在本机失败：隔离子进程 `PYTHONNOUSERSITE=1`，scipy 只装在用户目录。CI 安装 `requirements-core.txt` 后应可导入。
+- **审阅**：主代理复核了 per-run stop event 绑定，以及性能日志不删除最新一天的文件。未记录 token 用量。Windows 线程与磁盘清扫未在目标机验证。
 
 ## 2026-11-22｜Issue #31 Phase 1（验证 → 修改 → 复审）
 
@@ -93,3 +103,43 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 AI 模块静默异常（实现 → 复审）
+
+- **任务范围**：只做 `ai/job_manager.py`、`ai/worker.py`、`ai/resource_guard.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：18 处清理类保留 pass，10 处改为 `logger.debug(..., exc_info=True)`。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对清理注释和日志没有改控制流。证据提交 `3a37909d980841cf0a48ae89183816c1fd23abce`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_ai_exceptions.py`：`6 passed in 0.03s`。
+- **下轮调度调整**：#71 其余模块（主窗口、分轨、音频）还要单独 PR。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 音频与分轨静默异常（实现 → 复审）
+
+- **任务范围**：`streaming/live_separator.py`、`streaming/benchmark.py`、`audio/playback.py`、`audio/system_loopback.py`、`audio/process_loopback.py`、`core/logging.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：清理类保留 pass，其余改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：把测试里 `core/logging.py` 改成按文件名 `logging.py` 断言，否则 `exc_info=True` 会被跳过。证据提交 `c40fc182d31c8c3796a4566e910281bcbeba0b07`。
+- **建议采纳与误报**：测试文件名写错会漏检日志，已改。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`11 passed, 1 skipped in 0.06s`。跳过的是 `playback.py`，该文件这一轮全是清理类。
+- **下轮调度调整**：#71 还剩 `ui/main_window.py`、`main.py`、`ui/acid_style.py` 等。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 界面入口静默异常（实现 → 复审）
+
+- **任务范围**：`ui/main_window.py`、`main.py`、`ui/acid_style.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：清理类保留 pass，其余改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对 acid 样式和主窗口没有改控制流。证据见本分支功能提交。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_ui_exceptions.py`：`6 passed in 0.11s`。
+- **下轮调度调整**：#71 还剩零散模块（core、separation、scripts）。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 其余模块静默异常（实现 → 复审）
+
+- **任务范围**：不在 #129/#130/#131 里的产品代码。不含 tests。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：15 处清理保留，26 处改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：确认 `core/version.py` 失败后仍回退版本号；PyInstaller spec 的收集失败只记日志。证据提交 `d4ca026306215eeb6258fdabd8831804f4341293`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_rest_exceptions.py`：`36 passed in 0.39s`。
+- **下轮调度调整**：#71 的四块合进 main 后，产品代码里的 pass-only `except Exception` 应只剩注明清理的。再做下一条独立 issue。

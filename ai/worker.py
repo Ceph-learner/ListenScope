@@ -46,6 +46,8 @@ from core.system_probe import (
     evaluate_gpu_ai_readiness,
 )
 
+logger = logging.getLogger(__name__)
+
 
 def _sample_process_rss_mb() -> float:
     return psutil.Process(os.getpid()).memory_info().rss / (1024.0 * 1024.0)
@@ -63,7 +65,7 @@ def _sample_vram_used_mb() -> Optional[float]:
         if torch.cuda.is_available():
             return torch.cuda.memory_allocated(0) / (1024.0 * 1024.0)
     except Exception:
-        pass
+        logger.debug("VRAM sample via torch failed", exc_info=True)
     return None
 
 
@@ -207,7 +209,7 @@ def execute_worker_job(
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: best-effort model unload
             backend = None
         release_torch_and_memory()
 
@@ -417,14 +419,14 @@ def spawn_worker_entry(
             else:
                 msg_queue.put(item, timeout=0.05)
         except Exception:
-            pass
+            logger.debug("Worker progress IPC emit failed", exc_info=True)
 
     def _send_terminal(item: dict[str, Any]) -> None:
         try:
             msg_queue.put(item, timeout=2.0)
             return
         except Exception:
-            pass
+            logger.debug("Worker terminal IPC put failed", exc_info=True)
         get_nowait = getattr(msg_queue, "get_nowait", None)
         put_nowait = getattr(msg_queue, "put_nowait", None)
         for _ in range(16):
@@ -432,7 +434,7 @@ def spawn_worker_entry(
                 try:
                     get_nowait()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: drain IPC queue slot
             try:
                 if callable(put_nowait):
                     put_nowait(item)
@@ -440,7 +442,7 @@ def spawn_worker_entry(
                     msg_queue.put(item, timeout=0.2)
                 return
             except Exception:
-                pass
+                logger.debug("Worker terminal IPC retry put failed", exc_info=True)
 
     try:
         res = execute_worker_job(
@@ -522,7 +524,7 @@ def _cli_main() -> int:
             ipc_out.flush()
             ipc_out.close()
         except Exception:
-            pass
+            pass  # intentional cleanup: close IPC stdout handle
         sys.stdout = orig_stdout
 
 

@@ -38,6 +38,7 @@ from ai.models import MODEL_REGISTRY
 from ai.resource_guard import release_torch_and_memory
 from audio.ring_buffer import FixedRingBuffer
 from core.config import AIConfig, AudioConfig, TargetHardwareSpec
+from core.worker_lifecycle import BackgroundThreadLifecycle
 from core.models import LiveSeparationMetrics, ResourceStatus
 from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
 from core.pcm_transport import (
@@ -134,13 +135,13 @@ def _live_worker_entry(
         try:
             res_q.put({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
         except Exception:
-            pass
+            logger.debug("Failed to enqueue live worker error", exc_info=True)
     finally:
         if backend is not None:
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: unload model in worker finally
             del backend
         release_torch_and_memory()
 
@@ -245,7 +246,7 @@ def _external_worker_cli(config_json: Path) -> int:
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: unload model in external worker finally
             del backend
         release_torch_and_memory()
         sys.stdout = ipc_out
@@ -292,6 +293,7 @@ class ExperimentalLiveSeparator:
         self._starting = False
         self._cancel_start_requested = False
         self._stop_event = threading.Event()
+        self._feed_lifecycle = BackgroundThreadLifecycle()
         self._feed_thread: Optional[threading.Thread] = None
         self._stream: Any = None
 
@@ -501,7 +503,7 @@ class ExperimentalLiveSeparator:
                     pipe.write(json.dumps(ctrl) + "\n")
                     pipe.flush()
             except Exception:
-                pass
+                logger.debug("Live external stdin writer failed", exc_info=True)
             finally:
                 with pending_inputs_lock:
                     for name in pending_inputs.values():
@@ -510,7 +512,7 @@ class ExperimentalLiveSeparator:
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stdin pipe
 
         def _read_stdout() -> None:
             pipe = proc.stdout
@@ -577,13 +579,13 @@ class ExperimentalLiveSeparator:
                             except queue.Full:
                                 pass
             except Exception:
-                pass
+                logger.debug("Live external stdout reader failed", exc_info=True)
             finally:
                 stem_reply_copied.set()
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stdout pipe
 
         def _read_stderr() -> None:
             pipe = proc.stderr
@@ -595,12 +597,12 @@ class ExperimentalLiveSeparator:
                     if text:
                         self._subproc_stderr_tail.append(text[-400:])
             except Exception:
-                pass
+                logger.debug("Live external stderr drain failed", exc_info=True)
             finally:
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stderr pipe
 
         self._subproc = proc
         self._subproc_tmp = tmp_dir
@@ -821,13 +823,11 @@ class ExperimentalLiveSeparator:
                         ai_worker_pid=worker_pid or self._worker_pid,
                         ai_buffer_seconds=0.0,
                     )
-                    self._feed_thread = threading.Thread(
-                        target=self._run_loop,
-                        args=(run_stop,),
-                        name="ListenScope-LiveSepCoordinator",
-                        daemon=True,
-                    )
-                    self._feed_thread.start()
+                    def _feed_run(_lc_stop: threading.Event) -> None:
+                        self._run_loop(run_stop)
+
+                    self._feed_lifecycle.begin_run(_feed_run, name="ListenScope-LiveSepCoordinator")
+                    self._feed_thread = self._feed_lifecycle.thread
 
             if not ready_ok:
                 self._cleanup_worker_only()
@@ -1182,7 +1182,7 @@ class ExperimentalLiveSeparator:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close live output stream after open failure
             with self._lock:
                 self._stream = None
 
@@ -1195,7 +1195,7 @@ class ExperimentalLiveSeparator:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close live output stream
 
     def _cleanup_worker_only(self) -> None:
         release_all()
@@ -1203,12 +1203,12 @@ class ExperimentalLiveSeparator:
             try:
                 self._proc_stop_ev.set()
             except Exception:
-                pass
+                logger.debug("Failed to signal live worker stop event", exc_info=True)
         if self._req_q is not None:
             try:
                 self._req_q.put_nowait(None)
             except Exception:
-                pass
+                logger.debug("Failed to enqueue live worker stop sentinel", exc_info=True)
         if self._proc is not None:
             proc = self._proc
             proc.join(timeout=1.0)
@@ -1216,13 +1216,13 @@ class ExperimentalLiveSeparator:
                 try:
                     proc.terminate()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: terminate spawn worker
                 proc.join(timeout=0.5)
             if proc.is_alive():
                 try:
                     proc.kill()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: kill spawn worker
                 proc.join(timeout=0.3)
             self._proc = None
 
@@ -1240,14 +1240,14 @@ class ExperimentalLiveSeparator:
                             sub.kill()
                             sub.wait(timeout=0.3)
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: kill subprocess after failed terminate
             for pipe_name in ("stdin", "stdout", "stderr"):
                 pipe = getattr(sub, pipe_name, None)
                 if pipe is not None:
                     try:
                         pipe.close()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close subprocess pipe
             self._subproc = None
 
         for attr in ("_subproc_writer_thread", "_subproc_reader_thread", "_subproc_stderr_thread"):
@@ -1260,7 +1260,7 @@ class ExperimentalLiveSeparator:
             try:
                 self._subproc_tmp.cleanup()
             except Exception:
-                pass
+                pass  # intentional cleanup: remove live subprocess temp dir
             self._subproc_tmp = None
 
         for q in (self._req_q, self._res_q):
@@ -1269,13 +1269,13 @@ class ExperimentalLiveSeparator:
                     while True:
                         q.get_nowait()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: drain IPC queue before close
                 close_fn = getattr(q, "close", None)
                 if callable(close_fn):
                     try:
                         close_fn()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close IPC queue
         self._req_q = None
         self._res_q = None
         self._proc_stop_ev = None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -27,6 +28,8 @@ from core.system_probe import (
     _probe_pytorch,
     evaluate_gpu_ai_readiness,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -131,7 +134,7 @@ def benchmark_live_model(
         try:
             backend.unload_model()
         except Exception:
-            pass
+            pass  # intentional cleanup: unload model after benchmark
         del backend
         release_torch_and_memory()
 
@@ -210,12 +213,12 @@ def benchmark_live_model_isolated(
         try:
             sink.append(pipe.read() or "")
         except Exception:
-            pass
+            logger.debug("Benchmark subprocess pipe drain failed", exc_info=True)
         finally:
             try:
                 pipe.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close benchmark pipe
 
     t_out = threading.Thread(target=_drain, args=(proc.stdout, stdout_chunks), name="ListenScope-BenchOut", daemon=True)
     t_err = threading.Thread(target=_drain, args=(proc.stderr, stderr_chunks), name="ListenScope-BenchErr", daemon=True)
@@ -243,7 +246,7 @@ def benchmark_live_model_isolated(
                 proc.kill()
                 proc.wait(timeout=0.4)
             except Exception:
-                pass
+                pass  # intentional cleanup: wait after benchmark kill
         t_out.join(timeout=0.5)
         t_err.join(timeout=0.5)
         if canceled:
@@ -335,7 +338,7 @@ def _cli_main() -> int:
                 ipc_out.flush()
                 ipc_out.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close benchmark IPC stdout
         sys.stdout = orig_stdout
 
 
