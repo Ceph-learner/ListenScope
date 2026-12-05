@@ -18,6 +18,8 @@ from core.config import AudioConfig
 from .metronome import PracticeMetronome
 from .pcm_utils import decode_wave_bytes, normalize_to_canonical_pcm
 from .ring_buffer import FixedRingBuffer, atomic_pcm16_wav
+# Default pitch-preserving stretch: WSOLA (`StreamingTimeStretcher`). Alternate offline engine:
+# `audio.phase_vocoder.phase_locked_stretch` (not wired into live playback).
 from .time_stretch import StreamingTimeStretcher
 
 logger = logging.getLogger(__name__)

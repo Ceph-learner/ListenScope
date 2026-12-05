@@ -138,6 +138,18 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #90 Phase vocoder（许可证审查 + 实现）
+
+- **任务范围**：GitHub Issue #90 — 不变调变速的 phase vocoder 路径；明确拒绝 Rubber Band（GPL）。
+- **模型**：`composer-2.5`（Cursor Cloud Agent）。
+- **结论采纳**：
+  - 不引入 `rubberband` / Rubber Band 二进制；自研 NumPy identity phase-locked vocoder（[`audio/phase_vocoder.py`](../audio/phase_vocoder.py)）。
+  - 默认回放仍 WSOLA（[`audio/time_stretch.py`](../audio/time_stretch.py)）。
+- **测试结果（Linux/offscreen）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg6_phase_vocoder.py` → **6 passed**（约 3.3 s）。
+  - Windows 音频 / exe：**未**验证。
+- **settings schema**：仍为 **2**；无新增 UI 字符串。
+
 ## 2026-12-03｜Issue #85 P3-ALG-1 节拍跟踪（实现 → 复审）
 
 - **任务范围**：只做 GitHub Issue #85 的实时 `analysis/tempo.py` 路径。离线 `stem_analyzer` 的 ACF 估计没有换。
