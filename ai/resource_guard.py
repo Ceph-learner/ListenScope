@@ -100,7 +100,7 @@ def release_torch_and_memory() -> None:
             if hasattr(torch.cuda, "ipc_collect"):
                 torch.cuda.ipc_collect()
     except Exception:
-        pass
+        logger.debug("release_torch_and_memory failed", exc_info=True)
 
 
 def is_oom_exception(exc: BaseException) -> bool:
@@ -114,7 +114,7 @@ def is_oom_exception(exc: BaseException) -> bool:
         if oom_cls is not None and isinstance(exc, oom_cls):
             return True
     except Exception:
-        pass
+        logger.debug("torch CUDA OOM class probe failed", exc_info=True)
     return False
 
 
@@ -172,7 +172,7 @@ def stream_chunked_separation(
                 try:
                     sf_file.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close soundfile handle
                 sf_file = None
             in_wf = wave.open(str(src_path), "rb")
             sr = int(in_wf.getframerate())
@@ -276,13 +276,13 @@ def stream_chunked_separation(
                 try:
                     wf.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stem WAV writer
     finally:
         for h in (sf_file, in_wf):
             if h is not None:
                 try:
                     h.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close audio read handle
 
     return {name: str(path) for name, path in out_paths.items()}

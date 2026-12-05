@@ -15,6 +15,7 @@
 | **调性轮廓：Albrecht & Shanahan (2013)** | Joshua D. Albrecht & Daniel Shanahan, *"The Use of Large Corpora to Train a New Type of Key-Finding Algorithm"*, Music Perception 31(1):59–67, 2013 | [`analysis/key_detection.py`](../analysis/key_detection.py) `"albrecht"`（论文公开数值表） | 否（论文数值） | N/A | 未发现复制 |
 | **调性轮廓：Shaath (2011)** | Ibrahim Shaath, *"Estimation of key in digital music recordings"*, MSc Thesis, Birkbeck, University of London, 2011 | [`analysis/key_detection.py`](../analysis/key_detection.py) `"shaath"`（论文公开 12 维轮廓数值） | 否（仅采用论文公开 12 维数值，未使用 libKeyFinder C++ 代码） | N/A | 未发现复制 libKeyFinder（GPL-3）代码 |
 | **色度提取（Chroma）与和弦模板匹配** | Takuya Fujishima, *"Realtime Chord Recognition of Musical Sound: a System Using Common Lisp Music"*, ICMC 1999；经典 STFT/对数频带折叠与三和弦/七和弦/转位模板 | [`analysis/chroma.py`](../analysis/chroma.py)、[`analysis/chords.py`](../analysis/chords.py)（基于 NumPy 自写） | 否（自写） | N/A | 未发现复制 |
+| **和弦 HMM / 固定滞后 Viterbi 平滑** | Kyunghyun Cho & Juan Pablo Bello, *"Real-time Implementation of the Probabilistic Model of Chord Progression for On-line Chord Recognition"*, ICASSP 2011（仅作状态转移与因果解码思路参考） | [`analysis/chords.py`](../analysis/chords.py)（NumPy 自写转移矩阵与 6 帧 Viterbi；未复制 madmom/librosa/Essentia） | 否（自写） | N/A | 未发现复制 |
 | **谱通量 Onset 与自相关 BPM / 半倍速消歧** | Simon Dixon, *"Onset Detection Revisited"*, DAFx 2006；标准半波整流谱通量 + FFT 自相关 + 对数正态速度先验 | [`analysis/tempo.py`](../analysis/tempo.py)、[`analysis/stem_analyzer.py`](../analysis/stem_analyzer.py)（基于 NumPy 自写） | 否（自写） | N/A | 未发现复制 Essentia / aubio 代码 |
 | **AI 2-Stem 分轨（MDX-Net）** | Minseok Kim et al., *"KUIELab-MDX-Net"*, 2021（arXiv:2111.12203） | [`separation/mdx_backend.py`](../separation/mdx_backend.py)（通过 `audio-separator` / `onnxruntime` 运行时调用，仓库不含权重） | 调库 | MIT（`audio-separator` / `onnxruntime`）；权重由用户运行时下载 | 仓库不含模型权重；README/ACKNOWLEDGMENTS 提示用户核对权重条款 |
 | **AI 4-Stem 分轨（HTDemucs）** | Simon Rouard et al., *"Hybrid Transformers for Music Source Separation"*, ICASSP 2023 | [`separation/demucs_backend.py`](../separation/demucs_backend.py)（通过 `demucs` / `torch` 运行时调用，仓库不含权重） | 调库 | MIT（`demucs`）/ BSD-3（`torch`） | 仓库不含模型权重 |
@@ -41,3 +42,17 @@
 | **madmom** | 代码 BSD-2-Clause，但**预训练模型权重据称采用 CC BY-NC-SA**（禁止商业用途且具传染性） | **不可随 MIT 发行包分发或默认启用**；如未来需要，仅能作为用户自选、手动安装的外部可选插件，并在文档中明确非商业限制。 |
 | **Rubber Band** | GPL-2.0+ 或商业双许可 | **与 MIT 闭源/宽容再分发不兼容**；若集成进发行包会导致整体受 GPL 约束。建议维持自研 WSOLA 或仅调用用户本机外部 CLI（不捆绑）。 |
 | **Essentia** | AGPL-3.0（或商业许可） | **与 MIT 不兼容**；不得引入依赖或复制到本仓库。 |
+
+---
+
+## 四、Issue #89 结论（Phase 3 可选深度后端）
+
+Issue #89 评估 **madmom**、**CREPE**、**BeatNet** 作为可选深度后端的集成可行性，结论如下：
+
+| 后端 | 集成结论 |
+|---|---|
+| **madmom** | **不集成**。维持上文第三节记录：代码 BSD-2-Clause，预训练权重据称 **CC BY-NC-SA**，不可随 MIT 发行包分发；权重不随应用提供，worker 对 `model_id=madmom` 显式拒绝。 |
+| **CREPE** | **不启用**。依赖 TensorFlow 的深度推理，无法在 Core 主进程内运行；本 Issue 不向 Core 引入新的深度模型依赖。 |
+| **BeatNet** | **不启用**。依赖 PyTorch 的深度推理，本 Issue 不扩展 Core 侧除既有 Demucs/MDX 路径以外的深度后端。 |
+
+实现：`ai/optional_deep_backends.py` 登记拒绝原因；`ai/worker.py` 在加载分轨后端前对上述 `model_id` 返回失败。仓库 **未** 添加 `madmom` / `crepe` / `BeatNet` / TensorFlow 依赖，**未** 下载相关权重。Linux/offscreen pytest 覆盖拒绝逻辑与静态 import 扫描；Windows/GPU 真机未在本轮验证。

@@ -1,10 +1,62 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **分支**：`cursor/p3-alg-1-beat-track-8c27`
-- **证据提交**：`1e9129822fb24c78bd04116bbbfbf1e65c3f5712`
-- **基线**：`main` @ `318f1122158aa29d003dea7c688af284f34c9758`
-- **目标**：Issue #85，Ellis 风格节拍跟踪
+- **当前分支与基线**：`cursor/p3-alg-1-beat-track-8c27`（基于 `main` @ `c1bee01`；Issue #85 Ellis 风格节拍跟踪）
+- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #85（P3-ALG-1）
+
 - **结果**：实时 onset 包络上用 DP 选节拍，并在周期 T 与 2T 里选对齐更好的。`TempoEstimate` 增加可选 `downbeat_offset_sec`。离线 stem 的 ACF 路径没换。
-- **测试**（Linux）：新测试加既有 tempo 用例 `8 passed in 0.71s`。Composer 报告 A-BENCH `rt_tempo` 仍是 90.91%，复审未重跑该基准。
-- **下一步**：审阅本分支 PR。
+- **测试**（Linux）：新测试加既有 tempo 用例；Windows 目标机未验证。
+
+## Issue #86（P3-ALG-2）
+
+- **内容**：`ChordDetector` 用 6 帧缓冲区上的对数域 Viterbi 替代色度 EMA，输出最新一帧的最优路径状态。`ema_alpha` 仍保留并影响自环强度。低音根音仍用原来的滑动平均。新增 `beat_synchronous_chroma`，`analyze_harmony_and_chords(beat_times_sec=...)` 在传入节拍时按拍平均色度。默认不传节拍时窗口行为不变。
+- **验证**：`tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`；Windows 目标机未验证。
+
+### Issue #87（pYIN / A-ALG3）本轮摘要
+
+- **改动**：`analysis/yin.py` — CMNDF 分解、`pyin_frame_observation` / `pyin_viterbi_track`；`analyze_bass_stem` 先 Viterbi 再保留 `len(nbrs) == 3` 中值；`yin_frame_f0` 与 `PitchEstimator` 实时路径未改。高置信单帧 YIN 与 pYIN 冲突时仍用原来的 YIN。
+- **测试**：`tests/test_p3_alg3_pyin.py`、贝斯中值扫描、W12、贝斯八度回归、`test_phase3_analysis.py` 与 `test_review_phase2b.py` 里的 bass/pitch/yin；Windows 目标机未验证。
+
+## Issue #89（`cursor/p3-alg-5-deep-models-8c27`）
+
+- **结论**：madmom / CREPE / BeatNet **不集成**；见 [`docs/PROVENANCE.md`](PROVENANCE.md) 第四节。
+- **代码**：`ai/optional_deep_backends.py`；`ai/worker.py` 在加载分轨后端前拒绝上述 `model_id`。
+- **测试**：`tests/test_p3_alg5_deep_backends.py` 与 `test_h3_ast_expanded_packages_chinese_strings_covered_by_i18n`。拒绝原因用英文，避免 `ai/` 包里的中文被文案扫描拦住。
+- **未验证**：Windows 11 / RTX 5060 Ti 真机与 GPU 分轨。
+
+## Issue #75 第三批（`bind_tr` + `tr_key` shell 三文件）
+
+- **范围**：主窗口、设置和混音器的固定文案用 `bind_tr`、`bind_tab`、`bind_combo_item`、`bind_header`。帮助按钮可以用键。分析刷新仍用 `tr_key`。若控件是在日文状态下创建的，切换语言时能按当时显示过的句子找回键。
+- **Linux/offscreen 验证**：键表门禁、f6、主窗口英文/韩文漏译和设置对话框。Windows 11 目标机未验证。
+
+## Issue #75 第二批（`bind_tr` + `tr_key`，spectrum / chroma / resource）
+
+- **范围**：`bind_tr` 会在切换语言时按键重刷静态文案。`core/i18n_named_keys_batch2.py` 有 **195** 条四语键。频谱、色度和资源页的静态文案用 `bind_tr`，分析刷新用 `tr_key`。动态色度标签仍走原来的 `translate_text`，避免分析器里的中文说明在英文界面漏出。
+- **Linux/offscreen 验证**：键表门禁、中文覆盖扫描、英文漏译扫描、色度音高显示，以及主窗口四种语言漏译检查。Windows 11 目标机未验证。
+
+## Issue #75 第一批（`tr_key` / `tr_status`）
+
+- **范围**：`core/i18n.py` 新增 `tr_key()`、`tr_status()`；`core/i18n_named_keys_batch1.py`（251 条，含 `main.py` 与 `ui/chord_practice.py` 用户可见文案）；`main.py` 与 `ui/chord_practice.py` 改为 `tr_key` 调用；`tests/test_p3_i18n_tr_keys.py` 门禁；`tests/test_review_phase2g.py` 跳过 `i18n_named_keys_batch1.py`（与 `i18n.py` 同为翻译数据面）。
+- **合并**：已保留 `main` @ `e48f0be` 的 `plan_ab_export` 与 `decide_ai_launch` 编排，同时拒绝横幅与状态提示走 `tr_key`。
+
+---
+
+## Issue #72（P3-ARCH-2）
+
+- 新增 Qt-free 模块：`core/export_service.py`（`plan_ab_export`）、`core/track_monitor_service.py`、`core/ai_job_orchestrator.py`（`decide_ai_launch` 负责 `live_separator_active` 互斥编排）；`ListenScopeController` 恢复 `AIJobManager.submit_job()` 作为唯一资源准入判断源头。
+- `ui/main_window.py`：`_build_window_controls()`；`ui/settings_dialog.py`：`_build_ai_environment_section()`；`ui/acid_style.py`：`_qss_buttons` / `_qss_inputs` / `_qss_tables`。
+
+## Issue #74（P3-ARCH-4）
+
+- `core/worker_lifecycle.BackgroundThreadLifecycle`、`core/storage_janitor.StorageJanitor`、CI `arch4-gates` 作业（#134 已合入 `main`）。
+
+## 已完成切片（#71）
+
+- `#129`（AI 模块）、`#130`（分轨与音频）、`#131`（UI 入口）、`#132`（其余产品模块）均已合入 `main`。
+
+---
+
+- **历史基线**：`main` @ `8285509`（PR #41）
+- **历史验证环境**：GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿）
