@@ -1,36 +1,70 @@
 # ListenScope 最近开发交接（HANDOFF）
 
-## 2026-12-03｜Issue #88（P3 算法：全局音分 + 转调 HMM + diatonic 轮廓）
+- **日期**：2026-12-03（Asia/Shanghai）
+- **当前分支与基线**：`cursor/p3-alg-4-key-tune-8c27`（基于 `main` @ `a0d76bb`；Issue #88 全局音分 + 转调 HMM + diatonic 轮廓）
+- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
 
-- **分支**：`cursor/p3-alg-4-key-tune-8c27` @ `985d8052b7422b3d9596182b30970f77becfadf0`
+## Issue #88（P3 算法：全局音分 + 转调 HMM + diatonic 轮廓）
+
 - **实现摘要**：
   - `analysis/chroma.py`：`estimate_global_tuning_cents`；`set_tuning_cents` 按 `-cents/100` 半音平移 MIDI 网格，并重建主色度、低音色度和两套高分辨率滤波器组。默认 0 时与原来的滤波器组一致。
   - `analysis/key_detection.py`：24 态 Viterbi `track_key_modulations`；新增自写 `"diatonic"` 轮廓；`KeyEstimate.tuning_cents` 可选字段。`estimate()` 的主调判定不变。
   - `analysis/worker.py`：大约每 8 帧在取色度之前更新调音偏移，并把音分传给 `estimate()`。实时路径不跑转调 HMM。
-  - `tests/test_p3_alg4_key_tune.py`：音分估计、+30 cent 滤波器组、C→G 两段转调与稳定 C 单段、shaath/diatonic 合成 C 大调对照。
-- **测试（Linux offscreen，非 Windows 11 真机）**：
-  - `tests/test_p3_alg4_key_tune.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`：**15 passed**。
-- **待目标机**：未在 Windows 11 + RTX 5060 Ti 上验证音频/GPU/exe 行为。未跑完整 A-BENCH。
+  - `tests/test_p3_alg4_key_tune.py`：音分估计、+30 cent 滤波器组、C→G 两段转调与稳定 C 单段、shaath/diatonic 合成 C 大调对照；Windows 11 + RTX 5060 Ti 未实测。
+
+## Issue #85（P3-ALG-1）
+
+- **结果**：实时 onset 包络上用 DP 选节拍，并在周期 T 与 2T 里选对齐更好的。`TempoEstimate` 增加可选 `downbeat_offset_sec`。离线 stem 的 ACF 路径没换。
+- **测试**（Linux）：新测试加既有 tempo 用例；Windows 目标机未验证。
+
+## Issue #86（P3-ALG-2）
+
+- **内容**：`ChordDetector` 用 6 帧缓冲区上的对数域 Viterbi 替代色度 EMA，输出最新一帧的最优路径状态。`ema_alpha` 仍保留并影响自环强度。低音根音仍用原来的滑动平均。新增 `beat_synchronous_chroma`，`analyze_harmony_and_chords(beat_times_sec=...)` 在传入节拍时按拍平均色度。默认不传节拍时窗口行为不变。
+- **验证**：`tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`；Windows 目标机未验证。
+
+### Issue #87（pYIN / A-ALG3）本轮摘要
+
+- **改动**：`analysis/yin.py` — CMNDF 分解、`pyin_frame_observation` / `pyin_viterbi_track`；`analyze_bass_stem` 先 Viterbi 再保留 `len(nbrs) == 3` 中值；`yin_frame_f0` 与 `PitchEstimator` 实时路径未改。高置信单帧 YIN 与 pYIN 冲突时仍用原来的 YIN。
+- **测试**：`tests/test_p3_alg3_pyin.py`、贝斯中值扫描、W12、贝斯八度回归、`test_phase3_analysis.py` 与 `test_review_phase2b.py` 里的 bass/pitch/yin；Windows 目标机未验证。
+
+## Issue #89（`cursor/p3-alg-5-deep-models-8c27`）
+
+- **结论**：madmom / CREPE / BeatNet **不集成**；见 [`docs/PROVENANCE.md`](PROVENANCE.md) 第四节。
+- **代码**：`ai/optional_deep_backends.py`；`ai/worker.py` 在加载分轨后端前拒绝上述 `model_id`。
+- **测试**：`tests/test_p3_alg5_deep_backends.py` 与 `test_h3_ast_expanded_packages_chinese_strings_covered_by_i18n`。拒绝原因用英文，避免 `ai/` 包里的中文被文案扫描拦住。
+- **未验证**：Windows 11 / RTX 5060 Ti 真机与 GPU 分轨。
+
+## Issue #75 第三批（`bind_tr` + `tr_key` shell 三文件）
+
+- **范围**：主窗口、设置和混音器的固定文案用 `bind_tr`、`bind_tab`、`bind_combo_item`、`bind_header`。帮助按钮可以用键。分析刷新仍用 `tr_key`。若控件是在日文状态下创建的，切换语言时能按当时显示过的句子找回键。
+- **Linux/offscreen 验证**：键表门禁、f6、主窗口英文/韩文漏译和设置对话框。Windows 11 目标机未验证。
+
+## Issue #75 第二批（`bind_tr` + `tr_key`，spectrum / chroma / resource）
+
+- **范围**：`bind_tr` 会在切换语言时按键重刷静态文案。`core/i18n_named_keys_batch2.py` 有 **195** 条四语键。频谱、色度和资源页的静态文案用 `bind_tr`，分析刷新用 `tr_key`。动态色度标签仍走原来的 `translate_text`，避免分析器里的中文说明在英文界面漏出。
+- **Linux/offscreen 验证**：键表门禁、中文覆盖扫描、英文漏译扫描、色度音高显示，以及主窗口四种语言漏译检查。Windows 11 目标机未验证。
+
+## Issue #75 第一批（`tr_key` / `tr_status`）
+
+- **范围**：`core/i18n.py` 新增 `tr_key()`、`tr_status()`；`core/i18n_named_keys_batch1.py`（251 条，含 `main.py` 与 `ui/chord_practice.py` 用户可见文案）；`main.py` 与 `ui/chord_practice.py` 改为 `tr_key` 调用；`tests/test_p3_i18n_tr_keys.py` 门禁；`tests/test_review_phase2g.py` 跳过 `i18n_named_keys_batch1.py`（与 `i18n.py` 同为翻译数据面）。
+- **合并**：已保留 `main` @ `e48f0be` 的 `plan_ab_export` 与 `decide_ai_launch` 编排，同时拒绝横幅与状态提示走 `tr_key`。
 
 ---
 
-- **日期**：2026-11-23
-- **当前分支与基线**：`main` @ `8285509`（PR #41 普通 merge commit，已合并 Phase 1 #31、Phase 2A/2B/2C #32 及 **Phase 2D #40 W1–W15**）
-- **验证环境**：Linux Ubuntu 24.04 + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿；**非 Windows 11 RTX 5060 Ti 真机实测**）
+## Issue #72（P3-ARCH-2）
 
-## 本轮已完成内容
+- 新增 Qt-free 模块：`core/export_service.py`（`plan_ab_export`）、`core/track_monitor_service.py`、`core/ai_job_orchestrator.py`（`decide_ai_launch` 负责 `live_separator_active` 互斥编排）；`ListenScopeController` 恢复 `AIJobManager.submit_job()` 作为唯一资源准入判断源头。
+- `ui/main_window.py`：`_build_window_controls()`；`ui/settings_dialog.py`：`_build_ai_environment_section()`；`ui/acid_style.py`：`_qss_buttons` / `_qss_inputs` / `_qss_tables`。
 
-1. **Issue #31（Phase 1，30 条）**：已合并至 `main`（`d3d2edc`，PR #34）。
-2. **Issue #32（Phase 2A/2B/2C + `U-B34`）**：已合并至 `main`（`e4c49e8` / `86938ef` / `1601344` / `6fe01c5`）。
-3. **Issue #40（Phase 2D，Windows 实测回归修复 W1–W15）**：已合并至 `main`（`8285509`，PR #41，来源分支 `fix/review-p2d-windows` @ `8e1f220`）：
-   - **Round 1（W1–W9）**：默认输出设备热切换重连、托盘退出看门狗与 `_ACTIVE_SUBPROCS` 清理（含 `WasapiProcessLoopbackBackend.start()` 重置 `_closing`）、bass MIDI 八度鬼音后处理与 30–400 Hz 约束、系统动画开关同步、频谱自适应纵轴刻度与 `1093×566` `_history_box` 修复、Windows CI 6 项 pytest 失败修复、`windows-latest` offscreen CI 作业、Snap Layouts 延期说明、安全音频测试规格与 `core/version.py` 开发版本号。
-   - **Round 2（W10–W15 + W2 关闭按钮行为）**：`handle_ai_result` 枚举修复 + AST 守护 + `_on_ui_tick` 分队列异常隔离（W10）；新增冻结 `tests/bench/realistic_mix.py` 与 `baseline_6fe01c5_realistic.json`，`analysis/tempo.py` 调优后 `realistic_mix` BPM Acc1 `40.0% → 86.67%`、Acc2 `66.67% → 100.0%`、非节奏负样本 `100.0%` 返回 `None`，原有 `A-BENCH` 无退化（W11）；多声部 175 Hz 低通 + ×8 降采样低音回退与静音防误判（W12）；2×2 `ViewBox` 数据区高度 `>= 80 px`、默认精简 A/B、波形自动增益/固定 `±1` 切换按钮与 Chroma 秒轴（W13）；`close_behavior` 全链路持久化 + 设置页入口 + Inno Setup `CloseApplications/AppMutex`（W2）；AI 空闲低内存（2048–3072 MB）显示琥珀色「内存偏低」并留存 `docs/WINDOWS_TEST_REPORT.md`（W14）；水印/顶栏拉伸/SMTC 精简/轨名省略/页脚字距打磨（W15）。
-   - **Issue #37 R4-1 备注**：已补充发布时统一 `pyproject.toml`、`scripts/installer.iss` 和 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
-4. **测试与 CI 基线**：
-   - GitHub Actions Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073)（`8e1f220`）：`pytest`（`ubuntu-latest`，4m9s）与 `pytest-windows`（`windows-latest`，7m41s）双绿；
-   - `tests/test_review_phase2d.py`：`20 passed`；`tests/bench/` 冻结基准零退化。
+## Issue #74（P3-ARCH-4）
 
-## 下一步计划
+- `core/worker_lifecycle.BackgroundThreadLifecycle`、`core/storage_janitor.StorageJanitor`、CI `arch4-gates` 作业（#134 已合入 `main`）。
 
-1. 在目标机（Windows 11 + RTX 5060 Ti 8 GB + 16 GB RAM）按 [`docs/review/WINDOWS_RETEST.md`](review/WINDOWS_RETEST.md) 完成待实测项：**`W1`、`W2`、`W3`、`W5`、`W11`（本机音乐）、`W12`、`W13`（125%/150% 截图）、`W14`**。
-2. 真机全部通过后关闭 Issue #40、#31、#32，再按 Issue #37 进入发布准备（含 R4-1 统一 `1.1.0` 版本号）。
+## 已完成切片（#71）
+
+- `#129`（AI 模块）、`#130`（分轨与音频）、`#131`（UI 入口）、`#132`（其余产品模块）均已合入 `main`。
+
+---
+
+- **历史基线**：`main` @ `8285509`（PR #41）
+- **历史验证环境**：GitHub Actions `windows-latest` offscreen CI（Run [#45216747073](https://github.com/Ceph-learner/ListenScope/actions/runs/45216747073) 双绿）

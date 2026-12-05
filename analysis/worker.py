@@ -13,6 +13,7 @@ from audio.pcm_utils import compute_rms_and_peak
 from audio.ring_buffer import FixedRingBuffer
 from core.config import AnalysisConfig, AudioConfig
 from core.models import AnalysisSnapshot
+from core.worker_lifecycle import BackgroundThreadLifecycle
 
 from .chords import ChordDetector
 from .chroma import ChromaExtractor, estimate_global_tuning_cents
@@ -53,8 +54,7 @@ class AnalysisWorker:
         self._lock = threading.Lock()
         self._analysis_lock = threading.Lock()
         self._latest_snapshot: Optional[AnalysisSnapshot] = None
-        self._stop_event = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._lifecycle = BackgroundThreadLifecycle()
         self._last_analyzed_frame: int = -1
         self._onset_cursor: Optional[int] = None
         self._onset_generation: Optional[int] = None
@@ -100,7 +100,7 @@ class AnalysisWorker:
 
     @property
     def is_running(self) -> bool:
-        return self._thread is not None and self._thread.is_alive() and not self._stop_event.is_set()
+        return self._lifecycle.is_running
 
     @property
     def dropped_cycles(self) -> int:
@@ -109,20 +109,11 @@ class AnalysisWorker:
     def start(self) -> None:
         if self.is_running:
             return
-        self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._run_loop,
-            name="ListenScope-CPUAnalysisWorker",
-            daemon=True,
-        )
-        self._thread.start()
+
+        self._lifecycle.begin_run(self._run_loop, name="ListenScope-CPUAnalysisWorker")
 
     def stop(self) -> None:
-        self._stop_event.set()
-        thread = self._thread
-        self._thread = None
-        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
-            thread.join(timeout=2.0)
+        self._lifecycle.stop(timeout=2.0)
 
     def reset_harmony(self, *, include_buffered_audio: bool = False) -> None:
         """Reset chord, chroma history, key window, and BPM accumulators cleanly (e.g. on song change)."""
@@ -469,9 +460,9 @@ class AnalysisWorker:
             self._latest_snapshot = snap
         return snap
 
-    def _run_loop(self) -> None:
+    def _run_loop(self, stop_event: threading.Event) -> None:
         period = 1.0 / max(1.0, self.config.analysis_rate_hz)
-        while not self._stop_event.is_set():
+        while not stop_event.is_set():
             t0 = time.monotonic()
             try:
                 self.analyze_latest_once()
@@ -481,4 +472,4 @@ class AnalysisWorker:
             if elapsed > period:
                 self._dropped_cycles += 1
             remaining = max(0.005, period - elapsed)
-            self._stop_event.wait(timeout=remaining)
+            stop_event.wait(timeout=remaining)
