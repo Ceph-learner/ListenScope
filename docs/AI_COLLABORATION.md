@@ -2,6 +2,15 @@
 
 记录多 AI 协同的验证、修改、复审过程、建议采纳情况、测试结果与下轮调度调整（仅保留脱敏工程结论，不含凭据与会话标识）。
 
+## 2026-12-03｜Issue #88 P3 算法（音分 / 转调 HMM / diatonic 轮廓）
+
+- **任务范围**：GitHub Issue #88——全局调律音分估计、chroma 滤波器组偏移、24 态转调 HMM 分段、`"diatonic"` 轮廓与回归测试；未改 `tests/bench/*`。
+- **模型 ID**：`composer-2.5`
+- **测试结果（Linux offscreen）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg4_key_tune.py tests/test_key_detection_accuracy.py tests/test_phase3_analysis.py::test_krumhansl_schmuckler_key_detection_and_modulation` → **11 passed**
+- **Windows 目标机**：未验证（仅 Linux/offscreen）。
+- **备注**：`KeyDetector.estimate()` 保留原相关性胜者与既有 `modulation_hint` 半窗逻辑；HMM 分段供 `track_key_modulations` 与新增单测使用。
+
 ## 2026-12-03｜Issue #89 Phase 3 可选深度后端（拒绝集成）
 
 - **模型**：`composer-2.5`

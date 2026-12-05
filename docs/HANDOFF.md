@@ -1,8 +1,16 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-alg-1-beat-track-8c27`（基于 `main` @ `c1bee01`；Issue #85 Ellis 风格节拍跟踪）
+- **当前分支与基线**：`cursor/p3-alg-4-key-tune-8c27`（基于 `main` @ `a0d76bb`；Issue #88 全局音分 + 转调 HMM + diatonic 轮廓）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #88（P3 算法：全局音分 + 转调 HMM + diatonic 轮廓）
+
+- **实现摘要**：
+  - `analysis/chroma.py`：`estimate_global_tuning_cents`；`set_tuning_cents` 按 `-cents/100` 半音平移 MIDI 网格，并重建主色度、低音色度和两套高分辨率滤波器组。默认 0 时与原来的滤波器组一致。
+  - `analysis/key_detection.py`：24 态 Viterbi `track_key_modulations`；新增自写 `"diatonic"` 轮廓；`KeyEstimate.tuning_cents` 可选字段。`estimate()` 的主调判定不变。
+  - `analysis/worker.py`：大约每 8 帧在取色度之前更新调音偏移，并把音分传给 `estimate()`。实时路径不跑转调 HMM。
+  - `tests/test_p3_alg4_key_tune.py`：音分估计、+30 cent 滤波器组、C→G 两段转调与稳定 C 单段、shaath/diatonic 合成 C 大调对照；Windows 11 + RTX 5060 Ti 未实测。
 
 ## Issue #85（P3-ALG-1）
 
