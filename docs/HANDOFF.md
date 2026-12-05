@@ -1,8 +1,13 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-ui-8c27`（基于 `main` @ `5ab5fec`；Issue #75 第二批 `bind_tr` / `tr_key`，**未在 Windows 11 真机验证**）
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-shell-8c27`（基于 `main` @ `d46573b`；Issue #75 第三批 `bind_tr` / `tr_key`，**未在 Windows 11 真机验证**）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #75 第三批（`bind_tr` + `tr_key` shell 三文件）
+
+- **范围**：主窗口、设置和混音器的固定文案用 `bind_tr`、`bind_tab`、`bind_combo_item`、`bind_header`。帮助按钮可以用键。分析刷新仍用 `tr_key`。若控件是在日文状态下创建的，切换语言时能按当时显示过的句子找回键。
+- **Linux/offscreen 验证**：键表门禁、f6、主窗口英文/韩文漏译和设置对话框。Windows 11 目标机未验证。
 
 ## Issue #75 第二批（`bind_tr` + `tr_key`，spectrum / chroma / resource）
 

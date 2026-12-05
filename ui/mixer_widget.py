@@ -16,7 +16,16 @@ from analysis.chroma import PITCH_CLASSES
 from analysis.drum_midi import export_drum_midi
 from audio.playback import BASS_MONITOR_BOOST_DB, StemMixerEngine
 from core.appearance import Appearance
-from core.i18n import get_current_language, set_i18n_text, translate_text
+from core.i18n import (
+    bind_combo_item,
+    bind_header,
+    bind_tab,
+    bind_tr,
+    get_current_language,
+    set_i18n_text,
+    tr_key,
+    translate_text,
+)
 from core.models import (
     AIJobProgress,
     AIJobResult,
@@ -142,10 +151,10 @@ class _StemTrackRow(QtWidgets.QFrame):
         row.addWidget(self.wave_plot, 1)
 
         # Bridge actions (uniform width for clean column alignment)
-        self.analyze_btn = analyze_btn = QtWidgets.QPushButton("载入实时视图")
+        self.analyze_btn = analyze_btn = QtWidgets.QPushButton(tr_key("mixer.to_live_view"))
         analyze_btn.setMinimumWidth(96)
         analyze_btn.clicked.connect(lambda: self.send_to_analysis_requested.emit(self.stem_name, self.stem_path))
-        self.midi_btn = midi_btn = QtWidgets.QPushButton("转 MIDI")
+        self.midi_btn = midi_btn = QtWidgets.QPushButton(tr_key("mixer.to_midi"))
         midi_btn.setObjectName("acidPrimaryBtn")
         midi_btn.setMinimumWidth(72)
         midi_btn.clicked.connect(lambda: self.transcribe_midi_requested.emit(self.stem_name, self.stem_path))
@@ -156,11 +165,11 @@ class _StemTrackRow(QtWidgets.QFrame):
         is_busy = bool(busy)
         self.midi_btn.setEnabled(not is_busy)
         if is_busy:
-            set_i18n_text(self.midi_btn, "处理中…")
+            set_i18n_text(self.midi_btn, tr_key("mixer.busy"))
             if status_text:
                 self.midi_btn.setToolTip(status_text)
         else:
-            set_i18n_text(self.midi_btn, "转 MIDI")
+            set_i18n_text(self.midi_btn, tr_key("mixer.to_midi"))
             self.midi_btn.setToolTip("")
 
     def apply_theme(
@@ -242,13 +251,13 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._cached_time_txt: str = ""
         self._cached_hud_txt: str = ""
         self._rhythm_active_col: int = -1
-        self._rhythm_base_status: str = "分析含独立鼓轨的分轨结果后，这里会显示 16 步鼓点。"
+        self._rhythm_base_status: str = tr_key("mixer.after_analyzing_a_separation_with_an_isolated_drums_")
 
         root = QtWidgets.QVBoxLayout(self)
         root.setContentsMargins(10, 6, 10, 6)
         root.setSpacing(5)
 
-        self._header = TelemetryHeader("STEM WORKSTATION // MIX & MIDI", "分轨混音 · 深度扒谱 · MIDI 转录")
+        self._header = TelemetryHeader("STEM WORKSTATION // MIX & MIDI", tr_key("mixer.stem_mixer_deep_analysis_midi_transcription"))
         self._header.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         self._header.setMinimumHeight(max(44, self._header.sizeHint().height()))
         self._pulse_strip = TelemetryPulseStrip(bar_count=10)
@@ -256,11 +265,12 @@ class StemMixerWidget(QtWidgets.QWidget):
         root.addWidget(self._header)
 
         # AI Job status & segmented battery progress bar
-        self._job_box = job_box = QtWidgets.QGroupBox("AI SEPARATION // 分轨任务队列")
+        self._job_box = job_box = QtWidgets.QGroupBox(tr_key("mixer.ai_separation_job_queue"))
         job_box.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Fixed)
         job_l = QtWidgets.QHBoxLayout(job_box)
         job_l.setContentsMargins(8, 3, 8, 3)
-        self.job_status_lbl = QtWidgets.QLabel("空闲：请在下方 120s 历史时间轴选择片段并启动 2-Stem 或 4-Stem 分轨")
+        self.job_status_lbl = QtWidgets.QLabel("")
+        bind_tr(self.job_status_lbl, "mixer.idle_select_an_a_b_excerpt_on_the_120s_history_timel", setter="setText")
         self.job_status_lbl.setWordWrap(True)
         self.job_status_lbl.setMinimumHeight(self.job_status_lbl.fontMetrics().height() + 4)
         self._ai_job_start_t: Optional[float] = None
@@ -280,7 +290,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         )
         self.job_progress.setVisible(False)
         self.progress_bar = self.job_progress
-        self.cancel_btn = QtWidgets.QPushButton("取消任务")
+        self.cancel_btn = QtWidgets.QPushButton("")
+        bind_tr(self.cancel_btn, "mixer.cancel_job", setter="setText")
         self.cancel_btn.setEnabled(False)
         self.cancel_btn.setVisible(False)
         self.cancel_btn.clicked.connect(self._on_cancel_btn_clicked)
@@ -290,18 +301,20 @@ class StemMixerWidget(QtWidgets.QWidget):
         root.addWidget(job_box)
 
         # OOM Recovery Choice Banner (hidden unless OOM occurs)
-        self.oom_banner = QtWidgets.QGroupBox("[GUARDRAIL] 显存 / 内存不足 (GPU OOM) 恢复选项")
+        self.oom_banner = QtWidgets.QGroupBox("")
+        bind_tr(self.oom_banner, "mixer.guardrail_gpu_vram_ram_oom_recovery_options", setter="setTitle")
         self.oom_banner.setObjectName("oomBanner")
         oom_l = QtWidgets.QHBoxLayout(self.oom_banner)
-        self.oom_msg_lbl = QtWidgets.QLabel("分离触发 OOM，已安全清理残留内存与临时文件，请选择处理方式：")
+        self.oom_msg_lbl = QtWidgets.QLabel("")
+        bind_tr(self.oom_msg_lbl, "mixer.oom_triggered_during_separation_residual_memory_and_", setter="setText")
         self.oom_msg_lbl.setWordWrap(True)
         oom_l.addWidget(self.oom_msg_lbl, 1)
 
-        btn_seg = QtWidgets.QPushButton("1. 降低 segment 重试")
+        btn_seg = QtWidgets.QPushButton(tr_key("mixer.1_retry_smaller_segment"))
         btn_seg.clicked.connect(lambda: self.oom_action_requested.emit(OOMRecoveryAction.REDUCE_SEGMENT.value))
-        btn_light = QtWidgets.QPushButton("2. 切换轻量 2-Stem 模型")
+        btn_light = QtWidgets.QPushButton(tr_key("mixer.2_switch_to_light_2-stem"))
         btn_light.clicked.connect(lambda: self.oom_action_requested.emit(OOMRecoveryAction.LIGHTER_MODEL.value))
-        btn_cpu = QtWidgets.QPushButton("3. 改用 CPU fallback")
+        btn_cpu = QtWidgets.QPushButton(tr_key("mixer.3_use_cpu_fallback"))
         btn_cpu.clicked.connect(lambda: self.oom_action_requested.emit(OOMRecoveryAction.CPU_FALLBACK.value))
         for b in (btn_seg, btn_light, btn_cpu):
             oom_l.addWidget(b)
@@ -328,21 +341,30 @@ class StemMixerWidget(QtWidgets.QWidget):
         # Transport, Presets & Deep Analysis bar
         ctrl_bar = QtWidgets.QHBoxLayout()
         ctrl_bar.setSpacing(8)
-        self.play_btn = QtWidgets.QPushButton("播放分轨")
-        self.pause_btn = QtWidgets.QPushButton("暂停")
-        self.stop_btn = QtWidgets.QPushButton("停止")
-        self.loop_chk = QtWidgets.QCheckBox("循环")
+        self.play_btn = QtWidgets.QPushButton("")
+        bind_tr(self.play_btn, "mixer.play_stems", setter="setText")
+        self.pause_btn = QtWidgets.QPushButton("")
+        bind_tr(self.pause_btn, "mixer.pause", setter="setText")
+        self.stop_btn = QtWidgets.QPushButton("")
+        bind_tr(self.stop_btn, "mixer.stop", setter="setText")
+        self.loop_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.loop_chk, "mixer.loop", setter="setText")
         self.loop_chk.setChecked(True)
         self.loop_chk.toggled.connect(self.mixer_engine.set_loop)
 
-        self.export_btn = QtWidgets.QPushButton("导出混合 WAV")
-        self.deep_analyze_btn = QtWidgets.QPushButton("分析和弦与节奏")
+        self.export_btn = QtWidgets.QPushButton("")
+        bind_tr(self.export_btn, "mixer.export_mix_wav", setter="setText")
+        self.deep_analyze_btn = QtWidgets.QPushButton("")
+        bind_tr(self.deep_analyze_btn, "mixer.analyze_chords_rhythm", setter="setText")
         self.deep_analyze_btn.setObjectName("analysisAction")
         self.deep_analyze_btn.setEnabled(False)
-        self.sevenths_chk = QtWidgets.QCheckBox("扩展和弦 (maj7/m7/7/sus4)")
-        self.export_sheet_btn = QtWidgets.QPushButton("导出扒谱报告")
+        self.sevenths_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.sevenths_chk, "mixer.extended_chords_maj7_m7_7_sus4", setter="setText")
+        self.export_sheet_btn = QtWidgets.QPushButton("")
+        bind_tr(self.export_sheet_btn, "mixer.export_sheet_report", setter="setText")
         self.export_sheet_btn.setEnabled(False)
-        self.open_stem_midi_btn = QtWidgets.QPushButton("打开单轨 WAV…")
+        self.open_stem_midi_btn = QtWidgets.QPushButton("")
+        bind_tr(self.open_stem_midi_btn, "mixer.open_stem_wav", setter="setText")
 
         self.play_btn.clicked.connect(self._on_play_clicked)
         self.pause_btn.clicked.connect(self.mixer_engine.pause)
@@ -360,7 +382,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         ctrl_bar.addSpacing(4)
         ctrl_bar.addWidget(self.export_btn)
         ctrl_bar.addStretch(1)
-        self.clear_results_btn = QtWidgets.QPushButton("清除分轨结果")
+        self.clear_results_btn = QtWidgets.QPushButton("")
+        bind_tr(self.clear_results_btn, "mixer.clear_stems", setter="setText")
         self.clear_results_btn.setEnabled(False)
         self.clear_results_btn.clicked.connect(self.clear_results_requested.emit)
         ctrl_bar.addWidget(self.clear_results_btn)
@@ -368,16 +391,17 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         monitor_bar = QtWidgets.QHBoxLayout()
         monitor_bar.setSpacing(8)
-        self._monitor_lbl = QtWidgets.QLabel("监听")
+        self._monitor_lbl = QtWidgets.QLabel("")
+        bind_tr(self._monitor_lbl, "mixer.monitor", setter="setText")
         monitor_bar.addWidget(self._monitor_lbl)
 
         presets = [
-            ("全部", "all"),
-            ("纯伴奏", "instrumental_mix"),
-            ("仅人声", "vocals_only"),
-            ("仅贝斯", "bass_only"),
-            ("仅鼓组", "drums_only"),
-            ("仅其他", "other_only"),
+            (tr_key("mixer.all_stems"), "all"),
+            (tr_key("mixer.inst_only"), "instrumental_mix"),
+            (tr_key("mixer.vocals_only"), "vocals_only"),
+            (tr_key("mixer.bass_only"), "bass_only"),
+            (tr_key("mixer.drums_only"), "drums_only"),
+            (tr_key("mixer.other_only"), "other_only"),
         ]
         self._preset_buttons = {}
         for label, key in presets:
@@ -388,7 +412,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             monitor_bar.addWidget(b)
             self._preset_buttons[key] = b
 
-        self.bass_monitor_boost_chk = QtWidgets.QCheckBox(f"贝斯独听 +{BASS_MONITOR_BOOST_DB} dB")
+        self.bass_monitor_boost_chk = QtWidgets.QCheckBox(tr_key('mixer.6e5fe1', v0=BASS_MONITOR_BOOST_DB))
         self.bass_monitor_boost_chk.setChecked(True)
         self.bass_monitor_boost_chk.toggled.connect(self._on_bass_boost_toggled)
         monitor_bar.addSpacing(6)
@@ -404,26 +428,22 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.bass_boost_db_spin.valueChanged.connect(self._on_bass_boost_db_changed)
         monitor_bar.addWidget(self.bass_boost_db_spin)
 
-        self.bass_boost_warn_lbl = QtWidgets.QLabel("⚠️ 高增益护耳警告")
+        self.bass_boost_warn_lbl = QtWidgets.QLabel("")
+        bind_tr(self.bass_boost_warn_lbl, "mixer.high_gain_hearing_warning", setter="setText")
         self.bass_boost_warn_lbl.setObjectName("statusBadge")
         set_widget_tone(self.bass_boost_warn_lbl, "warn")
         self.bass_boost_warn_lbl.setVisible(False)
         monitor_bar.addWidget(self.bass_boost_warn_lbl)
 
-        self.bass_boost_export_chk = QtWidgets.QCheckBox("导出含独听增益")
+        self.bass_boost_export_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.bass_boost_export_chk, "mixer.apply_boost_to_export", setter="setText")
         self.bass_boost_export_chk.setChecked(False)
         self.bass_boost_export_chk.toggled.connect(self.mixer_engine.set_apply_bass_boost_on_export)
         monitor_bar.addSpacing(4)
         monitor_bar.addWidget(self.bass_boost_export_chk)
 
         monitor_bar.addWidget(
-            HelpBadge(
-                "快速监听预设与贝斯独听增益",
-                "• <b>快速监听预设</b>：一键切换「全部 / 纯伴奏 / 仅人声 / 仅贝斯 / 仅鼓组 / 仅其他」静音与独奏组合。<br/>"
-                "• <b>贝斯独听增益</b>：分轨后的独立贝斯低频能量往往偏轻；当贝斯是唯一发声轨道时，默认自动补偿 <b>+12 dB</b>。<br/>"
-                "• <b>自定义分贝与护耳警告</b>：可在右侧输入框自由调整 0 ~ +24 dB；超过 +12 dB 会触发高增益护耳提醒，并由 0.8 FS 软膝盖 tanh 限幅防止爆音。<br/>"
-                "• <b>导出含独听增益</b>：默认导出保持原始电平；勾选「导出含独听增益」后，独听贝斯导出 WAV 时将同步写入该增益。",
-            )
+            HelpBadge(title_key='mixer.b845e3', explanation_key='mixer.d63005')
         )
         self._sync_preset_availability(())
         monitor_bar.addStretch(1)
@@ -432,30 +452,35 @@ class StemMixerWidget(QtWidgets.QWidget):
         # Practice toolbar: pitch-preserving speed, sub-region chord loop & live chord HUD
         practice_bar = QtWidgets.QHBoxLayout()
         practice_bar.setSpacing(8)
-        practice_bar.addWidget(QtWidgets.QLabel("不变调倍速:"))
+        practice_bar.addWidget(QtWidgets.QLabel(tr_key("mixer.time-stretch")))
         self.speed_combo = QtWidgets.QComboBox()
         self.speed_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
-        for label, val in [("0.5x (半速扒谱)", 0.5), ("0.65x", 0.65), ("0.75x", 0.75), ("0.85x", 0.85), ("1.0x (原速)", 1.0), ("1.25x", 1.25)]:
+        for label, val in [(tr_key("mixer.0_5x_half_speed"), 0.5), ("0.65x", 0.65), ("0.75x", 0.75), ("0.85x", 0.85), (tr_key("mixer.1_0x_normal"), 1.0), ("1.25x", 1.25)]:
             self.speed_combo.addItem(label, val)
         self.speed_combo.setCurrentIndex(4)
         self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
 
-        self.loop_chord_btn = QtWidgets.QPushButton("循环选中和弦段")
+        self.loop_chord_btn = QtWidgets.QPushButton("")
+        bind_tr(self.loop_chord_btn, "mixer.loop_selected_chord", setter="setText")
         self.loop_chord_btn.setEnabled(False)
         self.loop_chord_btn.clicked.connect(self._on_loop_selected_chord)
 
-        self.clear_subloop_btn = QtWidgets.QPushButton("取消局部循环")
+        self.clear_subloop_btn = QtWidgets.QPushButton("")
+        bind_tr(self.clear_subloop_btn, "mixer.clear_sub-loop", setter="setText")
         self.clear_subloop_btn.setEnabled(False)
         self.clear_subloop_btn.clicked.connect(self._on_clear_subloop)
 
-        self.metronome_chk = QtWidgets.QCheckBox("随播节拍器")
+        self.metronome_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.metronome_chk, "chroma.overlay_click", setter="setText")
         self.metronome_chk.toggled.connect(self.metronome_overlay_toggled.emit)
 
-        self.subloop_badge_lbl = QtWidgets.QLabel("循环范围: 全曲")
+        self.subloop_badge_lbl = QtWidgets.QLabel("")
+        bind_tr(self.subloop_badge_lbl, "mixer.loop_scope_full_track", setter="setText")
         self.subloop_badge_lbl.setObjectName("bannerNotice")
         set_widget_tone(self.subloop_badge_lbl, "info")
 
-        self.live_chord_hud_lbl = QtWidgets.QLabel("实时和弦追踪: -")
+        self.live_chord_hud_lbl = QtWidgets.QLabel("")
+        bind_tr(self.live_chord_hud_lbl, "mixer.live_chord_track_-", setter="setText")
         self.live_chord_hud_lbl.setObjectName("bannerNotice")
         self.live_chord_hud_lbl.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Ignored,
@@ -465,12 +490,7 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         practice_bar.addWidget(self.speed_combo)
         practice_bar.addWidget(
-            HelpBadge(
-                "不变调倍速 (WSOLA) 与和弦段局部循环",
-                "• <b>不变调倍速 (0.5x–1.25x)</b>：使用纯 CPU 时域波形相似重叠 (WSOLA) 算法放慢或加快分轨速度，保持音高完全不变，便于听清快句或贝斯走音。<br/>"
-                "• <b>循环选中和弦段</b>：在下方「和弦与节奏」表格点选任意一行后，点击「循环选中和弦段」即可仅针对该和弦区间反复循环跟练。<br/>"
-                "• <b>随播节拍器</b>：在分轨回放及导出混合 WAV 时同步叠加节拍器点击声。",
-            )
+            HelpBadge(title_key='mixer.38e70f', explanation_key='mixer.16162e')
         )
         practice_bar.addWidget(self.loop_chord_btn)
         practice_bar.addWidget(self.clear_subloop_btn)
@@ -483,7 +503,7 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         # Timeline Scrubber bar
         scrub_bar = QtWidgets.QHBoxLayout()
-        scrub_bar.addWidget(QtWidgets.QLabel("进度:"))
+        scrub_bar.addWidget(QtWidgets.QLabel(tr_key("mixer.progress")))
         self.seek_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
         self.seek_slider.setRange(0, 1000)
         self.seek_slider.setValue(0)
@@ -523,13 +543,11 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._empty_selection_sec: float = 0.0
         self._empty_tracks_hdr = TelemetryHeader(
             "STEM BAY // STANDBY",
-            "① 选中片段 → ② 分离所选 / 分离最近 30 秒",
+            tr_key("mixer.①_select_clip_②_separate_selected_last_30s"),
             badge_text="2-STEM / 4-STEM",
         )
-        self._empty_tracks_hint_lbl = QtWidgets.QLabel(
-            "点击「分离最近 30 秒」，或在下方 120s 历史缓冲选定 A/B 区间后分轨；"
-            "分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。"
-        )
+        self._empty_tracks_hint_lbl = QtWidgets.QLabel("")
+        bind_tr(self._empty_tracks_hint_lbl, "mixer.click_separate_last_30s_or_select_an_a_b_region_on_t")
         self._empty_tracks_hint_lbl.setObjectName("mutedCaption")
         self._empty_tracks_hint_lbl.setWordWrap(True)
         self._empty_tracks_hint_lbl.setSizePolicy(
@@ -537,15 +555,19 @@ class StemMixerWidget(QtWidgets.QWidget):
             QtWidgets.QSizePolicy.Policy.Minimum,
         )
         empty_btn_row = FlowLayout(margin=0, h_spacing=6, v_spacing=4)
-        self._empty_quick_2stem_btn = QtWidgets.QPushButton("分离最近 30 秒")
+        self._empty_quick_2stem_btn = QtWidgets.QPushButton("")
+        bind_tr(self._empty_quick_2stem_btn, "mixer.separate_last_30s", setter="setText")
         self._empty_quick_2stem_btn.setObjectName("acidPrimaryBtn")
         self._empty_quick_2stem_btn.clicked.connect(self.quick_2stem_requested.emit)
-        self._empty_recent_30_btn = QtWidgets.QPushButton("分离最近 30 秒")
+        self._empty_recent_30_btn = QtWidgets.QPushButton("")
+        bind_tr(self._empty_recent_30_btn, "mixer.separate_last_30s", setter="setText")
         self._empty_recent_30_btn.clicked.connect(self.quick_recent_30_requested.emit)
         self._empty_recent_30_btn.setVisible(False)
-        self._empty_start_capture_btn = QtWidgets.QPushButton("开始捕获")
+        self._empty_start_capture_btn = QtWidgets.QPushButton("")
+        bind_tr(self._empty_start_capture_btn, "btn_start_capture", setter="setText")
         self._empty_start_capture_btn.clicked.connect(self.start_capture_requested.emit)
-        self._empty_open_midi_btn = QtWidgets.QPushButton("打开单轨 WAV 转 MIDI…")
+        self._empty_open_midi_btn = QtWidgets.QPushButton("")
+        bind_tr(self._empty_open_midi_btn, "mixer.open_stem_wav_to_midi", setter="setText")
         self._empty_open_midi_btn.setFlat(True)
         self._empty_open_midi_btn.setStyleSheet(
             "QPushButton { border: none; background: transparent; text-decoration: underline; padding: 2px 6px; }"
@@ -586,26 +608,26 @@ class StemMixerWidget(QtWidgets.QWidget):
         analysis_actions.addWidget(self.deep_analyze_btn)
         analysis_actions.addWidget(self.sevenths_chk)
         analysis_actions.addWidget(
-            HelpBadge(
-                "离线深度和弦、贝斯与鼓点分析",
-                "结合分轨和声、YIN 贝斯低音基频探测（输出最低音名、精确 MIDI 编号与转调警告）及鼓点瞬态检测。\n勾选「扩展和弦」可额外匹配 maj7/m7/7/sus4。",
-            )
+            HelpBadge(title_key='mixer.b5190c', explanation_key='mixer.c487c5')
         )
         analysis_actions.addWidget(self.export_sheet_btn)
 
-        self.deep_rhythm_badge_lbl = QtWidgets.QLabel("BPM: -- | 鼓点: 分轨分析后显示节奏与鼓点统计")
-        self.deep_rhythm_badge_lbl.setToolTip("BPM: -- | 鼓点: 分轨分析后显示节奏与鼓点统计")
+        self.deep_rhythm_badge_lbl = QtWidgets.QLabel("")
+        bind_tr(self.deep_rhythm_badge_lbl, "mixer.bpm_--_drums_tempo_drum_hit_stats_appear_after_stem_", setter="setText")
+        self.deep_rhythm_badge_lbl.setToolTip("")
+        bind_tr(self.deep_rhythm_badge_lbl, "mixer.bpm_--_drums_tempo_drum_hit_stats_appear_after_stem_", setter="setToolTip")
         self.deep_rhythm_badge_lbl.setObjectName("bannerNotice")
         self.deep_rhythm_badge_lbl.setWordWrap(False)
         set_widget_tone(self.deep_rhythm_badge_lbl, "info")
-        self.goto_drums_btn = QtWidgets.QPushButton("查看 16 步鼓点 →")
+        self.goto_drums_btn = QtWidgets.QPushButton("")
+        bind_tr(self.goto_drums_btn, "mixer.view_16-step_drums", setter="setText")
         self.goto_drums_btn.clicked.connect(lambda: self.analysis_tabs.setCurrentIndex(3))
         analysis_actions.addWidget(self.deep_rhythm_badge_lbl)
         analysis_actions.addWidget(self.goto_drums_btn)
         deep_l.addLayout(analysis_actions)
 
         self.deep_summary_lbl = QtWidgets.QLabel(
-            "分轨完成后，可在这里分析和弦、调性、贝斯音符和鼓点。"
+            tr_key("mixer.after_stem_separation_completes_analyze_chords_key_b")
         )
         self.deep_summary_lbl.setWordWrap(True)
         self.deep_summary_lbl.setSizePolicy(
@@ -625,14 +647,15 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.chord_timeline_table = QtWidgets.QTableWidget(0, 7)
         self.chord_timeline_table.setMinimumHeight(64)
         self.chord_timeline_table.setHorizontalHeaderLabels(
-            ["开始 (s)", "结束 (s)", "和弦候选", "第二候选", "相关度", "稳定度", "约拍数"]
+            [tr_key("mixer.start_s"), tr_key("mixer.end_s"), tr_key("mixer.chord"), tr_key("mixer.2nd_candidate"), tr_key("mixer.corr"), tr_key("mixer.stability"), tr_key("mixer.beats")]
         )
         self.chord_timeline_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.chord_timeline_table.horizontalHeader().setStretchLastSection(True)
         self.chord_timeline_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.chord_timeline_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.chord_timeline_table.cellClicked.connect(self._on_chord_row_clicked)
-        self._chord_empty_lbl = QtWidgets.QLabel("分轨后点击『分析和弦与节奏』")
+        self._chord_empty_lbl = QtWidgets.QLabel("")
+        bind_tr(self._chord_empty_lbl, "mixer.run_stem_separation_then_click_analyze_chords_rhythm", setter="setText")
         self._chord_empty_lbl.setObjectName("mutedCaption")
         self._chord_empty_lbl.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         self._chord_empty_lbl.setAttribute(QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -643,7 +666,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         deep_l.addWidget(self.chord_timeline_table, 1)
         deep_scroll.setWidget(deep_inner)
         deep_outer.addWidget(deep_scroll)
-        self.analysis_tabs.addTab(deep_tab, "和弦与节奏")
+        self.analysis_tabs.addTab(deep_tab, "")
+        bind_tab(self.analysis_tabs, self.analysis_tabs.count() - 1, "mixer.chords_rhythm")
 
         # Sub-tab 2: Piano Roll (PyQtGraph horizontal bar visualizer + synchronized playhead cursor + click-to-seek)
         pr_tab = QtWidgets.QWidget()
@@ -654,11 +678,14 @@ class StemMixerWidget(QtWidgets.QWidget):
         pr_actions.setSpacing(8)
         self.pr_stem_combo = QtWidgets.QComboBox()
         self.pr_stem_combo.setMinimumWidth(140)
-        self.pr_stem_combo.setAccessibleName("选择分轨转 MIDI")
-        self.pr_transcribe_btn = QtWidgets.QPushButton("立即转 MIDI")
+        self.pr_stem_combo.setAccessibleName("")
+        bind_tr(self.pr_stem_combo, "mixer.select_stem_for_midi", setter="setAccessibleName")
+        self.pr_transcribe_btn = QtWidgets.QPushButton("")
+        bind_tr(self.pr_transcribe_btn, "mixer.to_midi_now", setter="setText")
         self.pr_transcribe_btn.setObjectName("acidPrimaryBtn")
         self.pr_transcribe_btn.clicked.connect(lambda: self._on_quick_transcribe_clicked(self.pr_stem_combo))
-        self.pr_stem_hint_lbl = QtWidgets.QLabel("先完成 AI 分轨，或前往「MIDI 音符」点击「打开单轨 WAV」直接转录")
+        self.pr_stem_hint_lbl = QtWidgets.QLabel("")
+        bind_tr(self.pr_stem_hint_lbl, "mixer.run_ai_separation_first_or_go_to_midi_notes_and_clic", setter="setText")
         self.pr_stem_hint_lbl.setWordWrap(True)
         self.pr_stem_hint_lbl.setObjectName("chromaCaption")
         pr_actions.addWidget(self.pr_stem_combo)
@@ -666,7 +693,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         pr_actions.addWidget(self.pr_stem_hint_lbl, 1)
         pr_l.addLayout(pr_actions)
 
-        self.piano_roll_plot = pg.PlotWidget(title="PIANO ROLL // MIDI 钢琴卷帘预览 (单击可跳转播放)")
+        self.piano_roll_plot = pg.PlotWidget(title=tr_key("mixer.piano_roll_midi_preview_click_to_seek"))
         self.piano_roll_plot.setMinimumHeight(72)
         try:
             self.piano_roll_plot.hideButtons()
@@ -686,7 +713,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._piano_roll_cursor.setZValue(20)
         self.piano_roll_plot.addItem(self._piano_roll_cursor)
         self._pr_empty_text = pg.TextItem(
-            "尚未转录 MIDI —— 请在上方选择已分轨音轨点击「立即转 MIDI」，或点击音轨右侧「转 MIDI」",
+            tr_key("mixer.no_midi_yet_select_a_stem_above_and_click_transcribe"),
             color="#64748B",
             anchor=(0.5, 0.5),
         )
@@ -696,7 +723,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
         self.piano_roll_plot.scene().sigMouseClicked.connect(self._on_piano_roll_clicked)
         pr_l.addWidget(self.piano_roll_plot, 1)
-        self.analysis_tabs.addTab(pr_tab, "MIDI 卷帘")
+        self.analysis_tabs.addTab(pr_tab, "")
+        bind_tab(self.analysis_tabs, self.analysis_tabs.count() - 1, "mixer.piano_roll")
 
         # Sub-tab 3: MIDI Table + Save As
         midi_tab = QtWidgets.QWidget()
@@ -714,12 +742,14 @@ class StemMixerWidget(QtWidgets.QWidget):
         midi_actions = FlowLayout(margin=0, h_spacing=4, v_spacing=4)
         self.midi_stem_combo = QtWidgets.QComboBox()
         self.midi_stem_combo.setMinimumWidth(96)
-        self.midi_stem_combo.setAccessibleName("选择已分轨音轨转 MIDI")
-        self.midi_transcribe_btn = QtWidgets.QPushButton("立即转 MIDI")
+        self.midi_stem_combo.setAccessibleName("")
+        bind_tr(self.midi_stem_combo, "mixer.select_separated_stem_for_midi", setter="setAccessibleName")
+        self.midi_transcribe_btn = QtWidgets.QPushButton("")
+        bind_tr(self.midi_transcribe_btn, "mixer.to_midi_now", setter="setText")
         self.midi_transcribe_btn.setObjectName("acidPrimaryBtn")
         self.midi_transcribe_btn.clicked.connect(lambda: self._on_quick_transcribe_clicked(self.midi_stem_combo))
         self.midi_info_lbl = QtWidgets.QLabel(
-            "尚未转录。选择上方已分轨音轨点「立即转 MIDI」，点轨道右侧「转 MIDI」，或打开已有单轨 WAV。"
+            tr_key("mixer.not_transcribed_yet_select_a_separated_stem_above_an")
         )
         self.midi_info_lbl.setWordWrap(True)
         self.midi_info_lbl.setObjectName("bannerNotice")
@@ -731,9 +761,11 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._midi_info_scroll.setMaximumHeight(64)
         self._midi_info_scroll.setWidget(self.midi_info_lbl)
         self.midi_open_stem_btn = self.open_stem_midi_btn
-        self.midi_settings_btn = QtWidgets.QPushButton("MIDI 环境设置")
+        self.midi_settings_btn = QtWidgets.QPushButton("")
+        bind_tr(self.midi_settings_btn, "mixer.midi_setup", setter="setText")
         self.midi_settings_btn.clicked.connect(self.midi_settings_requested.emit)
-        self.save_midi_btn = QtWidgets.QPushButton("另存 MIDI (.mid)")
+        self.save_midi_btn = QtWidgets.QPushButton("")
+        bind_tr(self.save_midi_btn, "mixer.save_midi_mid", setter="setText")
         self.save_midi_btn.setObjectName("acidPrimaryBtn")
         self.save_midi_btn.setEnabled(False)
         self.save_midi_btn.clicked.connect(self._on_save_midi_clicked)
@@ -742,8 +774,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         midi_actions.addWidget(self.midi_open_stem_btn)
         midi_actions.addWidget(
             HelpBadge(
-                "Cubase 兼容单轨 MIDI",
-                "所有导出的 MIDI 均符合标准格式 0 (480 TPB、Tick 0 插入拍号/调号/轨道名与 Controller Reset)，并自动修剪重叠音符，可直接拖入 Cubase / Nuendo。",
+                tr_key("mixer.73f39b"),
+                tr_key("mixer.a3cd1a"),
             )
         )
         midi_actions.addWidget(self.midi_settings_btn)
@@ -753,7 +785,7 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         self.midi_table = QtWidgets.QTableWidget(0, 5)
         self.midi_table.setMinimumHeight(120)
-        self.midi_table.setHorizontalHeaderLabels(["音符", "MIDI 编号", "开始 (s)", "结束 (s)", "力度"])
+        self.midi_table.setHorizontalHeaderLabels([tr_key("mixer.note"), tr_key("mixer.midi"), tr_key("mixer.start_s"), tr_key("mixer.end_s"), tr_key("mixer.vel")])
         self.midi_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.midi_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         self.midi_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
@@ -761,7 +793,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         midi_l.addWidget(self.midi_table, 1)
         midi_scroll.setWidget(midi_inner)
         midi_outer.addWidget(midi_scroll)
-        self.analysis_tabs.addTab(midi_tab, "MIDI 音符")
+        self.analysis_tabs.addTab(midi_tab, "")
+        bind_tab(self.analysis_tabs, self.analysis_tabs.count() - 1, "mixer.midi_notes")
 
         rhythm_tab = QtWidgets.QWidget()
         rhythm_outer = QtWidgets.QVBoxLayout(rhythm_tab)
@@ -780,17 +813,15 @@ class StemMixerWidget(QtWidgets.QWidget):
         rhythm_header = QtWidgets.QHBoxLayout()
         rhythm_header.addWidget(self.rhythm_status, 1)
         rhythm_header.addWidget(
-            HelpBadge(
-                "16 步鼓点律动网格与鼓点 MIDI 导出",
-                "• <b>16 步网格</b>：将鼓轨按一拍四分（16 步 = 1 小节十六分音符）量化展示底鼓 (Kick)、军鼓 (Snare) 与踩镲 (Hi-Hat) 的核心律动型。<br/>"
-                "• <b>试听与导出</b>：点击「试听鼓点」可播放最多 8 秒合成鼓音对位核对；点击「导出鼓点 MIDI」可导出保留原始真实击打微时值的 General MIDI 鼓轨（Channel 10，可直接拖入 Cubase 挂载鼓音源）。",
-            )
+            HelpBadge(title_key='mixer.0f08e3', explanation_key='mixer.ef6de9')
         )
-        self.preview_drums_btn = QtWidgets.QPushButton("试听鼓点")
+        self.preview_drums_btn = QtWidgets.QPushButton("")
+        bind_tr(self.preview_drums_btn, "mixer.preview_drums", setter="setText")
         self.preview_drums_btn.setEnabled(False)
         self.preview_drums_btn.clicked.connect(self.drum_preview_requested.emit)
         rhythm_header.addWidget(self.preview_drums_btn)
-        self.export_drums_btn = QtWidgets.QPushButton("导出鼓点 MIDI")
+        self.export_drums_btn = QtWidgets.QPushButton("")
+        bind_tr(self.export_drums_btn, "mixer.export_drum_midi", setter="setText")
         self.export_drums_btn.setObjectName("acidPrimaryBtn")
         self.export_drums_btn.setEnabled(False)
         self.export_drums_btn.clicked.connect(self._on_export_drums_clicked)
@@ -805,15 +836,17 @@ class StemMixerWidget(QtWidgets.QWidget):
         rhythm_layout.addWidget(self.rhythm_progress_bar)
         self.rhythm_table = QtWidgets.QTableWidget(3, 16)
         self.rhythm_table.setMinimumHeight(105)
-        self.rhythm_table.setAccessibleName("16 步鼓点网格")
-        self.rhythm_table.setVerticalHeaderLabels(["底鼓", "军鼓", "踩镲"])
+        self.rhythm_table.setAccessibleName("")
+        bind_tr(self.rhythm_table, "mixer.16-step_drum_grid", setter="setAccessibleName")
+        self.rhythm_table.setVerticalHeaderLabels([tr_key("mixer.kick"), tr_key("mixer.snare"), tr_key("mixer.hi-hat")])
         self.rhythm_table.setHorizontalHeaderLabels([str(step) for step in range(1, 17)])
         self.rhythm_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.Stretch)
         self.rhythm_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
         rhythm_layout.addWidget(self.rhythm_table, 1)
         rhythm_scroll.setWidget(rhythm_inner)
         rhythm_outer.addWidget(rhythm_scroll)
-        self.analysis_tabs.addTab(rhythm_tab, "16 步鼓点")
+        self.analysis_tabs.addTab(rhythm_tab, "")
+        bind_tab(self.analysis_tabs, self.analysis_tabs.count() - 1, "mixer.16-step_drums")
         self._sync_midi_stem_selectors({})
 
         splitter.addWidget(self.analysis_tabs)
@@ -968,14 +1001,14 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.loop_chk.blockSignals(True)
         self.loop_chk.setChecked(True)
         self.loop_chk.blockSignals(False)
-        set_i18n_text(self.subloop_badge_lbl, f"局部循环 [{self._tr_chord(seg.chord)}]: {s_sec:.2f}s ~ {e_sec:.2f}s")
+        set_i18n_text(self.subloop_badge_lbl, tr_key('mixer.60f9c9', v0=self._tr_chord(seg.chord), v1=s_sec, v2=e_sec))
         set_widget_tone(self.subloop_badge_lbl, "ok")
         self.clear_subloop_btn.setEnabled(True)
         self.sync_playback_position()
 
     def _on_clear_subloop(self) -> None:
         self.mixer_engine.clear_loop_region()
-        set_i18n_text(self.subloop_badge_lbl, "循环范围: 全曲")
+        set_i18n_text(self.subloop_badge_lbl, tr_key("mixer.loop_scope_full_track"))
         set_widget_tone(self.subloop_badge_lbl, "info")
         self.clear_subloop_btn.setEnabled(False)
 
@@ -1062,7 +1095,7 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         subloop = self.mixer_engine.loop_region_sec
         if subloop is None and self.clear_subloop_btn.isEnabled():
-            set_i18n_text(self.subloop_badge_lbl, "循环范围: 全曲")
+            set_i18n_text(self.subloop_badge_lbl, tr_key("mixer.loop_scope_full_track"))
             set_widget_tone(self.subloop_badge_lbl, "info")
             self.clear_subloop_btn.setEnabled(False)
 
@@ -1088,9 +1121,9 @@ class StemMixerWidget(QtWidgets.QWidget):
                 nxt = (
                     self._tr_chord(self._chord_segments[active_idx + 1].chord)
                     if active_idx + 1 < len(self._chord_segments)
-                    else "结束"
+                    else tr_key("mixer.end")
                 )
-                hud_txt = f"当前和弦: {cur_disp}  |  下一和弦: {nxt}"
+                hud_txt = tr_key('mixer.d24d4d', v0=cur_disp, v1=nxt)
                 if hud_txt != self._cached_hud_txt:
                     self._cached_hud_txt = hud_txt
                     set_i18n_text(self.live_chord_hud_lbl, hud_txt)
@@ -1126,7 +1159,7 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "导出混合音轨 WAV",
+            tr_key("mixer.export_mixed_wav"),
             str(default_export_dir() / "listenscope_mix.wav"),
             "WAV Audio (*.wav)",
         )
@@ -1142,9 +1175,9 @@ class StemMixerWidget(QtWidgets.QWidget):
 
         file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "导出扒谱与分析报告",
+            tr_key("mixer.export_transcription_report"),
             str(default_export_dir() / "listenscope_transcription.md"),
-            "Markdown 报告 (*.md);;CSV 明细表 (*.csv)",
+            tr_key("mixer.markdown_report_md_csv_table_csv"),
         )
         if file_path:
             self.export_sheet_requested.emit(file_path)
@@ -1155,7 +1188,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         start_dir = self._last_single_stem_dir or str(default_export_dir())
         file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self,
-            "打开已有单轨 WAV 进行 MIDI 转录 (如 bass.wav)",
+            tr_key("mixer.open_an_existing_stem_wav_for_midi_transcription_e_g"),
             start_dir,
             "WAV Audio (*.wav);;All Files (*)",
         )
@@ -1169,7 +1202,8 @@ class StemMixerWidget(QtWidgets.QWidget):
             for combo in combos:
                 combo.blockSignals(True)
                 combo.clear()
-                combo.addItem("先完成 AI 分轨", None)
+                combo.addItem("", None)
+                bind_combo_item(combo, combo.count() - 1, "mixer.run_ai_separation_first")
                 combo.setEnabled(False)
                 combo.blockSignals(False)
             self.pr_transcribe_btn.setEnabled(False)
@@ -1215,7 +1249,7 @@ class StemMixerWidget(QtWidgets.QWidget):
                     item.setData(QtCore.Qt.ItemDataRole.BackgroundRole, None)
 
     def set_drum_preview_playing(self, playing: bool) -> None:
-        self.preview_drums_btn.setText("停止试听" if playing else "试听鼓点")
+        self.preview_drums_btn.setText(tr_key("chord_practice.L492") if playing else tr_key("mixer.preview_drums"))
         if playing:
             self.rhythm_progress_bar.setValue(0)
             self.rhythm_progress_bar.setVisible(True)
@@ -1255,7 +1289,7 @@ class StemMixerWidget(QtWidgets.QWidget):
                 item.setBackground(brush)
 
         self.rhythm_status.setText(
-            f"试听中 {max(0.0, float(pos_sec)):04.1f}s / {max(0.0, float(dur_sec)):04.1f}s · Step {active_step + 1:02d}/16"
+            tr_key('mixer.8dabbb', v0=max(0.0, float(pos_sec)), v1=max(0.0, float(dur_sec)), v2=active_step + 1)
         )
         val = int(round((float(pos_sec) / float(dur_sec)) * 1000.0)) if dur_sec > 1e-6 else 0
         self.rhythm_progress_bar.setValue(max(0, min(1000, val)))
@@ -1269,8 +1303,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         if report is None or report.drums is None:
             return
         selected, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, "导出鼓点 MIDI", str(default_export_dir() / "listenscope_drums.mid"),
-            "MIDI 文件 (*.mid *.midi)",
+            self, tr_key("mixer.export_drum_midi"), str(default_export_dir() / "listenscope_drums.mid"),
+            tr_key("chord_practice.L434"),
         )
         if not selected or self._last_deep_report is not report:
             return
@@ -1280,9 +1314,9 @@ class StemMixerWidget(QtWidgets.QWidget):
         try:
             count = export_drum_midi(report.drums, destination)
         except (OSError, ValueError) as exc:
-            self.rhythm_status.setText(f"导出鼓点 MIDI 失败：{exc}")
+            self.rhythm_status.setText(tr_key('mixer.60b739', v0=exc))
             return
-        self.rhythm_status.setText(f"已导出 {count} 个鼓点至 {destination.name}。")
+        self.rhythm_status.setText(tr_key('mixer.8d597d', v0=count, v1=destination.name))
 
     def _on_save_midi_clicked(self) -> None:
         from core.paths import default_export_dir
@@ -1290,7 +1324,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         stem_base = (self._last_midi_stem_name or "listenscope_stem").strip() or "listenscope_stem"
         file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "另存转录 MIDI 文件",
+            tr_key("mixer.save_transcribed_midi"),
             str(default_export_dir() / f"{stem_base}.mid"),
             "MIDI File (*.mid)",
         )
@@ -1308,9 +1342,9 @@ class StemMixerWidget(QtWidgets.QWidget):
         lang = get_current_language()
         if is_busy:
             if queued_stem:
-                raw_status = f"正在处理 {stem_name} 轨，已排队等待转录 {queued_stem} 轨，请稍候…"
+                raw_status = tr_key('mixer.4cd385', v0=stem_name, v1=queued_stem)
             else:
-                raw_status = f"正在处理 {stem_name} 轨，请稍候"
+                raw_status = tr_key('main.L1807_j', v0=stem_name)
             status_tr = translate_text(raw_status, lang)
             for row in self._rows.values():
                 row.set_midi_busy(True, active_stem=stem_name, status_text=status_tr)
@@ -1347,7 +1381,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         else:
             set_i18n_text(
                 self.pr_stem_hint_lbl,
-                "先完成 AI 分轨，或前往「MIDI 音符」点击「打开单轨 WAV」直接转录",
+                tr_key("mixer.run_ai_separation_first_or_go_to_midi_notes_and_clic"),
             )
             self.pr_stem_hint_lbl.setVisible(True)
 
@@ -1358,11 +1392,11 @@ class StemMixerWidget(QtWidgets.QWidget):
         set_widget_tone(self.midi_info_lbl, "info")
         if midi_python and Path(midi_python).exists():
             self.midi_info_lbl.setText(
-                f"[BUSY] 正在通过独立 MIDI 解释器 ({midi_python}) 对 `{self._last_midi_stem_name}` 执行 Spotify Basic Pitch CPU 转录..."
+                tr_key('mixer.66869b', v0=midi_python, v1=self._last_midi_stem_name)
             )
         else:
             self.midi_info_lbl.setText(
-                f"正在对 {self._last_midi_stem_name} 使用轻量转录。配置独立环境后可用 Basic Pitch。"
+                tr_key('mixer.8de6cf', v0=self._last_midi_stem_name)
             )
 
     def set_midi_error(self, message: str) -> None:
@@ -1379,7 +1413,7 @@ class StemMixerWidget(QtWidgets.QWidget):
     def _on_bass_boost_db_changed(self, value: float) -> None:
         clamped = self.mixer_engine.set_bass_monitor_boost_db(float(value))
         db_disp = int(round(clamped)) if abs(clamped - round(clamped)) < 1e-3 else round(clamped, 1)
-        self.bass_monitor_boost_chk.setText(f"贝斯独听 +{db_disp} dB")
+        self.bass_monitor_boost_chk.setText(tr_key('mixer.6e5fe1', v0=db_disp))
         is_high = bool(self.bass_monitor_boost_chk.isChecked()) and clamped > 12.0 + 1e-4
         self.bass_boost_warn_lbl.setVisible(is_high)
 
@@ -1407,9 +1441,9 @@ class StemMixerWidget(QtWidgets.QWidget):
 
     def _on_cancel_btn_clicked(self) -> None:
         if self._ai_last_state == AIJobState.LOADING_MODEL:
-            set_i18n_text(self.job_status_lbl, "正在取消加载并释放显存…")
+            set_i18n_text(self.job_status_lbl, tr_key("mixer.canceling_load_and_freeing_vram"))
         else:
-            set_i18n_text(self.job_status_lbl, "正在取消任务并释放显存…")
+            set_i18n_text(self.job_status_lbl, tr_key("mixer.canceling_job_and_freeing_vram"))
         self.cancel_ai_requested.emit()
 
     def update_ai_progress(self, prog: AIJobProgress) -> None:
@@ -1436,27 +1470,27 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.job_progress.setVisible(running)
         self.job_progress.setValue(int(round(prog.progress * 100)))
         stage_labels = {
-            AIJobState.IDLE: "空闲",
-            AIJobState.PREPARING: "准备",
-            AIJobState.LOADING_MODEL: "加载模型",
-            AIJobState.INFERRING: "推理",
-            AIJobState.WRITING: "写出",
-            AIJobState.COMPLETED: "完成",
-            AIJobState.CANCELLED: "已取消",
-            AIJobState.FAILED: "失败",
-            AIJobState.OOM_ERROR: "显存不足",
-            AIJobState.EMERGENCY_STOPPED: "已急停",
+            AIJobState.IDLE: tr_key("mixer.idle"),
+            AIJobState.PREPARING: tr_key("mixer.prepare"),
+            AIJobState.LOADING_MODEL: tr_key("mixer.load_model"),
+            AIJobState.INFERRING: tr_key("mixer.infer"),
+            AIJobState.WRITING: tr_key("mixer.write"),
+            AIJobState.COMPLETED: tr_key("mixer.done"),
+            AIJobState.CANCELLED: tr_key("mixer.canceled"),
+            AIJobState.FAILED: tr_key("main.failed"),
+            AIJobState.OOM_ERROR: tr_key("mixer.low_vram"),
+            AIJobState.EMERGENCY_STOPPED: tr_key("mixer.e-stopped"),
         }
-        stage_txt = stage_labels.get(prog.state, "处理中")
+        stage_txt = stage_labels.get(prog.state, tr_key("mixer.processing"))
         chunk_txt = (
-            f"第 {prog.current_chunk}/{prog.total_chunks} 块"
+            tr_key('mixer.7e8601', v0=prog.current_chunk, v1=prog.total_chunks)
             if prog.total_chunks > 0 and prog.current_chunk > 0
             else ""
         )
         eta_parts: list[str] = []
         if self._ai_job_start_t is not None and running:
             elapsed = max(0.0, now - self._ai_job_start_t)
-            eta_parts.append(f"已用 {elapsed:.0f}s")
+            eta_parts.append(tr_key('mixer.5c9515', v0=elapsed))
             if prog.total_chunks > 0 and prog.current_chunk > self._ai_last_chunk:
                 delta_c = prog.current_chunk - self._ai_last_chunk
                 per_chunk = max(0.05, (now - self._ai_last_chunk_t) / float(delta_c))
@@ -1465,7 +1499,7 @@ class StemMixerWidget(QtWidgets.QWidget):
                 self._ai_last_chunk_t = now
             if self._ai_chunk_ema is not None and prog.total_chunks > prog.current_chunk:
                 rem = max(0.0, (prog.total_chunks - prog.current_chunk) * self._ai_chunk_ema)
-                eta_parts.append(f"预计剩余 {rem:.0f}s")
+                eta_parts.append(tr_key('mixer.1f12b6', v0=rem))
         msg_txt = prog.message or chunk_txt or stage_txt
         suffix = f" ({' · '.join(eta_parts)})" if eta_parts else ""
         set_i18n_text(self.job_status_lbl, f"{stage_txt}：{msg_txt}{suffix}")
@@ -1483,19 +1517,19 @@ class StemMixerWidget(QtWidgets.QWidget):
             self.job_progress.setValue(100)
             set_i18n_text(
                 self.job_status_lbl,
-                f"[OK] 分轨完成 ({res.model_id} | {res.device_used} | 用时 {res.elapsed_sec:.2f}s | 峰值 Worker RAM={res.peak_ram_mb:.1f} MB)",
+                tr_key('mixer.45e5bc', v0=res.model_id, v1=res.device_used, v2=res.elapsed_sec, v3=res.peak_ram_mb),
             )
             self.oom_banner.setVisible(False)
             self.load_stem_paths(res.stem_paths)
         elif res.state == AIJobState.OOM_ERROR:
             self.job_progress.setValue(0)
-            err_txt = translate_text(res.error or "显存/内存不足，请选择安全恢复策略：", get_current_language()) if res.error else "显存/内存不足，请选择安全恢复策略："
+            err_txt = translate_text(res.error or tr_key("mixer.insufficient_vram_ram_please_choose_a_safe_recovery_"), get_current_language()) if res.error else tr_key("mixer.insufficient_vram_ram_please_choose_a_safe_recovery_")
             set_i18n_text(self.job_status_lbl, f"[WARN] GPU OOM: {err_txt}")
-            set_i18n_text(self.oom_msg_lbl, res.error or "显存/内存不足，请选择安全恢复策略：")
+            set_i18n_text(self.oom_msg_lbl, res.error or tr_key("mixer.insufficient_vram_ram_please_choose_a_safe_recovery_"))
             self.oom_banner.setVisible(True)
         else:
             self.job_progress.setValue(0)
-            raw_err = res.error or "已停止"
+            raw_err = res.error or tr_key("mixer.stopped")
             err_txt = translate_text(raw_err, get_current_language())
             set_i18n_text(self.job_status_lbl, f"[{res.state.value}] {err_txt}")
         self._sync_compact_layout()
@@ -1505,7 +1539,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.job_progress.set_active(False)
         self.job_progress.setVisible(False)
         self.job_progress.setValue(0)
-        set_i18n_text(self.job_status_lbl, "分轨结果已清除。可在历史时间轴重新选择片段。")
+        set_i18n_text(self.job_status_lbl, tr_key("mixer.stem_results_cleared_select_a_new_range_on_the_timel"))
 
     def load_stem_paths(self, stem_paths: dict[str, str]) -> None:
         for row in self._rows.values():
@@ -1526,7 +1560,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         if self._piano_roll_item is not None:
             self.piano_roll_plot.removeItem(self._piano_roll_item)
             self._piano_roll_item = None
-        self.piano_roll_plot.setTitle("PIANO ROLL // MIDI 钢琴卷帘预览 (单击可跳转播放)")
+        self.piano_roll_plot.setTitle("")
+        bind_tr(self.piano_roll_plot, "mixer.piano_roll_midi_preview_click_to_seek", setter="setTitle")
         self._pr_empty_text.setVisible(True)
         self.piano_roll_plot.setXRange(0.0, 1.0, padding=0.0)
         self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
@@ -1534,26 +1569,26 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.rhythm_table.clearContents()
         self.export_drums_btn.setEnabled(False)
         self.preview_drums_btn.setEnabled(False)
-        self._rhythm_base_status = "分析含独立鼓轨的分轨结果后，这里会显示 16 步鼓点。"
+        self._rhythm_base_status = tr_key("mixer.after_analyzing_a_separation_with_an_isolated_drums_")
         self.set_drum_preview_playing(False)
-        self.analysis_tabs.setTabText(3, "// 04 16 步鼓点")
+        self.analysis_tabs.setTabText(3, tr_key("mixer.04_16-step_drums"))
         set_widget_tone(self.midi_info_lbl, "info")
         self.midi_info_lbl.setText(
-            "尚未转录。选择上方已分轨音轨点「立即转 MIDI」，点轨道右侧「转 MIDI」，或打开已有单轨 WAV。"
+            tr_key("mixer.not_transcribed_yet_select_a_separated_stem_above_an")
         )
         self.save_midi_btn.setEnabled(False)
         self.loop_chord_btn.setEnabled(False)
         self.clear_subloop_btn.setEnabled(False)
-        set_i18n_text(self.subloop_badge_lbl, "循环范围: 全曲")
+        set_i18n_text(self.subloop_badge_lbl, tr_key("mixer.loop_scope_full_track"))
         set_widget_tone(self.subloop_badge_lbl, "info")
-        set_i18n_text(self.live_chord_hud_lbl, "实时和弦追踪: -")
+        set_i18n_text(self.live_chord_hud_lbl, tr_key("mixer.live_chord_track_-"))
         set_widget_tone(self.live_chord_hud_lbl, "info")
         self._sync_midi_stem_selectors(stem_paths)
         set_widget_tone(self.deep_rhythm_badge_lbl, "info")
         badge_txt = (
-            "BPM: -- | 鼓点: 点「分析和弦与节奏」后显示"
+            tr_key("mixer.bpm_--_drums_click_analyze_chords_rhythm_to_populate")
             if stem_paths
-            else "BPM: -- | 鼓点: 分轨分析后显示节奏与鼓点统计"
+            else tr_key("mixer.bpm_--_drums_tempo_drum_hit_stats_appear_after_stem_")
         )
         self.deep_rhythm_badge_lbl.setText(badge_txt)
         self.deep_rhythm_badge_lbl.setToolTip(badge_txt)
@@ -1572,8 +1607,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.analysis_tabs.setCurrentIndex(0)
         set_widget_tone(self.deep_summary_lbl, "info")
         self.deep_summary_lbl.setText(
-            "点「分析和弦与节奏」生成和弦时间轴、贝斯音符和鼓点。"
-            if tracks else "分轨完成后，可在这里分析和弦、调性、贝斯音符和鼓点。"
+            tr_key("mixer.click_analyze_chords_rhythm_to_generate_chord_timeli")
+            if tracks else tr_key("mixer.after_stem_separation_completes_analyze_chords_key_b")
         )
         self._piano_roll_cursor.setVisible(False)
         self.sync_playback_position()
@@ -1604,18 +1639,18 @@ class StemMixerWidget(QtWidgets.QWidget):
         bpm_txt = f"{bpm_val:.1f} ({report.estimated_bpm.stability})" if bpm_val is not None else "Unknown"
         key_p = self._tr_key(report.estimated_key.primary)
         key_s = self._tr_key(report.estimated_key.secondary)
-        tr_tag = f" | 移调={self._transpose_semitones:+d}" if self._transpose_semitones != 0 else ""
+        tr_tag = tr_key('mixer.318933', v0=self._transpose_semitones) if self._transpose_semitones != 0 else ""
         parts = [
-            f"调性: {key_p} (候选: {key_s}, {report.estimated_key.stability}{tr_tag}) | BPM: {bpm_txt} | 和声源: {report.harmonic_source_label}"
+            tr_key('mixer.9ab0ce', v0=key_p, v1=key_s, v2=report.estimated_key.stability, v3=tr_tag, v4=bpm_txt, v5=report.harmonic_source_label)
         ]
         mod_flags: list[str] = []
         if report.estimated_key.modulation_hint:
-            mod_flags.append("全局调性波动/可能转调")
+            mod_flags.append(tr_key("mixer.key_shift_possible_modulation"))
         if report.bass is None:
-            parts.append("贝斯 · 缺少独立贝斯轨")
+            parts.append(tr_key("mixer.bass_no_isolated_bass_stem"))
         elif not report.bass.notes:
-            state = "低于静音门限" if report.bass.signal_detected is False else "没有足够稳定的音符"
-            parts.append(f"贝斯 · {state}")
+            state = tr_key("mixer.below_silence_gate") if report.bass.signal_detected is False else tr_key("mixer.not_enough_stable_notes")
+            parts.append(tr_key('mixer.8b946f', v0=state))
         else:
             low_raw = report.bass.lowest_note or "-"
             high_raw = report.bass.highest_note or "-"
@@ -1625,7 +1660,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             high_midi = report.bass.highest_midi
             if low_midi is not None and self._transpose_semitones != 0:
                 trans_low_midi = max(0, min(127, low_midi + self._transpose_semitones))
-                midi_low_txt = f"MIDI {trans_low_midi} · 实音 {low_raw} MIDI {low_midi}"
+                midi_low_txt = tr_key('mixer.4d5857', v0=trans_low_midi, v1=low_raw, v2=low_midi)
             elif low_midi is not None:
                 midi_low_txt = f"MIDI {low_midi}"
             else:
@@ -1638,15 +1673,14 @@ class StemMixerWidget(QtWidgets.QWidget):
             high_disp = f"{high_b} ({high_midi_txt})" if high_midi_txt else high_b
             roots_b = ", ".join(self._tr_note(r) for r in report.bass.root_pitch_classes) or "-"
             if report.bass.modulation_detected:
-                mod_flags.append(report.bass.modulation_note or "贝斯段内调性/最低音区发生转移")
-            mod_suffix = f" | [INFO] 疑似转调: {'；'.join(mod_flags)}" if mod_flags else ""
+                mod_flags.append(report.bass.modulation_note or tr_key("mixer.bass_register_key_center_shifted_in_excerpt"))
+            mod_suffix = tr_key('mixer.783c24', v0='；'.join(mod_flags)) if mod_flags else ""
             parts.append(
-                f"贝斯: 最低 {low_disp} ~ 最高 {high_disp} | "
-                f"核心根音 [{roots_b}] | 音符数={len(report.bass.notes)}{mod_suffix}"
+                tr_key('mixer.f2beaa', v0=low_disp, v1=high_disp, v2=roots_b, v3=len(report.bass.notes), v4=mod_suffix)
             )
         if report.bass is None or not report.bass.notes:
             if mod_flags:
-                parts.append(f"[INFO] 疑似转调: {'；'.join(mod_flags)}")
+                parts.append(tr_key('mixer.f8f3b5', v0='；'.join(mod_flags)))
 
         if self._acid_variant in ("light", "dark"):
             accent = get_acid_palette(self._acid_variant).accent
@@ -1660,7 +1694,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             self.export_drums_btn.setEnabled(has_hits)
             self.preview_drums_btn.setEnabled(has_hits)
             self._rhythm_base_status = (
-                "16 步鼓点概览 · MIDI 保留原始击打时间。" if has_hits else "当前鼓轨未检测到鼓点。"
+                tr_key("mixer.16-step_drum_overview_midi_preserves_original_hit_ti") if has_hits else tr_key("mixer.no_drum_hits_detected_in_the_drum_stem")
             )
             self.rhythm_status.setText(self._rhythm_base_status)
             for column, step in enumerate(report.drums.groove_16_step[:16]):
@@ -1674,10 +1708,10 @@ class StemMixerWidget(QtWidgets.QWidget):
             s_cnt = len(report.drums.snare_times_sec)
             h_cnt = len(report.drums.hihat_times_sec)
             parts.append(
-                f"Drums: Kick={k_cnt} / Snare={s_cnt} / HiHat={h_cnt} | 16步律动: {' '.join(report.drums.groove_16_step)}"
+                tr_key('mixer.30022e', v0=k_cnt, v1=s_cnt, v2=h_cnt, v3=' '.join(report.drums.groove_16_step))
             )
             set_widget_tone(self.deep_rhythm_badge_lbl, "ok" if has_hits else "info")
-            badge_txt = f"BPM: {bpm_txt} | 鼓点 K={k_cnt} / S={s_cnt} / H={h_cnt}"
+            badge_txt = tr_key('mixer.7a27c0', v0=bpm_txt, v1=k_cnt, v2=s_cnt, v3=h_cnt)
             self.deep_rhythm_badge_lbl.setText(badge_txt)
             self.deep_rhythm_badge_lbl.setToolTip(badge_txt)
         else:
@@ -1685,20 +1719,19 @@ class StemMixerWidget(QtWidgets.QWidget):
             self.rhythm_table.clearContents()
             self.export_drums_btn.setEnabled(False)
             self.preview_drums_btn.setEnabled(False)
-            self._rhythm_base_status = "当前结果没有独立鼓轨。"
+            self._rhythm_base_status = tr_key("mixer.no_isolated_drum_stem_in_the_current_result")
             self.rhythm_status.setText(self._rhythm_base_status)
             set_widget_tone(self.deep_rhythm_badge_lbl, "info")
-            badge_txt = f"BPM: {bpm_txt} | 2-Stem 无独立鼓轨，切换 4-Stem 可提取 16 步鼓点"
+            badge_txt = tr_key('mixer.ada137', v0=bpm_txt)
             self.deep_rhythm_badge_lbl.setText(badge_txt)
             self.deep_rhythm_badge_lbl.setToolTip(badge_txt)
-        self.analysis_tabs.setTabText(3, "16 步鼓点 ●" if has_hits else "16 步鼓点")
+        self.analysis_tabs.setTabText(3, tr_key("mixer.16-step_drums_2") if has_hits else tr_key("mixer.16-step_drums"))
         if report.melody is not None:
             low_m = self._tr_note(report.melody.lowest_note) or "-"
             high_m = self._tr_note(report.melody.highest_note) or "-"
             med_m = self._tr_note(report.melody.median_note) or "-"
             parts.append(
-                f"Melody ({report.melody.stem_name}): 音域 {low_m}~{high_m} "
-                f"(中位 {med_m}) | 有声率={report.melody.voiced_ratio * 100:.1f}%"
+                tr_key('mixer.eb8161', v0=report.melody.stem_name, v1=low_m, v2=high_m, v3=med_m, v4=report.melody.voiced_ratio * 100)
             )
         set_widget_tone(self.deep_summary_lbl, "warn" if mod_flags else "info")
         self.deep_summary_lbl.setText("\n".join(parts))
@@ -1711,7 +1744,7 @@ class StemMixerWidget(QtWidgets.QWidget):
             self._chord_empty_lbl.setVisible(len(rows) == 0)
         for idx, seg in enumerate(rows):
             dur_s = max(0.0, float(seg.end_sec - seg.start_sec))
-            beats_txt = f"{dur_s / (60.0 / bpm_val):.1f} 拍" if bpm_val is not None else f"{dur_s:.1f}s"
+            beats_txt = tr_key('mixer.183db5', v0=dur_s / (60.0 / bpm_val)) if bpm_val is not None else f"{dur_s:.1f}s"
             vals = [
                 f"{seg.start_sec:.2f}",
                 f"{seg.end_sec:.2f}",
@@ -1744,15 +1777,14 @@ class StemMixerWidget(QtWidgets.QWidget):
             algo_desc = "Spotify Basic Pitch CPU (basic-pitch)"
             set_widget_tone(self.midi_info_lbl, "ok")
         else:
-            algo_desc = f"[FALLBACK] 轻量回退算法 ({backend}，非 Spotify Basic Pitch)"
+            algo_desc = tr_key('mixer.79e6e0', v0=backend)
             set_widget_tone(self.midi_info_lbl, "warn")
         self.piano_roll_plot.setTitle(
-            f"PIANO ROLL // {result.source_stem_name} · {algo_desc} (单击可跳转播放)"
+            tr_key('mixer.46afbf', v0=result.source_stem_name, v1=algo_desc)
         )
-        warn = f"\n说明: {result.warning}" if result.warning else ""
+        warn = tr_key('mixer.83f9f2', v0=result.warning) if result.warning else ""
         self.midi_info_lbl.setText(
-            f"源音轨: {result.source_stem_name} | 实际算法: {algo_desc} | "
-            f"音符数: {len(result.notes)} | 文件: {result.output_midi_path}{warn}"
+            tr_key('mixer.f848bc', v0=result.source_stem_name, v1=algo_desc, v2=len(result.notes), v3=result.output_midi_path, v4=warn)
         )
         if self.analysis_tabs.currentIndex() == 0:
             self.analysis_tabs.setCurrentIndex(2)
@@ -1824,22 +1856,18 @@ class StemMixerWidget(QtWidgets.QWidget):
         has_sel = bool(self._empty_has_selection and self._empty_selection_sec >= 0.5)
         if has_sel:
             dur_s = float(self._empty_selection_sec)
-            primary_zh = f"分离所选 {dur_s:.1f} 秒"
+            primary_zh = tr_key('mixer.17d2f9', v0=dur_s)
             hint_zh = (
-                f"点击「分离所选 {dur_s:.1f} 秒」分离当前选区，或点「分离最近 30 秒」；"
-                "分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。"
+                tr_key('mixer.722dd1', v0=dur_s)
             )
         else:
-            primary_zh = "分离最近 30 秒"
-            hint_zh = (
-                "点击「分离最近 30 秒」，或在下方 120s 历史缓冲选定 A/B 区间后分轨；"
-                "分离后的人声 / 伴奏 / 贝斯 / 鼓组独立波形轨、M/S 独听与单轨转 MIDI 按钮将在此处就位。"
-            )
-        set_i18n_text(self._empty_tracks_hdr.title_lbl, "① 选中片段 → ② 分离所选 / 分离最近 30 秒")
+            primary_zh = tr_key("mixer.separate_last_30s")
+            hint_zh = tr_key("mixer.click_separate_last_30s_or_select_an_a_b_region_on_t")
+        set_i18n_text(self._empty_tracks_hdr.title_lbl, tr_key("mixer.①_select_clip_②_separate_selected_last_30s"))
         set_i18n_text(self._empty_quick_2stem_btn, primary_zh)
-        set_i18n_text(self._empty_recent_30_btn, "分离最近 30 秒")
-        set_i18n_text(self._empty_start_capture_btn, "开始捕获")
-        set_i18n_text(self._empty_open_midi_btn, "打开单轨 WAV 转 MIDI…")
+        set_i18n_text(self._empty_recent_30_btn, tr_key("mixer.separate_last_30s"))
+        set_i18n_text(self._empty_start_capture_btn, tr_key("btn_start_capture"))
+        set_i18n_text(self._empty_open_midi_btn, tr_key("mixer.open_stem_wav_to_midi"))
         set_i18n_text(self._empty_tracks_hint_lbl, hint_zh)
         self._empty_recent_30_btn.setVisible(has_sel)
         self._empty_start_capture_btn.setVisible(not self._empty_has_audio)

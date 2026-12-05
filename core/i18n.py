@@ -151,9 +151,11 @@ _NAMED_TR_KEYS: dict[str, dict[str, str]] = {
 
 from core.i18n_named_keys_batch1 import NAMED_TR_KEYS_BATCH1
 from core.i18n_named_keys_batch2 import NAMED_TR_KEYS_BATCH2
+from core.i18n_named_keys_batch3 import NAMED_TR_KEYS_BATCH3
 
 _NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH1)
 _NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH2)
+_NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH3)
 
 _STATUS_VALUE_KEYS: dict[str, str] = {
     "High": "status.high",
@@ -165,16 +167,59 @@ _STATUS_VALUE_KEYS: dict[str, str] = {
 }
 
 
-def tr_key(key: str, **fmt: object) -> str:
-    """Look up a named translation key; optional ``fmt`` applies :meth:`str.format`."""
+_RENDERED_KEYS: dict[str, str] = {}
+_AMBIGUOUS_RENDER = ""
+
+
+def _remember_rendered(text: str, key: str) -> None:
+    """Remember which key produced a visible string so a later language switch can recover it.
+
+    Static widgets sometimes receive ``tr_key`` once, at construction. If that
+    happened in Japanese, the old Chinese catalog cannot translate the result.
+    Identical strings from two keys are marked ambiguous and left alone.
+    """
+    if not text:
+        return
+    prev = _RENDERED_KEYS.get(text)
+    if prev is None:
+        _RENDERED_KEYS[text] = key
+    elif prev != key:
+        _RENDERED_KEYS[text] = _AMBIGUOUS_RENDER
+
+
+def key_for_rendered(text: str) -> str:
+    """Return the key that produced ``text``, or ``\"\"`` when unknown or ambiguous.
+
+    Formatted templates (``{v0}``) are never recovered. Reapplying them without
+    the original values would show the placeholder itself.
+    """
+    if not text:
+        return ""
+    key = _RENDERED_KEYS.get(text, "")
+    if not key:
+        return ""
+    entry = _NAMED_TR_KEYS.get(key, {})
+    if any("{" in str(value) for value in entry.values()):
+        return ""
+    return key
+
+
+def tr_key_lang(key: str, lang: str, **fmt: object) -> str:
+    """Look up ``key`` for an explicit language, without changing the process language."""
     if key not in _NAMED_TR_KEYS:
         raise KeyError(key)
     entry = _NAMED_TR_KEYS[key]
-    code = get_current_language()
-    text = str(entry.get(code, entry["zh"]))
-    if fmt:
-        return text.format(**fmt)
+    code = normalize_language(lang)
+    template = str(entry.get(code, entry["zh"]))
+    text = template.format(**fmt) if fmt else template
+    if "{" not in template:
+        _remember_rendered(text, key)
     return text
+
+
+def tr_key(key: str, **fmt: object) -> str:
+    """Look up a named translation key; optional ``fmt`` applies :meth:`str.format`."""
+    return tr_key_lang(key, get_current_language(), **fmt)
 
 
 def tr_status(value: str) -> str:
@@ -966,6 +1011,12 @@ def _translate_cached(
     *,
     apply_fn,
 ) -> None:
+    recovered = key_for_rendered(str(cur or ""))
+    if recovered:
+        target = tr_key(recovered)
+        if cur != target:
+            apply_fn(target)
+        return
     orig = obj.property(prop_key)
     if orig is None:
         if not cur:
@@ -1005,6 +1056,31 @@ def bind_tr(widget: QtCore.QObject, key: str, *, setter: str = "setText") -> Non
     widget.setProperty(prop, key)
     apply = getattr(widget, setter)
     apply(tr_key(key))
+
+
+def bind_tab(tabs: QtWidgets.QTabWidget, index: int, key: str) -> None:
+    """Bind a tab title to ``tr_key`` so language switches refresh it."""
+    tabs.setProperty(f"_ls_tr_tab_{index}", key)
+    tabs.setTabText(index, tr_key(key))
+
+
+def bind_combo_item(combo: QtWidgets.QComboBox, index: int, key: str) -> None:
+    """Bind one combo row to ``tr_key``."""
+    combo.setProperty(f"_ls_tr_item_{index}", key)
+    combo.setItemText(index, tr_key(key))
+
+
+def bind_header(table: QtWidgets.QTableWidget, column: int, key: str) -> None:
+    """Bind a table header to ``tr_key``."""
+    table.setProperty(f"_ls_tr_hdr_{column}", key)
+    item = table.horizontalHeaderItem(column)
+    if item is not None:
+        item.setText(tr_key(key))
+
+
+def _bound_key(widget: QtCore.QObject, prop: str) -> str:
+    key = widget.property(prop)
+    return key if isinstance(key, str) else ""
 
 
 def _apply_bound_tr(widget: QtCore.QObject, setter: str) -> bool:
@@ -1052,9 +1128,9 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
             _translate_cached(root, root.windowTitle(), "_ls_orig_wintitle", code, apply_fn=root.setWindowTitle)
 
     for act in root.findChildren(QtGui.QAction):
-        if act.text():
+        if not _apply_bound_tr(act, "setText") and act.text():
             _translate_cached(act, act.text(), "_ls_orig_text", code, apply_fn=act.setText)
-        if act.toolTip():
+        if not _apply_bound_tr(act, "setToolTip") and act.toolTip():
             _translate_cached(act, act.toolTip(), "_ls_orig_tip", code, apply_fn=act.setToolTip)
 
     widgets = [root, *root.findChildren(QtWidgets.QWidget)]
@@ -1089,6 +1165,10 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
                 _translate_cached(w, w.suffix(), "_ls_orig_suffix", code, apply_fn=w.setSuffix)
         elif isinstance(w, QtWidgets.QTabWidget):
             for idx in range(w.count()):
+                bound = _bound_key(w, f"_ls_tr_tab_{idx}")
+                if bound:
+                    w.setTabText(idx, tr_key(bound))
+                    continue
                 _translate_cached(
                     w,
                     w.tabText(idx),
@@ -1100,6 +1180,10 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
             if bool(w.property("lsKeepItems")):
                 continue
             for idx in range(w.count()):
+                bound = _bound_key(w, f"_ls_tr_item_{idx}")
+                if bound:
+                    w.setItemText(idx, tr_key(bound))
+                    continue
                 _translate_cached(
                     w,
                     w.itemText(idx),
@@ -1111,6 +1195,10 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
             for col in range(w.columnCount()):
                 hdr = w.horizontalHeaderItem(col)
                 if hdr is not None:
+                    bound = _bound_key(w, f"_ls_tr_hdr_{col}")
+                    if bound:
+                        hdr.setText(tr_key(bound))
+                        continue
                     _translate_cached(
                         w,
                         hdr.text(),

@@ -78,6 +78,14 @@
 - **下轮调度调整**：
   - Phase 2 全部云端开发与复审收官，暂停推进 Phase 3，转入目标机 Windows 11 统一实测 [WINDOWS_RETEST.md](review/WINDOWS_RETEST.md)。
 
+## 2026-12-03｜Issue #75 P3-I18N 第三批（主窗口、设置、混音器）
+
+- **任务范围**：`ui/main_window.py`、`ui/settings_dialog.py`、`ui/mixer_widget.py` 改为 `bind_tr` / `tr_key`。新增 `core/i18n_named_keys_batch3.py`（465 条）。
+- **模型**：`composer-2.5`
+- **复审**：界面若在日文状态下创建，再切到英文，一次取词的标签会留着日文。给渲染结果记下键，语言切换时能找回。GPU 勾选和频谱帮助标题改回以中文原文为源。
+- **测试结果（Linux/offscreen）**：键表门禁、f6 漏译、主窗口英文/韩文漏译、设置对话框，**18 passed**。
+- **Windows 目标机**：未验证。
+
 ## 2026-12-03｜Issue #75 P3-I18N 第二批 UI（`bind_tr` / `tr_key`）
 
 - **任务范围**：Issue #75 第二批：`ui/spectrum_widget.py`、`ui/chroma_widget.py`、`ui/resource_widget.py` 迁移至 `bind_tr`（静态）+ `tr_key`（动态刷新）；新增 `core/i18n_named_keys_batch2.py`（**194** 条）；合并至 `_NAMED_TR_KEYS`；扩展 `tests/test_p3_i18n_tr_keys.py` AST 覆盖；`test_review_phase2g` 跳过 batch2 数据文件。
@@ -112,6 +120,15 @@
   - W11 `realistic_mix`：BPM Acc1 `40.0% → 86.67%`，Acc2 `66.67% → 100.0%`，非节奏负样本 `100.0%` 返回 `None`；冻结 `A-BENCH` 零退化。
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
+
+## 2026-12-03｜Issue #75 第三批 shell i18n（`composer-2.5`）
+
+- **任务范围**：GitHub Issue #75 batch 3 — `ui/main_window.py`、`ui/settings_dialog.py`、`ui/mixer_widget.py`；`core/i18n_named_keys_batch3.py`（464 键）合并 `core/i18n.py`；`bind_tab` / `bind_combo_item` / `bind_header` / `HelpBadge` 键模式；`tests/test_p3_i18n_tr_keys.py` 扩展 AST 覆盖三文件；`test_review_phase2g` 跳过 batch3 数据文件。
+- **模型**：`composer-2.5`（Cursor Cloud Agent，本会话）。
+- **测试结果（Linux `QT_QPA_PLATFORM=offscreen`）**：
+  - `tests/test_p3_i18n_tr_keys.py` + `test_g1_ast_static_chinese_strings_covered_by_i18n` + `test_f6_no_chinese_leak_in_en_ja_ko` → **15 passed, 0 failed**。
+  - `test_mixer_ms_alignment_help_mode_toggle_theme_dialog_and_zero_i18n_leaks` → **failed**（`en` 模式下全应用树仍检出大量日文 Help/标签残留；含 batch1/2 已迁 widget，需语言切换全树刷新或单独 Issue）。
+- **目标机**：Windows 11 音频/GPU/exe **未验证**。
 
 ## 2026-12-03｜Issue #71 P3-ARCH-1 AI 模块静默异常（实现 → 复审）
 
