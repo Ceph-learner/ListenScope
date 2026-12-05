@@ -1,8 +1,13 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-alg-3-pyin-8c27`（基于 `main` @ `08c3e3d`；Issue #87 pYIN 离线贝斯追踪）
+- **当前分支与基线**：`cursor/p3-alg-2-chord-hmm-8c27`（基于 `main` @ `d14cf81`；Issue #86 P3-ALG-2 和弦 HMM / Viterbi）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #86（P3-ALG-2）
+
+- **内容**：`ChordDetector` 用 6 帧缓冲区上的对数域 Viterbi 替代色度 EMA，输出最新一帧的最优路径状态。`ema_alpha` 仍保留并影响自环强度。低音根音仍用原来的滑动平均。新增 `beat_synchronous_chroma`，`analyze_harmony_and_chords(beat_times_sec=...)` 在传入节拍时按拍平均色度。默认不传节拍时窗口行为不变。
+- **验证**：`tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`；Windows 目标机未验证。
 
 ### Issue #87（pYIN / A-ALG3）本轮摘要
 
