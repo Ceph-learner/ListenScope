@@ -1,8 +1,13 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-alg-2-chord-hmm-8c27`（基于 `main` @ `d14cf81`；Issue #86 P3-ALG-2 和弦 HMM / Viterbi）
+- **当前分支与基线**：`cursor/p3-alg-1-beat-track-8c27`（基于 `main` @ `c1bee01`；Issue #85 Ellis 风格节拍跟踪）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #85（P3-ALG-1）
+
+- **结果**：实时 onset 包络上用 DP 选节拍，并在周期 T 与 2T 里选对齐更好的。`TempoEstimate` 增加可选 `downbeat_offset_sec`。离线 stem 的 ACF 路径没换。
+- **测试**（Linux）：新测试加既有 tempo 用例；Windows 目标机未验证。
 
 ## Issue #86（P3-ALG-2）
 

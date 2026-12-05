@@ -129,6 +129,15 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #85 P3-ALG-1 节拍跟踪（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #85 的实时 `analysis/tempo.py` 路径。离线 `stem_analyzer` 的 ACF 估计没有换。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：onset 包络上的 DP 节拍路径，并在 T 与 2T 间选择。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：重跑了新测试和既有 120/140/174 BPM 用例，8 passed。没有亲自重跑 A-BENCH；Composer 报告 `rt_tempo` acc1/acc2 仍是 90.91%，且未改 `tests/bench/`。证据提交 `1e9129822fb24c78bd04116bbbfbf1e65c3f5712`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`8 passed in 0.71s`。未做 Windows/GPU 实测。
+
 ## 2026-12-03｜Issue #86 P3-ALG-2 和弦 HMM / Viterbi
 
 - **任务范围**：替代 `ChordDetector` chroma EMA 为 6 帧因果 Viterbi；节拍同步 `beat_synchronous_chroma`；`tests/test_p3_alg2_chord_hmm.py`。
