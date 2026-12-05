@@ -42,3 +42,17 @@
 | **madmom** | 代码 BSD-2-Clause，但**预训练模型权重据称采用 CC BY-NC-SA**（禁止商业用途且具传染性） | **不可随 MIT 发行包分发或默认启用**；如未来需要，仅能作为用户自选、手动安装的外部可选插件，并在文档中明确非商业限制。 |
 | **Rubber Band** | GPL-2.0+ 或商业双许可 | **与 MIT 闭源/宽容再分发不兼容**；若集成进发行包会导致整体受 GPL 约束。建议维持自研 WSOLA 或仅调用用户本机外部 CLI（不捆绑）。 |
 | **Essentia** | AGPL-3.0（或商业许可） | **与 MIT 不兼容**；不得引入依赖或复制到本仓库。 |
+
+---
+
+## 四、Issue #89 结论（Phase 3 可选深度后端）
+
+Issue #89 评估 **madmom**、**CREPE**、**BeatNet** 作为可选深度后端的集成可行性，结论如下：
+
+| 后端 | 集成结论 |
+|---|---|
+| **madmom** | **不集成**。维持上文第三节记录：代码 BSD-2-Clause，预训练权重据称 **CC BY-NC-SA**，不可随 MIT 发行包分发；权重不随应用提供，worker 对 `model_id=madmom` 显式拒绝。 |
+| **CREPE** | **不启用**。依赖 TensorFlow 的深度推理，无法在 Core 主进程内运行；本 Issue 不向 Core 引入新的深度模型依赖。 |
+| **BeatNet** | **不启用**。依赖 PyTorch 的深度推理，本 Issue 不扩展 Core 侧除既有 Demucs/MDX 路径以外的深度后端。 |
+
+实现：`ai/optional_deep_backends.py` 登记拒绝原因；`ai/worker.py` 在加载分轨后端前对上述 `model_id` 返回失败。仓库 **未** 添加 `madmom` / `crepe` / `BeatNet` / TensorFlow 依赖，**未** 下载相关权重。Linux/offscreen pytest 覆盖拒绝逻辑与静态 import 扫描；Windows/GPU 真机未在本轮验证。

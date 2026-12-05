@@ -111,7 +111,123 @@ _NAMED_TR_KEYS: dict[str, dict[str, str]] = {
         "ko": "캡처 중지",
         "ja": "キャプチャ停止",
     },
+    "status.high": {
+        "zh": "高",
+        "en": "High",
+        "ko": "높음",
+        "ja": "高",
+    },
+    "status.medium": {
+        "zh": "中",
+        "en": "Medium",
+        "ko": "중간",
+        "ja": "中",
+    },
+    "status.low": {
+        "zh": "低",
+        "en": "Low",
+        "ko": "낮음",
+        "ja": "低",
+    },
+    "status.unknown": {
+        "zh": "未知",
+        "en": "Unknown",
+        "ko": "알 수 없음",
+        "ja": "不明",
+    },
+    "status.silent": {
+        "zh": "静音",
+        "en": "Silent",
+        "ko": "무음",
+        "ja": "無音",
+    },
+    "status.insufficient": {
+        "zh": "不足",
+        "en": "Insufficient",
+        "ko": "부족",
+        "ja": "不足",
+    },
 }
+
+from core.i18n_named_keys_batch1 import NAMED_TR_KEYS_BATCH1
+from core.i18n_named_keys_batch2 import NAMED_TR_KEYS_BATCH2
+from core.i18n_named_keys_batch3 import NAMED_TR_KEYS_BATCH3
+
+_NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH1)
+_NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH2)
+_NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH3)
+
+_STATUS_VALUE_KEYS: dict[str, str] = {
+    "High": "status.high",
+    "Medium": "status.medium",
+    "Low": "status.low",
+    "Unknown": "status.unknown",
+    "Silent": "status.silent",
+    "Insufficient": "status.insufficient",
+}
+
+
+_RENDERED_KEYS: dict[str, str] = {}
+_AMBIGUOUS_RENDER = ""
+
+
+def _remember_rendered(text: str, key: str) -> None:
+    """Remember which key produced a visible string so a later language switch can recover it.
+
+    Static widgets sometimes receive ``tr_key`` once, at construction. If that
+    happened in Japanese, the old Chinese catalog cannot translate the result.
+    Identical strings from two keys are marked ambiguous and left alone.
+    """
+    if not text:
+        return
+    prev = _RENDERED_KEYS.get(text)
+    if prev is None:
+        _RENDERED_KEYS[text] = key
+    elif prev != key:
+        _RENDERED_KEYS[text] = _AMBIGUOUS_RENDER
+
+
+def key_for_rendered(text: str) -> str:
+    """Return the key that produced ``text``, or ``\"\"`` when unknown or ambiguous.
+
+    Formatted templates (``{v0}``) are never recovered. Reapplying them without
+    the original values would show the placeholder itself.
+    """
+    if not text:
+        return ""
+    key = _RENDERED_KEYS.get(text, "")
+    if not key:
+        return ""
+    entry = _NAMED_TR_KEYS.get(key, {})
+    if any("{" in str(value) for value in entry.values()):
+        return ""
+    return key
+
+
+def tr_key_lang(key: str, lang: str, **fmt: object) -> str:
+    """Look up ``key`` for an explicit language, without changing the process language."""
+    if key not in _NAMED_TR_KEYS:
+        raise KeyError(key)
+    entry = _NAMED_TR_KEYS[key]
+    code = normalize_language(lang)
+    template = str(entry.get(code, entry["zh"]))
+    text = template.format(**fmt) if fmt else template
+    if "{" not in template:
+        _remember_rendered(text, key)
+    return text
+
+
+def tr_key(key: str, **fmt: object) -> str:
+    """Look up a named translation key; optional ``fmt`` applies :meth:`str.format`."""
+    return tr_key_lang(key, get_current_language(), **fmt)
+
+
+def tr_status(value: str) -> str:
+    """Localize stability / confidence tokens such as ``High``, ``Unknown``, etc."""
+    sk = _STATUS_VALUE_KEYS.get(value)
+    if sk is None:
+        return value
+    return tr_key(sk)
 
 
 def tr(
@@ -895,6 +1011,12 @@ def _translate_cached(
     *,
     apply_fn,
 ) -> None:
+    recovered = key_for_rendered(str(cur or ""))
+    if recovered:
+        target = tr_key(recovered)
+        if cur != target:
+            apply_fn(target)
+        return
     orig = obj.property(prop_key)
     if orig is None:
         if not cur:
@@ -910,6 +1032,67 @@ def _translate_cached(
     target = orig_str if code == "zh" else translate_text(orig_str, code)
     if target is not None and cur != target:
         apply_fn(target)
+
+
+_TR_BIND_SETTERS: dict[str, str] = {
+    "setText": "_ls_tr_text",
+    "setToolTip": "_ls_tr_tip",
+    "setTitle": "_ls_tr_title",
+    "setWindowTitle": "_ls_tr_wintitle",
+    "setPlaceholderText": "_ls_tr_placeholder",
+    "setAccessibleName": "_ls_tr_an",
+    "setPrefix": "_ls_tr_prefix",
+    "setSuffix": "_ls_tr_suffix",
+}
+
+
+def bind_tr(widget: QtCore.QObject, key: str, *, setter: str = "setText") -> None:
+    """Bind a stable ``tr_key`` to a widget setter and apply the current language.
+
+    ``translate_widget_tree`` reapplies the key on language change and skips the
+    Chinese-source cache for that setter.
+    """
+    prop = _TR_BIND_SETTERS[setter]
+    widget.setProperty(prop, key)
+    apply = getattr(widget, setter)
+    apply(tr_key(key))
+
+
+def bind_tab(tabs: QtWidgets.QTabWidget, index: int, key: str) -> None:
+    """Bind a tab title to ``tr_key`` so language switches refresh it."""
+    tabs.setProperty(f"_ls_tr_tab_{index}", key)
+    tabs.setTabText(index, tr_key(key))
+
+
+def bind_combo_item(combo: QtWidgets.QComboBox, index: int, key: str) -> None:
+    """Bind one combo row to ``tr_key``."""
+    combo.setProperty(f"_ls_tr_item_{index}", key)
+    combo.setItemText(index, tr_key(key))
+
+
+def bind_header(table: QtWidgets.QTableWidget, column: int, key: str) -> None:
+    """Bind a table header to ``tr_key``."""
+    table.setProperty(f"_ls_tr_hdr_{column}", key)
+    item = table.horizontalHeaderItem(column)
+    if item is not None:
+        item.setText(tr_key(key))
+
+
+def _bound_key(widget: QtCore.QObject, prop: str) -> str:
+    key = widget.property(prop)
+    return key if isinstance(key, str) else ""
+
+
+def _apply_bound_tr(widget: QtCore.QObject, setter: str) -> bool:
+    prop = _TR_BIND_SETTERS[setter]
+    key = widget.property(prop)
+    if not isinstance(key, str) or not key:
+        return False
+    apply = getattr(widget, setter, None)
+    if not callable(apply):
+        return False
+    apply(tr_key(key))
+    return True
 
 
 def set_i18n_text(widget: QtCore.QObject, zh_text: str) -> None:
@@ -941,12 +1124,13 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
 
     # Window title on root dialog/window
     if isinstance(root, (QtWidgets.QDialog, QtWidgets.QMainWindow)):
-        _translate_cached(root, root.windowTitle(), "_ls_orig_wintitle", code, apply_fn=root.setWindowTitle)
+        if not _apply_bound_tr(root, "setWindowTitle"):
+            _translate_cached(root, root.windowTitle(), "_ls_orig_wintitle", code, apply_fn=root.setWindowTitle)
 
     for act in root.findChildren(QtGui.QAction):
-        if act.text():
+        if not _apply_bound_tr(act, "setText") and act.text():
             _translate_cached(act, act.text(), "_ls_orig_text", code, apply_fn=act.setText)
-        if act.toolTip():
+        if not _apply_bound_tr(act, "setToolTip") and act.toolTip():
             _translate_cached(act, act.toolTip(), "_ls_orig_tip", code, apply_fn=act.setToolTip)
 
     widgets = [root, *root.findChildren(QtWidgets.QWidget)]
@@ -954,27 +1138,37 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
         if HelpBadge is not None and isinstance(w, HelpBadge):
             w.apply_language(code)
             continue
-        if w.accessibleName():
+        if not _apply_bound_tr(w, "setAccessibleName") and w.accessibleName():
             _translate_cached(w, w.accessibleName(), "_ls_orig_an", code, apply_fn=w.setAccessibleName)
-        if w.toolTip() and not w.property("_ls_dynamic_tip"):
-            _translate_cached(w, w.toolTip(), "_ls_orig_tip", code, apply_fn=w.setToolTip)
+        if not w.property("_ls_dynamic_tip"):
+            if not _apply_bound_tr(w, "setToolTip") and w.toolTip():
+                _translate_cached(w, w.toolTip(), "_ls_orig_tip", code, apply_fn=w.setToolTip)
         if isinstance(w, (QtWidgets.QLabel, QtWidgets.QAbstractButton)):
-            _translate_cached(w, w.text(), "_ls_orig_text", code, apply_fn=w.setText)
+            if not _apply_bound_tr(w, "setText"):
+                _translate_cached(w, w.text(), "_ls_orig_text", code, apply_fn=w.setText)
         elif isinstance(w, QtWidgets.QGroupBox):
-            _translate_cached(w, w.title(), "_ls_orig_title", code, apply_fn=w.setTitle)
+            if not _apply_bound_tr(w, "setTitle"):
+                _translate_cached(w, w.title(), "_ls_orig_title", code, apply_fn=w.setTitle)
         elif isinstance(w, (QtWidgets.QLineEdit, QtWidgets.QPlainTextEdit)):
-            _translate_cached(
-                w,
-                w.placeholderText(),
-                "_ls_orig_placeholder",
-                code,
-                apply_fn=w.setPlaceholderText,
-            )
+            if not _apply_bound_tr(w, "setPlaceholderText"):
+                _translate_cached(
+                    w,
+                    w.placeholderText(),
+                    "_ls_orig_placeholder",
+                    code,
+                    apply_fn=w.setPlaceholderText,
+                )
         elif isinstance(w, (QtWidgets.QSpinBox, QtWidgets.QDoubleSpinBox)):
-            _translate_cached(w, w.prefix(), "_ls_orig_prefix", code, apply_fn=w.setPrefix)
-            _translate_cached(w, w.suffix(), "_ls_orig_suffix", code, apply_fn=w.setSuffix)
+            if not _apply_bound_tr(w, "setPrefix"):
+                _translate_cached(w, w.prefix(), "_ls_orig_prefix", code, apply_fn=w.setPrefix)
+            if not _apply_bound_tr(w, "setSuffix"):
+                _translate_cached(w, w.suffix(), "_ls_orig_suffix", code, apply_fn=w.setSuffix)
         elif isinstance(w, QtWidgets.QTabWidget):
             for idx in range(w.count()):
+                bound = _bound_key(w, f"_ls_tr_tab_{idx}")
+                if bound:
+                    w.setTabText(idx, tr_key(bound))
+                    continue
                 _translate_cached(
                     w,
                     w.tabText(idx),
@@ -986,6 +1180,10 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
             if bool(w.property("lsKeepItems")):
                 continue
             for idx in range(w.count()):
+                bound = _bound_key(w, f"_ls_tr_item_{idx}")
+                if bound:
+                    w.setItemText(idx, tr_key(bound))
+                    continue
                 _translate_cached(
                     w,
                     w.itemText(idx),
@@ -997,6 +1195,10 @@ def translate_widget_tree(root: QtWidgets.QWidget, lang: str) -> None:
             for col in range(w.columnCount()):
                 hdr = w.horizontalHeaderItem(col)
                 if hdr is not None:
+                    bound = _bound_key(w, f"_ls_tr_hdr_{col}")
+                    if bound:
+                        hdr.setText(tr_key(bound))
+                        continue
                     _translate_cached(
                         w,
                         hdr.text(),

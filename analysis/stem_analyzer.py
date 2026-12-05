@@ -42,7 +42,12 @@ from .fft import SpectrumAnalyzer
 from .key_detection import KeyDetector
 from .pitch import PitchEstimator, freq_to_note_and_cents
 from .tempo import TempoEstimator
-from .yin import yin_frame_f0 as _yin_bass_frame_f0
+from .yin import (
+    pyin_merge_yin_fallback,
+    pyin_observation_from_frame,
+    pyin_viterbi_track,
+    yin_frame_f0 as _yin_bass_frame_f0,
+)
 
 CANONICAL_SR = 48000
 MAX_EVENTS_CAP = 2000
@@ -107,7 +112,7 @@ def _iter_aligned_mono_48k_frames(
             try:
                 h.close()  # type: ignore[attr-defined]
             except Exception:
-                pass
+                pass  # intentional cleanup: close audio reader
         raise
 
     if min_duration == float("inf"):
@@ -190,7 +195,7 @@ def _iter_aligned_mono_48k_frames(
                 try:
                     h.close()  # type: ignore[attr-defined]
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close audio reader
 
     return eff_duration, _generator()
 
@@ -336,7 +341,7 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         [(path, 1.0)], fft_size=fft_size, hop_size=hop_size, max_seconds=max_seconds
     )
 
-    frame_data: list[tuple[float, float, float, float]] = []
+    frame_rows: list[tuple[float, float, float, float, tuple[list[tuple[float, float]], float]]] = []
     signal_detected = False
     silence_rms = 10.0 ** (AnalysisConfig().silence_threshold_dbfs / 20.0)
     tail_len = min(fft_size, hop_size * 2)
@@ -347,7 +352,7 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
             frame = np.nan_to_num(frame, nan=0.0, posinf=0.0, neginf=0.0)
         rms = float(np.sqrt(np.mean(np.square(frame))))
         if rms < silence_rms:
-            frame_data.append((frame_start_sec, 0.0, 0.0, 0.0))
+            frame_rows.append((frame_start_sec, 0.0, 0.0, 0.0, ([], 1.0)))
             continue
         signal_detected = True
 
@@ -361,11 +366,20 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         t_onset = frame_start_sec + onset_offset_sec
 
         mag = np.abs(np.fft.rfft(frame * win)).astype(np.float32)
-        freq, conf = _yin_bass_frame_f0(frame, mag, sample_rate=CANONICAL_SR, bin_hz=bin_hz)
+        yin_freq, yin_conf = _yin_bass_frame_f0(frame, mag, sample_rate=CANONICAL_SR, bin_hz=bin_hz)
+        pyin_obs = pyin_observation_from_frame(frame, sample_rate=CANONICAL_SR)
+        frame_rows.append((t_onset, yin_freq, yin_conf, tail_rms, pyin_obs))
+
+    pyin_track = pyin_viterbi_track([obs for *_, obs in frame_rows])
+    frame_data: list[tuple[float, float, float, float]] = []
+    for idx, (t_onset, yin_freq, yin_conf, tail_rms, _) in enumerate(frame_rows):
+        pyin_freq = pyin_track[idx] if idx < len(pyin_track) else 0.0
+        freq = pyin_merge_yin_fallback(yin_freq, yin_conf, pyin_freq)
         if freq <= 0.0:
             frame_data.append((t_onset, 0.0, 0.0, tail_rms))
-            continue
-        frame_data.append((t_onset, freq, conf, tail_rms))
+        else:
+            conf = yin_conf if yin_freq > 0.0 else 0.65
+            frame_data.append((t_onset, freq, conf, tail_rms))
 
     # 3-frame median filter across adjacent voiced frames eliminates single-frame octave glitches
     raw_obs: list[tuple[float, int, float, float, float]] = []
