@@ -6,9 +6,12 @@ Zero QGraphicsEffect usage for minimal RAM and smooth 60fps interaction.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import sys
 import weakref
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 def system_animations_enabled() -> bool:
@@ -22,7 +25,7 @@ def system_animations_enabled() -> bool:
         if ok:
             return bool(val.value)
     except Exception:
-        pass
+        logger.debug("Windows client animation probe failed", exc_info=True)
     return True
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -768,7 +771,7 @@ class FocusRingAnimator(QtCore.QObject):
         try:
             root.destroyed.connect(self._on_root_destroyed)
         except Exception:
-            pass
+            logger.debug("Focus animator destroyed.connect failed", exc_info=True)
         self._install_recursive(root)
         _LIVE_ANIMATORS.add(self)
 

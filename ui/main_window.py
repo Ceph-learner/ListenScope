@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import replace
+import logging
 from pathlib import Path
 import sys
 from typing import Any, Optional
@@ -113,6 +114,8 @@ from .mixer_widget import StemMixerWidget
 from .resource_widget import ResourceMonitorBar, ResourceStatusPanel
 from .settings_dialog import SettingsDialog
 from .spectrum_widget import SpectrumAnalysisWidget
+
+logger = logging.getLogger(__name__)
 
 
 DARK_STYLESHEET = """
@@ -263,7 +266,7 @@ def _load_app_icon(*, light: bool = False) -> QtGui.QIcon:
                     if not pm.isNull():
                         icon.addPixmap(pm)
         except Exception:
-            pass
+            logger.debug("App icon SVG render failed", exc_info=True)
     if not light and ico_path.exists():
         icon.addFile(str(ico_path))
     if svg_path.exists() and icon.isNull():
@@ -673,7 +676,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 app_inst.styleHints().colorSchemeChanged.connect(self._on_system_color_scheme_changed)
                 self._style_hints_connected = True
             except Exception:
-                pass
+                logger.debug("styleHints colorSchemeChanged connect failed", exc_info=True)
 
         self._play_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Space"), self)
         self._play_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
@@ -862,36 +865,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._skin_badge.setObjectName("telemetryPill")
         self._skin_badge.setVisible(False)
 
-        # Frameless Window Control Buttons (Minimize / Maximize-Restore / Close)
-        self._win_ctrl_box = QtWidgets.QWidget()
-        win_ctrl_l = QtWidgets.QHBoxLayout(self._win_ctrl_box)
-        win_ctrl_l.setContentsMargins(0, 0, 0, 0)
-        win_ctrl_l.setSpacing(1)
-        self.win_min_btn = WindowGlyphButton("min", "")
-        self.win_min_btn.setObjectName("windowCtrlBtn")
-        self.win_min_btn.setAccessibleName("")
-        bind_tr(self.win_min_btn, "main.minimize_window", setter="setAccessibleName")
-        self.win_min_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_min_btn.clicked.connect(self.showMinimized)
-
-        self.win_max_btn = WindowGlyphButton("max", "")
-        self.win_max_btn.setObjectName("windowCtrlBtn")
-        self.win_max_btn.setAccessibleName("")
-        bind_tr(self.win_max_btn, "main.maximize_restore_window", setter="setAccessibleName")
-        self.win_max_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_max_btn.clicked.connect(self._toggle_maximize_restore)
-
-        self.win_close_btn = WindowGlyphButton("close", "")
-        self.win_close_btn.setObjectName("windowCloseBtn")
-        self.win_close_btn.setAccessibleName("")
-        bind_tr(self.win_close_btn, "main.close_listenscope", setter="setAccessibleName")
-        self.win_close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_close_btn.clicked.connect(self.close)
-
-        win_ctrl_l.addWidget(self.win_min_btn)
-        win_ctrl_l.addWidget(self.win_max_btn)
-        win_ctrl_l.addWidget(self.win_close_btn)
-
+        self._build_window_controls()
         row_cmd.addWidget(self.resource_bar)
         row_cmd.addWidget(self.ai_status_badge)
         row_cmd.addWidget(self._skin_switcher)
@@ -1134,7 +1108,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         try:
             self.history_overview_plot.hideButtons()
         except Exception:
-            pass
+            logger.debug("history overview hideButtons failed", exc_info=True)
         self.history_overview_plot.setMinimumHeight(40)
         self.history_overview_plot.setMaximumHeight(48)
         self.history_overview_plot.setBackground("#F8FAFC")
@@ -1383,7 +1357,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             try:
                 self._tray_icon.hide()
             except Exception:
-                pass
+                pass  # intentional cleanup: hide tray icon on force quit
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.setQuitOnLastWindowClosed(True)
@@ -1423,7 +1397,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 if h_small:
                     user32.SendMessageW(hwnd, 0x0080, 0, h_small)
         except Exception:
-            pass
+            logger.debug("Win32 taskbar icon apply failed", exc_info=True)
         # Enable native Windows 11 DWM rounded corners (DWMWCP_ROUND=2) when available
         try:
             win_ver = sys.getwindowsversion()
@@ -1435,7 +1409,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     self._win11_dwm_rounded = True
                     self.clearMask()
         except Exception:
-            pass
+            logger.debug("Win32 DWM rounded corners failed", exc_info=True)
 
     def _show_focused_widget_help(self) -> None:
         w = QtWidgets.QApplication.focusWidget()
@@ -1450,6 +1424,37 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QToolTip.showText(pos, tip, cur)
                 return
             cur = cur.parentWidget()
+
+    def _build_window_controls(self) -> None:
+        # Frameless Window Control Buttons (Minimize / Maximize-Restore / Close)
+        self._win_ctrl_box = QtWidgets.QWidget()
+        win_ctrl_l = QtWidgets.QHBoxLayout(self._win_ctrl_box)
+        win_ctrl_l.setContentsMargins(0, 0, 0, 0)
+        win_ctrl_l.setSpacing(1)
+        self.win_min_btn = WindowGlyphButton("min", "")
+        self.win_min_btn.setObjectName("windowCtrlBtn")
+        self.win_min_btn.setAccessibleName("")
+        bind_tr(self.win_min_btn, "main.minimize_window", setter="setAccessibleName")
+        self.win_min_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_min_btn.clicked.connect(self.showMinimized)
+
+        self.win_max_btn = WindowGlyphButton("max", "")
+        self.win_max_btn.setObjectName("windowCtrlBtn")
+        self.win_max_btn.setAccessibleName("")
+        bind_tr(self.win_max_btn, "main.maximize_restore_window", setter="setAccessibleName")
+        self.win_max_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_max_btn.clicked.connect(self._toggle_maximize_restore)
+
+        self.win_close_btn = WindowGlyphButton("close", "")
+        self.win_close_btn.setObjectName("windowCloseBtn")
+        self.win_close_btn.setAccessibleName("")
+        bind_tr(self.win_close_btn, "main.close_listenscope", setter="setAccessibleName")
+        self.win_close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_close_btn.clicked.connect(self.close)
+
+        win_ctrl_l.addWidget(self.win_min_btn)
+        win_ctrl_l.addWidget(self.win_max_btn)
+        win_ctrl_l.addWidget(self.win_close_btn)
 
     def _toggle_maximize_restore(self) -> None:
         if self.isMaximized():
@@ -1979,7 +1984,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                             event.accept()
                             return
                     except Exception:
-                        pass
+                        logger.debug("native system resize start failed", exc_info=True)
                 self._resize_edges = edges
                 self._resize_start_global = event.globalPosition().toPoint()
                 self._resize_start_geom = QtCore.QRect(self.geometry())
@@ -2037,7 +2042,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 if any(s.availableGeometry().intersects(fg) for s in QtWidgets.QApplication.screens()):
                     return
         except Exception:
-            pass
+            logger.debug("restore saved geometry failed", exc_info=True)
         self.center_on_screen()
 
     def _step_ab_speed(self, delta: int) -> None:
@@ -2123,7 +2128,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                                 if win_handle.startSystemResize(edges):
                                     return True
                             except Exception:
-                                pass
+                                logger.debug("frame resize via window handle failed", exc_info=True)
                         self._resize_edges = edges
                         self._resize_start_global = mouse_ev.globalPosition().toPoint()
                         self._resize_start_geom = QtCore.QRect(self.geometry())
@@ -2172,7 +2177,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                                 if win_handle.startSystemMove():
                                     return True
                             except Exception:
-                                pass
+                                logger.debug("frame move via window handle failed", exc_info=True)
                         if not self.isMaximized():
                             self._drag_offset = mouse_ev.globalPosition().toPoint() - self.frameGeometry().topLeft()
                             return True
@@ -2717,7 +2722,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     anim.teardown()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: animation teardown during shutdown
 
         for child in self.findChildren(QtWidgets.QDialog):
             if _is_qt_valid(child):
@@ -2727,13 +2732,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                         try:
                             helper.teardown()
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: dialog helper teardown during shutdown
                 try:
                     if hasattr(child, "stop_preview"):
                         child.stop_preview()
                     child.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close child dialog during shutdown
 
         for timer in self.findChildren(QtCore.QTimer):
             if _is_qt_valid(timer):
@@ -2753,11 +2758,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     self._tray_icon.setContextMenu(None)
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: clear tray context menu during shutdown
             try:
                 self._tray_icon.hide()
             except Exception:
-                pass
+                pass  # intentional cleanup: hide tray icon during shutdown
 
         if self._style_hints_connected:
             app_inst = QtGui.QGuiApplication.instance()
@@ -2765,13 +2770,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     app_inst.styleHints().colorSchemeChanged.disconnect(self._on_system_color_scheme_changed)
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: disconnect color scheme listener during shutdown
             self._style_hints_connected = False
 
         try:
             self.history_overview_plot.getViewBox().sigXRangeChanged.disconnect()
         except Exception:
-            pass
+            pass  # intentional cleanup: disconnect history plot range signal during shutdown
 
         plot_widgets = (
             self.history_overview_plot,
@@ -2788,7 +2793,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     pw.clear()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: clear plot widget during shutdown
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         tray_ok = (
@@ -2859,7 +2864,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                         2500,
                     )
                 except Exception:
-                    pass
+                    logger.debug("tray minimize notification failed", exc_info=True)
             return
 
         app_q = QtWidgets.QApplication.instance()
@@ -2874,13 +2879,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     if h:
                         user32.DestroyIcon(h)
             except Exception:
-                pass
+                pass  # intentional cleanup: destroy Win32 icon handles
             self._win32_hicons = None
         if self._closing_handler is not None:
             try:
                 self._closing_handler()
             except Exception:
-                pass
+                logger.debug("closing handler raised during closeEvent", exc_info=True)
         super().closeEvent(event)
 
     def _refresh_model_combos(self) -> None:
@@ -3399,7 +3404,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                         self._last_cpu_pct = max(0.0, min(100.0, raw_pct / float(n_cores)))
                         self._last_cpu_poll_ts = now_ts
                     except Exception:
-                        pass
+                        logger.debug("process CPU percent sample failed", exc_info=True)
                 cpu_val = self._last_cpu_pct
             self._acid_footer.set_telemetry(cpu_pct=cpu_val)
 
@@ -3487,7 +3492,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             try:
                 QtWidgets.QApplication.alert(self, 0)
             except Exception:
-                pass
+                logger.debug("QApplication alert failed", exc_info=True)
             if getattr(self, "_tray_icon", None) is not None:
                 try:
                     self._tray_icon.showMessage(
@@ -3497,7 +3502,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                         4000,
                     )
                 except Exception:
-                    pass
+                    logger.debug("tray AI result notification failed", exc_info=True)
 
     def update_live_metrics(self, metrics: LiveSeparationMetrics) -> None:
         self.live_widget.update_metrics(metrics)

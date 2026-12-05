@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import logging
 from pathlib import Path
 from typing import Optional
 
@@ -54,6 +55,8 @@ from ui.acid_style import (
     apply_acid_plot_theme,
     get_acid_palette,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt_sec(sec: float) -> str:
@@ -135,7 +138,7 @@ class _StemTrackRow(QtWidgets.QFrame):
         try:
             self.wave_plot.hideButtons()
         except Exception:
-            pass
+            logger.debug("PyQtGraph hideButtons failed", exc_info=True)
         self.wave_plot.setMaximumHeight(54)
         self.wave_plot.setMinimumHeight(44)
         self.wave_plot.setBackground("#F8FAFC")
@@ -695,7 +698,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         try:
             self.piano_roll_plot.hideButtons()
         except Exception:
-            pass
+            logger.debug("PyQtGraph hideButtons failed", exc_info=True)
         self.piano_roll_plot.setBackground("#F8FAFC")
         self.piano_roll_plot.showGrid(x=True, y=True, alpha=0.22)
         self.piano_roll_plot.setLabel("bottom", "Time", units="s")

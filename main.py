@@ -19,6 +19,9 @@ import time
 from typing import Any, Literal, Optional
 import uuid
 import wave
+import weakref
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -28,6 +31,7 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from core.paths import (
+    default_export_dir,
     default_work_dir,
     ensure_current_process_in_kill_job,
     get_bundle_root,
@@ -64,7 +68,9 @@ from audio.system_loopback import (
     WasapiSystemLoopbackBackend,
     get_portaudio_runtime_info,
 )
+from core.ai_job_orchestrator import decide_ai_launch
 from core.bootstrap_manager import get_bootstrap_manager
+from core.export_service import plan_ab_export
 from core.i18n import tr_key
 from core.config import AIConfig, AnalysisConfig, AudioConfig, ResourceLimits
 from core.diagnostics import export_diagnostic_bundle
@@ -82,6 +88,7 @@ from core.media_session import (
     WindowsMediaSessionReader,
     is_python_winrt_smtc_available,
 )
+from core.track_monitor_service import TrackMonitorService
 from core.models import (
     AIJobProgress,
     AIJobRequest,
@@ -133,7 +140,7 @@ def _discover_ai_python_executable(*, allow_broad_scan: bool = True) -> Optional
                 if cur_resolved is not None and cand.resolve() == cur_resolved:
                     continue
             except Exception:
-                pass
+                logger.debug("skip current python in AI discovery resolve", exc_info=True)
             return str(cand)
     if allow_broad_scan:
         scanned = scan_local_pytorch_installations(tuple(roots), timeout_per_env_sec=2.5)
@@ -175,7 +182,7 @@ def _discover_midi_python_executable() -> Optional[str]:
                 if cur_resolved is not None and cand.resolve() == cur_resolved:
                     continue
             except Exception:
-                pass
+                logger.debug("skip current python in MIDI discovery resolve", exc_info=True)
             return str(cand)
     return None
 
@@ -382,8 +389,7 @@ class ListenScopeController:
         self._auto_reset_on_track_change = bool(saved_settings.auto_reset_on_track_change)
         self._auto_track_reset_count = 0
         self._track_tracker = TrackChangeTracker(confirm_polls=2)
-        self._track_monitor_stop = threading.Event()
-        self._track_monitor_thread: Optional[threading.Thread] = None
+        self._track_monitor_svc = TrackMonitorService(self._track_tracker)
         self._track_target_process: Optional[str] = None
         self._last_ai_request: Optional[AIJobRequest] = None
         self._latest_deep_report: Optional[StemDeepAnalysisReport] = None
@@ -459,7 +465,7 @@ class ListenScopeController:
                 try:
                     self._latest_rsnap = self.resource_manager.sample()
                 except Exception:
-                    pass
+                    logger.debug("background resource sample failed", exc_info=True)
                 self._res_stop_event.wait(1.2)
 
         threading.Thread(
@@ -467,6 +473,16 @@ class ListenScopeController:
             name="ListenScope-ResourceSampler",
             daemon=True,
         ).start()
+
+        self._janitor_started = False
+        _ctrl_ref = weakref.ref(self)
+
+        def _deferred_startup_storage_janitor() -> None:
+            ctrl_obj = _ctrl_ref()
+            if ctrl_obj is not None:
+                ctrl_obj._start_startup_storage_janitor()
+
+        QtCore.QTimer.singleShot(0, self.window, _deferred_startup_storage_janitor)
 
         if ai_python_executable:
             self._schedule_external_ai_probe(ai_python_executable)
@@ -481,6 +497,30 @@ class ListenScopeController:
                 name="ListenScope-StartupPyTorchScan",
                 daemon=True,
             ).start()
+
+    def _start_startup_storage_janitor(self) -> None:
+        if getattr(self, "_shutdown_done", False) or getattr(self, "_janitor_started", False):
+            return
+        self._janitor_started = True
+        work_dir = self.work_dir
+
+        def _startup_storage_janitor() -> None:
+            try:
+                from core.storage_janitor import StorageJanitor
+
+                StorageJanitor.sweep(
+                    work_dir=work_dir,
+                    export_dir=default_export_dir(),
+                    performance_log_dir=work_dir / "logs" / "performance",
+                )
+            except Exception:
+                logging.getLogger(__name__).debug("Startup storage janitor failed", exc_info=True)
+
+        threading.Thread(
+            target=_startup_storage_janitor,
+            name="ListenScope-StorageJanitor",
+            daemon=True,
+        ).start()
 
     @staticmethod
     def _is_external_python(ai_python: Optional[str]) -> bool:
@@ -664,7 +704,7 @@ class ListenScopeController:
             try:
                 backend.stop()
             except Exception:
-                pass
+                pass  # intentional cleanup: stop capture backend
         if self._drain_thread is not None and self._drain_thread.is_alive():
             self._drain_thread.join(timeout=2.0)
         self._drain_thread = None
@@ -715,8 +755,6 @@ class ListenScopeController:
             self.window.chroma_widget.sync_auto_reset_ui(track_status_text=msg)
             return
 
-        stop_event = threading.Event()
-        self._track_monitor_stop = stop_event
         self.window.chroma_widget.sync_auto_reset_ui(
             track_status_text=tr_key(
                 "main.smtc.wait_metadata",
@@ -724,19 +762,12 @@ class ListenScopeController:
                 v1=target_process_name or tr_key("main.smtc.wait_target_default"),
             )
         )
-        self._track_monitor_thread = threading.Thread(
-            target=self._track_monitor_loop,
-            args=(target_process_name, stop_event),
-            name="ListenScope-SmtcTrackWatch",
-            daemon=True,
-        )
-        self._track_monitor_thread.start()
+        reader = WindowsMediaSessionReader()
+        self._track_monitor_svc.start(target_process_name, reader, self._enqueue_track_decision)
 
     def _stop_track_monitor(self) -> None:
-        self._track_monitor_stop.set()
-        if self._track_monitor_thread is not None and self._track_monitor_thread.is_alive():
-            self._track_monitor_thread.join(timeout=1.5)
-        self._track_monitor_thread = None
+        self._track_monitor_svc.request_stop()
+        self._track_monitor_svc.join(timeout=1.5)
         self._track_target_process = None
         while True:
             try:
@@ -754,36 +785,7 @@ class ListenScopeController:
                 self._ui_track_decision_q.get_nowait()
                 self._ui_track_decision_q.put_nowait(decision)
             except Exception:
-                pass
-
-    def _track_monitor_loop(
-        self,
-        _target_process_name: Optional[str],
-        stop_event: Optional[threading.Event] = None,
-    ) -> None:
-        ev = stop_event if stop_event is not None else self._track_monitor_stop
-        reader = WindowsMediaSessionReader()
-        last_status_key: Optional[tuple[Any, ...]] = None
-        try:
-            while not ev.is_set() and not getattr(self, "_shutdown_done", False):
-                snaps, _backend = reader.query_sessions()
-                decision = self._track_tracker.update(snaps)
-                cur_sess = decision.selected_session
-                key = (
-                    decision.triggered_reset,
-                    decision.reason,
-                    decision.active_track.title_norm if decision.active_track else "",
-                    decision.active_track.artist_norm if decision.active_track else "",
-                    cur_sess.playback_status if cur_sess else "",
-                    decision.pending_count,
-                )
-                if decision.triggered_reset or key != last_status_key:
-                    last_status_key = key
-                    self._enqueue_track_decision(decision)
-                if ev.wait(1.0):
-                    break
-        finally:
-            reader.close()
+                logger.debug("track decision queue resize failed", exc_info=True)
 
     def process_media_session_snapshots(
         self,
@@ -1101,15 +1103,28 @@ class ListenScopeController:
                 logger.exception("Error in deferred UI callback")
 
     def _on_export_ab_wav(self, out_path: str) -> None:
-        if not out_path:
-            return
-        if self.ring_buffer.available_seconds < 0.2:
-            self.window.show_banner_message(tr_key('main.L1096'))
+        with self._io_lock:
+            export_busy = self._io_busy_flags["export_ab"]
+        a_frame, b_frame = self.ab_player.loop_range
+        export_plan = plan_ab_export(
+            out_path=out_path,
+            available_seconds=float(self.ring_buffer.available_seconds),
+            export_busy=export_busy,
+            loop_start=a_frame,
+            loop_end=b_frame,
+            speed=float(self.ab_player.speed),
+            include_metronome=bool(self.metronome.overlay_enabled),
+            bpm=float(self.metronome.bpm),
+        )
+        if not export_plan.proceed:
+            if export_plan.refuse_reason == "buffer_too_short":
+                self.window.show_banner_message(tr_key("main.L1096"))
+            elif export_plan.refuse_reason == "export_busy":
+                self.window.show_banner_message(tr_key("main.L1100"))
+            elif export_plan.refuse_message:
+                self.window.show_banner_message(export_plan.refuse_message)
             return
         with self._io_lock:
-            if self._io_busy_flags["export_ab"]:
-                self.window.show_banner_message(tr_key('main.L1100'))
-                return
             self._io_busy_flags["export_ab"] = True
         if self.ab_player.loop_range[1] <= self.ab_player.loop_range[0]:
             self.ab_player.select_recent_seconds(min(30.0, self.ring_buffer.available_seconds))
@@ -1119,7 +1134,7 @@ class ListenScopeController:
         bpm = float(self.metronome.bpm)
         beats_per_bar = int(self.metronome.beats_per_bar)
         met_vol = float(self.metronome.volume)
-        self.window.show_banner_message(tr_key('main.L1111'))
+        self.window.show_banner_message(tr_key("main.L1111"))
 
         def _worker() -> None:
             try:
@@ -1135,13 +1150,13 @@ class ListenScopeController:
                 )
                 tags: list[str] = []
                 if abs(spd - 1.0) >= 1e-3:
-                    tags.append(tr_key('main.L1127_j', v0=spd))
+                    tags.append(tr_key("main.L1127_j", v0=spd))
                 if inc_met:
-                    tags.append(tr_key('main.L1129_j', v0=bpm))
+                    tags.append(tr_key("main.L1129_j", v0=bpm))
                 tag_txt = f" | {'+'.join(tags)}" if tags else ""
-                msg = tr_key('main.RJ1141', v0=dur, v1=tag_txt, v2=saved)
+                msg = tr_key("main.RJ1141", v0=dur, v1=tag_txt, v2=saved)
             except Exception as exc:
-                msg = tr_key('main.L1133_j', v0=exc)
+                msg = tr_key("main.L1133_j", v0=exc)
             finally:
                 with self._io_lock:
                     self._io_busy_flags["export_ab"] = False
@@ -1339,9 +1354,11 @@ class ListenScopeController:
 
     def _on_start_ai_separation(self, stem_mode: str, model_id: str, segment: int, use_gpu: bool) -> None:
         ai_logger = logging.getLogger(__name__)
-        if self.live_separator.is_active or self.live_separator.is_starting:
+        live_active = self.live_separator.is_active or self.live_separator.is_starting
+        launch_ok, launch_msg = decide_ai_launch(live_separator_active=live_active)
+        if not launch_ok:
             ai_logger.warning("ai launch rejected reason=live_separator_active stem_mode=%s", stem_mode)
-            self.window.show_banner_message(tr_key('main.L1333'), tone="warn")
+            self.window.show_banner_message(tr_key("main.L1333"), tone="warn")
             return
         if self.ring_buffer.available_seconds < 0.5:
             ai_logger.warning(
@@ -2211,7 +2228,7 @@ class ListenScopeController:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except Exception:
-            pass
+            logger.debug("save settings before update apply failed", exc_info=True)
 
         try:
             if install_kind == "installer":
@@ -2241,7 +2258,7 @@ class ListenScopeController:
                         tone="warn",
                     )
                 except Exception:
-                    pass
+                    logger.debug("update failure banner failed", exc_info=True)
             return False
 
         self.shutdown()
@@ -2249,7 +2266,7 @@ class ListenScopeController:
             try:
                 self.window.force_quit()
             except Exception:
-                pass
+                pass  # intentional cleanup: force quit after update apply
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.quit()
@@ -2302,7 +2319,7 @@ class ListenScopeController:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except Exception:
-            pass
+            logger.debug("save settings before restart failed", exc_info=True)
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
         restart_cwd = str(self.work_dir.parent if self.work_dir.name == "workspace_outputs" else os.getcwd())
         child_env = os.environ.copy()
@@ -2315,14 +2332,14 @@ class ListenScopeController:
                 try:
                     self.window.show_banner_message(tr_key('main.L2304'), tone="warn")
                 except Exception:
-                    pass
+                    logger.debug("restart failure banner failed", exc_info=True)
             return
         self.shutdown()
         if hasattr(self, "window") and self.window is not None:
             try:
                 self.window.force_quit()
             except Exception:
-                pass
+                pass  # intentional cleanup: force quit after restart launch
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.quit()
@@ -2663,8 +2680,8 @@ class ListenScopeController:
 
         if hasattr(self, "_res_stop_event"):
             self._res_stop_event.set()
-        if hasattr(self, "_track_monitor_stop") and self._track_monitor_stop is not None:
-            self._track_monitor_stop.set()
+        if hasattr(self, "_track_monitor_svc"):
+            self._track_monitor_svc.request_stop()
         self._probe_seq += 1
         try:
             get_bootstrap_manager().completed.disconnect(self._on_bootstrap_completed)
@@ -2673,13 +2690,13 @@ class ListenScopeController:
         try:
             get_bootstrap_manager().cancel()
         except Exception:
-            pass
+            logger.debug("bootstrap cancel during shutdown failed", exc_info=True)
         if getattr(self, "_practice_dirty", False) and hasattr(self, "window") and self.window is not None:
             try:
                 save_settings(self._build_persisted_settings(), self._settings_path)
                 self._practice_dirty = False
             except Exception:
-                pass
+                logger.debug("save practice settings during shutdown failed", exc_info=True)
         if hasattr(self, "_timer"):
             self._timer.stop()
         _run_bounded("previews", lambda: (self._stop_drum_preview(), self._stop_chord_preview()), max_timeout_s=0.15)
@@ -2704,7 +2721,7 @@ class ListenScopeController:
             try:
                 self.window.prepare_for_shutdown()
             except Exception:
-                pass
+                pass  # intentional cleanup: main window prepare_for_shutdown
             self.window.deleteLater()
 
 
@@ -2752,7 +2769,7 @@ def _run_loopback_smoke(json_path: str) -> int:
                     Path(str(_sounddevice_data.__file__)).resolve().parent / "portaudio-binaries" / "libportaudio64bit.dll",
                 )
         except Exception:
-            pass
+            logger.debug("optional sounddevice data import failed", exc_info=True)
         for sd_cand in sd_candidates:
             try:
                 if sd_cand.is_file():
@@ -2761,7 +2778,7 @@ def _run_loopback_smoke(json_path: str) -> int:
                     sounddevice_dll_size = int(resolved.stat().st_size)
                     break
             except Exception:
-                pass
+                logger.debug("loopback smoke sounddevice DLL probe failed", exc_info=True)
 
         backend = WasapiSystemLoopbackBackend(audio_config=AudioConfig())
         opened = False
@@ -2775,7 +2792,7 @@ def _run_loopback_smoke(json_path: str) -> int:
             try:
                 backend.stop()
             except Exception:
-                pass
+                pass  # intentional cleanup: loopback smoke backend stop
 
         payload: dict[str, Any] = {
             "opened": opened,
