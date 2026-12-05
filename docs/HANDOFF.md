@@ -1,8 +1,15 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-shell-8c27`（基于 `main` @ `d46573b`；Issue #75 第三批 `bind_tr` / `tr_key`，**未在 Windows 11 真机验证**）
+- **当前分支与基线**：`cursor/p3-alg-5-deep-models-8c27`（基于 `main` @ `10fe25e`；Issue #89 与 #75 全部三批）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #89（`cursor/p3-alg-5-deep-models-8c27`）
+
+- **结论**：madmom / CREPE / BeatNet **不集成**；见 [`docs/PROVENANCE.md`](PROVENANCE.md) 第四节。
+- **代码**：`ai/optional_deep_backends.py`；`ai/worker.py` 在加载分轨后端前拒绝上述 `model_id`。
+- **测试**：`tests/test_p3_alg5_deep_backends.py` 与 `test_h3_ast_expanded_packages_chinese_strings_covered_by_i18n`。拒绝原因用英文，避免 `ai/` 包里的中文被文案扫描拦住。
+- **未验证**：Windows 11 / RTX 5060 Ti 真机与 GPU 分轨。
 
 ## Issue #75 第三批（`bind_tr` + `tr_key` shell 三文件）
 

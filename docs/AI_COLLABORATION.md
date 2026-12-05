@@ -2,6 +2,14 @@
 
 记录多 AI 协同的验证、修改、复审过程、建议采纳情况、测试结果与下轮调度调整（仅保留脱敏工程结论，不含凭据与会话标识）。
 
+## 2026-12-03｜Issue #89 Phase 3 可选深度后端（拒绝集成）
+
+- **模型**：`composer-2.5`
+- **任务范围**：评估并登记 madmom、CREPE、BeatNet 的拒绝原因；worker 预检；PROVENANCE/HANDOFF 结论；不添加新依赖或权重。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_alg5_deep_backends.py`（见当轮 pytest 汇总行）。
+- **未验证**：Windows 11 + RTX 5060 Ti GPU/音频真机。
+- **建议采纳**：Issue #89 以书面结论结案（不集成）；Demucs/MDX 既有 `model_id` 行为不变。
+
 ## 2026-12-03｜Issue #74 P3-ARCH-4（线程生命周期 + 磁盘 janitor）
 
 - **模型**：`composer-2.5`（Cloud Agent）
