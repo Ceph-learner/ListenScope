@@ -1181,11 +1181,6 @@ def test_i2_r2_four_real_switches_buffer_monotonic_no_1s_stall_and_device_name_p
         assert backend.unexpected_disconnect_attempts == 0
         assert backend.get_stats().process_name == "XIBERIA USB Audio"
         assert stall_info["max_gap_sec"] < 1.0, f"Detected buffer stall >= 1.0s: {stall_info['max_gap_sec']:.3f}s"
-
-        # Verify keepalive silence emission never resets _unexpected_disconnect_attempts
-        backend._unexpected_disconnect_attempts = 2
-        backend._emit_silence_chunk(48000, "XIBERIA USB Audio", 960)
-        assert backend.unexpected_disconnect_attempts == 2
     finally:
         drain_stop.set()
         t_stop = time.monotonic()
@@ -1194,6 +1189,18 @@ def test_i2_r2_four_real_switches_buffer_monotonic_no_1s_stall_and_device_name_p
         drain_thread.join(timeout=1.0)
 
     assert stop_elapsed < 0.5, f"backend.stop() took {stop_elapsed:.3f}s >= 0.5s"
+
+    # Verify keepalive silence emission never resets _unexpected_disconnect_attempts
+    # (after capture thread joined — avoids watcher race on Windows)
+    backend._closing.clear()
+    backend._stop_event.clear()
+    try:
+        backend._unexpected_disconnect_attempts = 2
+        backend._emit_silence_chunk(48000, "XIBERIA USB Audio", 960)
+        assert backend.unexpected_disconnect_attempts == 2
+    finally:
+        backend._closing.set()
+        backend._stop_event.set()
     assert pa_threads
     assert all(tname == "ListenScope-SystemLoopback" for _, tname in pa_threads), f"Off-thread PA call: {pa_threads}"
     assert not any(t.name == "ListenScope-SwitchSilenceKeepalive" and t.is_alive() for t in threading.enumerate())

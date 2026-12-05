@@ -163,7 +163,7 @@ class DemucsSeparatorBackend(SeparationBackend):
                     sep_kwargs[k] = v
                     extra_keys.append(k)
         except Exception:
-            pass
+            logger.debug("Demucs Separator optional kwargs probe failed", exc_info=True)
         try:
             self._separator = Separator(**sep_kwargs)
         except TypeError as type_exc:
@@ -320,7 +320,7 @@ class DemucsSeparatorBackend(SeparationBackend):
         try:
             self._separator.arch_specific_params["Demucs"]["segment_size"] = int(segment_sec)
         except Exception:
-            pass
+            logger.debug("Demucs segment_size override failed", exc_info=True)
 
         try:
             output_names = {
@@ -365,6 +365,6 @@ class DemucsSeparatorBackend(SeparationBackend):
             try:
                 self._tmp_root.cleanup()
             except Exception:
-                pass
+                pass  # intentional cleanup: tempfile temp root
             self._tmp_root = None
         release_torch_and_memory()

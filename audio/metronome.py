@@ -409,7 +409,7 @@ class PracticeMetronome:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: stop/close metronome stream
             with self._lock:
                 self._stream = None
 
@@ -422,4 +422,4 @@ class PracticeMetronome:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: stop/close metronome stream
