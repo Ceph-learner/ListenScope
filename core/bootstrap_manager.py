@@ -338,11 +338,11 @@ class BootstrapCoordinator(QtCore.QObject):
                         **subprocess_no_window_kwargs(),
                     )
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: taskkill bootstrap process
             try:
                 proc.kill()
             except Exception:
-                pass
+                pass  # intentional cleanup: kill bootstrap process
 
 
 _SINGLETON_LOCK = threading.Lock()

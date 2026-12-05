@@ -106,7 +106,7 @@ def _iter_aligned_mono_48k_frames(
             try:
                 h.close()  # type: ignore[attr-defined]
             except Exception:
-                pass
+                pass  # intentional cleanup: close audio reader
         raise
 
     if min_duration == float("inf"):
@@ -189,7 +189,7 @@ def _iter_aligned_mono_48k_frames(
                 try:
                     h.close()  # type: ignore[attr-defined]
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close audio reader
 
     return eff_duration, _generator()
 
