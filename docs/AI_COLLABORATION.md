@@ -78,6 +78,14 @@
 - **下轮调度调整**：
   - Phase 2 全部云端开发与复审收官，暂停推进 Phase 3，转入目标机 Windows 11 统一实测 [WINDOWS_RETEST.md](review/WINDOWS_RETEST.md)。
 
+## 2026-12-03｜Issue #75 P3-I18N 第一批（`tr_key` / `tr_status`）
+
+- **任务范围**：Issue #75 第一批：`main.py` 横幅/状态文案与 `ui/chord_practice.py` 迁移至 `tr_key()`；新增 `tr_status()` 与 `core/i18n_named_keys_batch1.py`（251 条四语文案）。
+- **模型**：`composer-2.5`
+- **测试结果（Linux/offscreen）**：`tests/test_p3_i18n_tr_keys.py` + `test_g1_ast_static_chinese_strings_covered_by_i18n` + `test_f6_no_chinese_leak_in_en_ja_ko` → **7 passed**。
+- **复审**：`main.py` 调用了 `tr_key` 但没有导入，练习预览关闭时 `NameError`。已补 `from core.i18n import tr_key`。补测后 `tests/test_chord_practice.py`、练习对话框和英文/韩文漏译检查 **13 passed**。
+- **Windows 目标机**：未验证。
+
 ## 2026-11-23｜Issue #40 Phase 2D Windows 实测回归修复（Round 1 W1–W9 → Round 2 W10–W15）
 
 - **任务范围**：Issue #40 共 15 项（Round 1 `W1–W9` + Round 2 真实 QQ 音乐/高 DPI 实测追加的 `W10–W15` 与降级更新后的 `W2` 关闭按钮行为），合并于 `main` @ `8285509`（PR #41）。

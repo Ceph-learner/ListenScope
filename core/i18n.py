@@ -111,7 +111,76 @@ _NAMED_TR_KEYS: dict[str, dict[str, str]] = {
         "ko": "캡처 중지",
         "ja": "キャプチャ停止",
     },
+    "status.high": {
+        "zh": "高",
+        "en": "High",
+        "ko": "높음",
+        "ja": "高",
+    },
+    "status.medium": {
+        "zh": "中",
+        "en": "Medium",
+        "ko": "중간",
+        "ja": "中",
+    },
+    "status.low": {
+        "zh": "低",
+        "en": "Low",
+        "ko": "낮음",
+        "ja": "低",
+    },
+    "status.unknown": {
+        "zh": "未知",
+        "en": "Unknown",
+        "ko": "알 수 없음",
+        "ja": "不明",
+    },
+    "status.silent": {
+        "zh": "静音",
+        "en": "Silent",
+        "ko": "무음",
+        "ja": "無音",
+    },
+    "status.insufficient": {
+        "zh": "不足",
+        "en": "Insufficient",
+        "ko": "부족",
+        "ja": "不足",
+    },
 }
+
+from core.i18n_named_keys_batch1 import NAMED_TR_KEYS_BATCH1
+
+_NAMED_TR_KEYS.update(NAMED_TR_KEYS_BATCH1)
+
+_STATUS_VALUE_KEYS: dict[str, str] = {
+    "High": "status.high",
+    "Medium": "status.medium",
+    "Low": "status.low",
+    "Unknown": "status.unknown",
+    "Silent": "status.silent",
+    "Insufficient": "status.insufficient",
+}
+
+
+def tr_key(key: str, **fmt: object) -> str:
+    """Look up a named translation key; optional ``fmt`` applies :meth:`str.format`."""
+    if key not in _NAMED_TR_KEYS:
+        raise KeyError(key)
+    entry = _NAMED_TR_KEYS[key]
+    code = get_current_language()
+    text = str(entry.get(code, entry["zh"]))
+    if fmt:
+        return text.format(**fmt)
+    return text
+
+
+def tr_status(value: str) -> str:
+    """Localize stability / confidence tokens such as ``High``, ``Unknown``, etc."""
+    sk = _STATUS_VALUE_KEYS.get(value)
+    if sk is None:
+        return value
+    return tr_key(sk)
 
 
 def tr(
