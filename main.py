@@ -19,6 +19,7 @@ import time
 from typing import Any, Literal, Optional
 import uuid
 import wave
+import weakref
 
 logger = logging.getLogger(__name__)
 
@@ -340,24 +341,6 @@ class ListenScopeController:
         )
         self.perf_logger = PerformanceLogger(log_dir=self.work_dir / "logs" / "performance")
 
-        def _startup_storage_janitor() -> None:
-            try:
-                from core.storage_janitor import StorageJanitor
-
-                StorageJanitor.sweep(
-                    work_dir=self.work_dir,
-                    export_dir=default_export_dir(),
-                    performance_log_dir=self.work_dir / "logs" / "performance",
-                )
-            except Exception:
-                logging.getLogger(__name__).debug("Startup storage janitor failed", exc_info=True)
-
-        threading.Thread(
-            target=_startup_storage_janitor,
-            name="ListenScope-StorageJanitor",
-            daemon=True,
-        ).start()
-
         self.ai_job_manager = AIJobManager(
             self.resource_manager,
             ai_config=self.ai_config,
@@ -491,6 +474,16 @@ class ListenScopeController:
             daemon=True,
         ).start()
 
+        self._janitor_started = False
+        _ctrl_ref = weakref.ref(self)
+
+        def _deferred_startup_storage_janitor() -> None:
+            ctrl_obj = _ctrl_ref()
+            if ctrl_obj is not None:
+                ctrl_obj._start_startup_storage_janitor()
+
+        QtCore.QTimer.singleShot(0, self.window, _deferred_startup_storage_janitor)
+
         if ai_python_executable:
             self._schedule_external_ai_probe(ai_python_executable)
         elif not self.use_mock_ai_for_demo and not ai_python_executable_explicit:
@@ -504,6 +497,30 @@ class ListenScopeController:
                 name="ListenScope-StartupPyTorchScan",
                 daemon=True,
             ).start()
+
+    def _start_startup_storage_janitor(self) -> None:
+        if getattr(self, "_shutdown_done", False) or getattr(self, "_janitor_started", False):
+            return
+        self._janitor_started = True
+        work_dir = self.work_dir
+
+        def _startup_storage_janitor() -> None:
+            try:
+                from core.storage_janitor import StorageJanitor
+
+                StorageJanitor.sweep(
+                    work_dir=work_dir,
+                    export_dir=default_export_dir(),
+                    performance_log_dir=work_dir / "logs" / "performance",
+                )
+            except Exception:
+                logging.getLogger(__name__).debug("Startup storage janitor failed", exc_info=True)
+
+        threading.Thread(
+            target=_startup_storage_janitor,
+            name="ListenScope-StorageJanitor",
+            daemon=True,
+        ).start()
 
     @staticmethod
     def _is_external_python(ai_python: Optional[str]) -> bool:
