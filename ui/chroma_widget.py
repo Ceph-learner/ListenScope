@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable
+import logging
 import math
 from typing import Optional
 
@@ -38,6 +39,8 @@ from ui.acid_style import (
     apply_acid_plot_theme,
     get_acid_palette,
 )
+
+logger = logging.getLogger(__name__)
 
 
 TRANSPOSE_PRESETS: list[tuple[str, int]] = [
@@ -669,7 +672,7 @@ tr_key("chroma.help.progression_body"),
         try:
             self.chroma_bar_plot.hideButtons()
         except Exception:
-            pass
+            logger.debug("PyQtGraph hideButtons failed", exc_info=True)
         self.chroma_bar_plot.setBackground("#F8FAFC")
         self.chroma_bar_plot.setYRange(0.0, 1.05)
         self.chroma_bar_plot.showGrid(x=False, y=True, alpha=0.22)
@@ -700,7 +703,7 @@ tr_key("chroma.help.progression_body"),
         try:
             self.chroma_hist_plot.hideButtons()
         except Exception:
-            pass
+            logger.debug("PyQtGraph hideButtons failed", exc_info=True)
         self.chroma_hist_plot.setBackground("#F8FAFC")
         ay = self.chroma_hist_plot.getAxis("left")
         note_font = QtGui.QFont(self.font())
@@ -1238,7 +1241,7 @@ tr_key("chroma.help.progression_body"),
         try:
             self._chroma_img.clear()
         except Exception:
-            pass
+            logger.debug("Chroma image clear failed", exc_info=True)
 
     def _render_harmonic_labels(self, snap: AnalysisSnapshot) -> None:
         semi = self._transpose_semitones
