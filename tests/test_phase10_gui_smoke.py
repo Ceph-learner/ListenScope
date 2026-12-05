@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import gc
 import os
+import threading
 import time
 from types import SimpleNamespace
 from unittest.mock import Mock
+import weakref
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6 import QtWidgets
 
+import core.storage_janitor as storage_janitor_mod
+import main as main_mod
 from core.models import CaptureMode, ResourceStatus
 from core.resource_manager import SimulationOverrides
 from main import ListenScopeController
@@ -71,6 +75,7 @@ def test_desktop_gui_headless_smoke_capture_settings_and_emergency_stop(tmp_path
 def test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path, monkeypatch) -> None:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "ws")
+    button = None
     try:
         ctrl._timer.stop()
         ctrl._capture_backend = SimpleNamespace(
@@ -79,9 +84,9 @@ def test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path, monk
             stop=Mock(),
         )
         launch = Mock(return_value=(True, "test"))
-        monkeypatch.setattr(ctrl.live_separator, "start", launch)
-
-        ctrl.window.live_widget.toggle_btn.click()
+        with monkeypatch.context() as mp:
+            mp.setattr(ctrl.live_separator, "start", launch)
+            ctrl.window.live_widget.toggle_btn.click()
 
         launch.assert_not_called()
         button = ctrl.window.live_widget.toggle_btn
@@ -89,8 +94,12 @@ def test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path, monk
         assert "系统环回" in ctrl.window.notice_banner.text()
         assert ctrl._capture_backend.is_running
     finally:
+        button = None
         ctrl.window.close()
         ctrl.shutdown()
+        ctrl = None  # type: ignore[assignment]
+        app.processEvents()
+        gc.collect()
         app.processEvents()
 
 
@@ -108,10 +117,104 @@ def test_stopping_capture_invalidates_and_stops_live_before_backend(tmp_path, mo
             calls.append("live")
             ctrl.live_separator._starting = False
 
-        monkeypatch.setattr(ctrl.live_separator, "stop", stop_live)
-        ctrl.stop_capture()
+        with monkeypatch.context() as mp:
+            mp.setattr(ctrl.live_separator, "stop", stop_live)
+            ctrl.stop_capture()
         assert calls == ["live", "capture"]
     finally:
         ctrl.window.close()
         ctrl.shutdown()
+        ctrl = None  # type: ignore[assignment]
         app.processEvents()
+        gc.collect()
+        app.processEvents()
+
+
+def test_startup_storage_janitor_deferred_until_after_main_window_init(tmp_path, monkeypatch) -> None:
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    app.processEvents()
+
+    events: list[str] = []
+    sweep_calls: list[dict[str, object]] = []
+    sweep_done = threading.Event()
+
+    orig_win_init = main_mod.ListenScopeMainWindow.__init__
+
+    def _spy_win_init(win_self, *args, **kwargs):
+        events.append("window_init_enter")
+        try:
+            return orig_win_init(win_self, *args, **kwargs)
+        finally:
+            events.append("window_init_exit")
+
+    orig_thread = threading.Thread
+
+    class _SpyThread(orig_thread):
+        def start(self) -> None:
+            if self.name == "ListenScope-StorageJanitor":
+                events.append("janitor_thread_start")
+            super().start()
+
+    def _spy_sweep(**kwargs):
+        sweep_calls.append(dict(kwargs))
+        sweep_done.set()
+        return storage_janitor_mod.JanitorReport()
+
+    monkeypatch.setattr(main_mod.ListenScopeMainWindow, "__init__", _spy_win_init)
+    monkeypatch.setattr(main_mod.threading, "Thread", _SpyThread)
+    monkeypatch.setattr(storage_janitor_mod.StorageJanitor, "sweep", staticmethod(_spy_sweep))
+
+    ctrl = None
+    ctrl2 = None
+    try:
+        ctrl = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "ws1")
+        assert "window_init_enter" in events
+        assert "window_init_exit" in events
+        assert "janitor_thread_start" not in events
+
+        app.processEvents()
+        assert "janitor_thread_start" in events
+        assert events.index("window_init_exit") < events.index("janitor_thread_start")
+        assert sweep_done.wait(timeout=2.0)
+        assert len(sweep_calls) == 1
+    finally:
+        if ctrl is not None:
+            ctrl.window.close()
+            ctrl.shutdown()
+            ctrl = None
+        app.processEvents()
+        gc.collect()
+        app.processEvents()
+
+    try:
+        ctrl2 = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "ws2")
+        ctrl2.window.close()
+        ctrl2.shutdown()
+    finally:
+        ctrl2 = None
+        app.processEvents()
+        gc.collect()
+        app.processEvents()
+
+    assert events.count("janitor_thread_start") == 1
+
+
+def test_gui_smoke_tests_leave_no_uncollected_controller_or_window_cycle(tmp_path, monkeypatch) -> None:
+    created: list[tuple[weakref.ReferenceType, weakref.ReferenceType]] = []
+    orig_init = ListenScopeController.__init__
+
+    def _tracking_init(ctrl_self, *args, **kwargs):
+        orig_init(ctrl_self, *args, **kwargs)
+        created.append((weakref.ref(ctrl_self), weakref.ref(ctrl_self.window)))
+
+    monkeypatch.setattr(ListenScopeController, "__init__", _tracking_init)
+
+    test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path / "t2", monkeypatch)
+    assert len(created) == 1
+    assert created[-1][0]() is None
+    assert created[-1][1]() is None
+
+    test_stopping_capture_invalidates_and_stops_live_before_backend(tmp_path / "t3", monkeypatch)
+    assert len(created) == 2
+    assert created[-1][0]() is None
+    assert created[-1][1]() is None
