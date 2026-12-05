@@ -1,8 +1,13 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-i18n-tr-keys-8c27`（已合入 `main` @ `e48f0be`；Issue #75 第一批 `tr_key` / `tr_status`；**未在 Windows 11 真机验证**）
+- **当前分支与基线**：`cursor/p3-i18n-tr-keys-ui-8c27`（基于 `main` @ `5ab5fec`；Issue #75 第二批 `bind_tr` / `tr_key`，**未在 Windows 11 真机验证**）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非 Windows 11 RTX 5060 Ti 真机实测**）
+
+## Issue #75 第二批（`bind_tr` + `tr_key`，spectrum / chroma / resource）
+
+- **范围**：`bind_tr` 会在切换语言时按键重刷静态文案。`core/i18n_named_keys_batch2.py` 有 **195** 条四语键。频谱、色度和资源页的静态文案用 `bind_tr`，分析刷新用 `tr_key`。动态色度标签仍走原来的 `translate_text`，避免分析器里的中文说明在英文界面漏出。
+- **Linux/offscreen 验证**：键表门禁、中文覆盖扫描、英文漏译扫描、色度音高显示，以及主窗口四种语言漏译检查。Windows 11 目标机未验证。
 
 ## Issue #75 第一批（`tr_key` / `tr_status`）
 

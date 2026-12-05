@@ -10,7 +10,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HAN = re.compile(r"[\u4e00-\u9fff]")
-ALLOWED_CALLEES = frozenset({"tr", "tr_key", "tr_telemetry", "tr_status"})
+ALLOWED_CALLEES = frozenset({"tr", "tr_key", "tr_telemetry", "tr_status", "bind_tr"})
 
 
 def test_main_imports_tr_key() -> None:
@@ -90,11 +90,34 @@ def _ast_han_uncovered(path: Path) -> list[str]:
     return issues
 
 
+def test_bind_tr_reapplies_on_language_change() -> None:
+    from PySide6 import QtWidgets
+
+    from core.i18n import bind_tr, set_current_language, translate_widget_tree
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    set_current_language("zh")
+    label = QtWidgets.QLabel()
+    bind_tr(label, "title_workbench")
+    assert "频谱" in label.text()
+    set_current_language("en")
+    translate_widget_tree(label, "en")
+    assert label.text() == "Realtime Spectrum · 120s Stem Separation · Practice Workbench"
+    set_current_language("zh")
+    translate_widget_tree(label, "zh")
+    assert "频谱" in label.text()
+    label.deleteLater()
+    app.processEvents()
+
+
 @pytest.mark.parametrize(
     "rel",
     [
         "main.py",
         "ui/chord_practice.py",
+        "ui/spectrum_widget.py",
+        "ui/chroma_widget.py",
+        "ui/resource_widget.py",
     ],
 )
 def test_ast_chinese_only_in_tr_calls(rel: str) -> None:
