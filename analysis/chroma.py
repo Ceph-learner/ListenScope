@@ -27,6 +27,36 @@ _BASS_OCTAVE_WEIGHTS: dict[int, float] = {
     3: 0.35,
 }
 
+_MIN_TUNING_PEAKS = 3
+
+
+def estimate_global_tuning_cents(freqs_hz: np.ndarray, magnitude: np.ndarray) -> float:
+    """Median signed cents offset of strong spectral peaks from equal temperament (A4 = 440 Hz)."""
+    freqs = np.asarray(freqs_hz, dtype=np.float64).ravel()
+    mag = np.maximum(np.asarray(magnitude, dtype=np.float64).ravel(), 0.0)
+    if freqs.size == 0 or freqs.size != mag.size:
+        return 0.0
+    peak_cap = float(np.max(mag))
+    if peak_cap <= 1e-12:
+        return 0.0
+
+    offsets: list[float] = []
+    for i in range(1, mag.shape[0] - 1):
+        if freqs[i] < 50.0:
+            continue
+        if mag[i] < 0.12 * peak_cap:
+            continue
+        if not (mag[i] >= mag[i - 1] and mag[i] > mag[i + 1]):
+            continue
+        midi_cont = 69.0 + 12.0 * np.log2(freqs[i] / 440.0)
+        nearest = round(midi_cont)
+        offsets.append(float((midi_cont - nearest) * 100.0))
+
+    if len(offsets) < _MIN_TUNING_PEAKS:
+        return 0.0
+    median = float(np.median(offsets))
+    return float(np.clip(median, -50.0, 50.0))
+
 
 class ChromaExtractor:
     """Maps rFFT magnitude or PCM audio to L2-normalized 12-bin pitch classes."""
@@ -41,6 +71,9 @@ class ChromaExtractor:
     ) -> None:
         self.sample_rate = int(sample_rate)
         self.config = config or AnalysisConfig()
+        self._fmin_hz = float(fmin_hz)
+        self._fmax_hz = float(fmax_hz)
+        self._tuning_cents = 0.0
         self._freqs = np.fft.rfftfreq(self.config.fft_size, d=1.0 / self.sample_rate).astype(np.float32)
         self._chroma_fb = self._build_chroma_filterbank(self._freqs, fmin_hz=fmin_hz, fmax_hz=fmax_hz)
         self._bass_fb = self._build_chroma_filterbank(
@@ -60,8 +93,8 @@ class ChromaExtractor:
         self._hr_freqs = np.fft.rfftfreq(self._hr_fft_size, d=1.0 / self._hr_sr).astype(np.float32)
         self._hr_chroma_fb = self._build_chroma_filterbank(
             self._hr_freqs,
-            fmin_hz=fmin_hz,
-            fmax_hz=fmax_hz,
+            fmin_hz=self._fmin_hz,
+            fmax_hz=self._fmax_hz,
         )
         self._hr_bass_fb = self._build_chroma_filterbank(
             self._hr_freqs,
@@ -80,6 +113,28 @@ class ChromaExtractor:
         self._hist_pos = 0
         self._hist_len = 0
 
+    def set_tuning_cents(self, cents: float) -> None:
+        """Rebuild chroma filterbanks with A4-equivalent shift of ``-cents/100`` semitones on the MIDI grid."""
+        self._tuning_cents = float(cents)
+        self._chroma_fb = self._build_chroma_filterbank(
+            self._freqs, fmin_hz=self._fmin_hz, fmax_hz=self._fmax_hz
+        )
+        self._bass_fb = self._build_chroma_filterbank(
+            self._freqs,
+            fmin_hz=41.20,   # E1
+            fmax_hz=246.94,  # B3
+            octave_weights=_BASS_OCTAVE_WEIGHTS,
+        )
+        self._hr_chroma_fb = self._build_chroma_filterbank(
+            self._hr_freqs, fmin_hz=self._fmin_hz, fmax_hz=self._fmax_hz
+        )
+        self._hr_bass_fb = self._build_chroma_filterbank(
+            self._hr_freqs,
+            fmin_hz=41.20,   # E1
+            fmax_hz=246.94,  # B3
+            octave_weights=_BASS_OCTAVE_WEIGHTS,
+        )
+
     def _build_chroma_filterbank(
         self,
         freqs: Optional[np.ndarray] = None,
@@ -96,7 +151,8 @@ class ChromaExtractor:
             return fb
 
         valid_freqs = freq_axis[valid_idx]
-        valid_midi = 69.0 + 12.0 * np.log2(valid_freqs / 440.0)
+        tune_shift = -self._tuning_cents / 100.0
+        valid_midi = 69.0 + 12.0 * np.log2(valid_freqs / 440.0) + tune_shift
         midi_min = int(np.floor(np.min(valid_midi)))
         midi_max = int(np.ceil(np.max(valid_midi)))
         oct_weights = _DEFAULT_OCTAVE_WEIGHTS if octave_weights is None else octave_weights

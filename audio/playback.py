@@ -97,7 +97,7 @@ class _StemHandle:
                 try:
                     h.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stem file handle
         self.sf_handle = None
         self.wf_handle = None
 
@@ -525,7 +525,7 @@ class HistoryABPlayer:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close output stream after open failure
             with self._lock:
                 self._stream = None
             if require_device:
@@ -541,7 +541,7 @@ class HistoryABPlayer:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close playback output stream
 
 
 class StemMixerEngine:
@@ -1257,7 +1257,7 @@ class StemMixerEngine:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stem mixer stream after open failure
             with self._lock:
                 self._stream = None
 
@@ -1270,5 +1270,5 @@ class StemMixerEngine:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close stem mixer output stream
 
