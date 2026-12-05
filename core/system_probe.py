@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
+import logging
 import os
 from pathlib import Path
 import platform
@@ -23,6 +24,8 @@ from .models import (
     SystemHardwareReport,
 )
 from .paths import get_bundle_root, prepend_ffmpeg_path_env, run_external_python, subprocess_no_window_kwargs
+
+logger = logging.getLogger(__name__)
 
 
 def _run_cmd_line(cmd: list[str], timeout: float = 5.0) -> Optional[str]:
@@ -114,7 +117,7 @@ def _probe_gpus_nvml() -> tuple[list[GPUInfo], Optional[str], bool]:
             try:
                 pynvml.nvmlShutdown()
             except Exception:
-                pass
+                pass  # intentional cleanup: nvmlShutdown
 
 
 def _probe_gpus_nvidia_smi() -> tuple[list[GPUInfo], Optional[str], bool]:
@@ -224,7 +227,7 @@ def _probe_onnxruntime() -> OnnxRuntimeProbeInfo:
             try:
                 ort.preload_dlls()
             except Exception:
-                pass
+                logger.debug("ONNX Runtime preload_dlls failed", exc_info=True)
         providers = list(ort.get_available_providers())
     except Exception as exc:
         return OnnxRuntimeProbeInfo(

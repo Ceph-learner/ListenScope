@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from typing import Optional
@@ -24,6 +25,8 @@ from ui.acid_style import (
     apply_acid_plot_theme,
     get_acid_palette,
 )
+
+logger = logging.getLogger(__name__)
 
 ANALYSIS_VIEWS = {
     "monitor": (((0, 0, 1, 1), (0, 1, 1, 1), (1, 0, 1, 1), (1, 1, 1, 1)), (1, 1, 0), (1, 1, 0)),
@@ -295,7 +298,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             try:
                 p.hideButtons()
             except Exception:
-                pass
+                logger.debug("PyQtGraph hideButtons failed", exc_info=True)
             p.getAxis("left").setWidth(46)
         self._FFT_HOLD_SEC = 1.5
         self._FFT_PEAK_FALL_RATE = 12.0

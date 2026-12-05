@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,8 @@ import tomllib
 
 
 _FALLBACK_BASE_VERSION = "1.1.1"
+
+logger = logging.getLogger(__name__)
 
 
 def _repo_root() -> Path:
@@ -36,7 +39,7 @@ def get_base_version() -> str:
         if bv:
             return bv
     except Exception:
-        pass
+        logger.debug("Frozen build_info base version read failed", exc_info=True)
     pyproject = _repo_root() / "pyproject.toml"
     if pyproject.exists():
         try:
@@ -45,7 +48,7 @@ def get_base_version() -> str:
             if ver:
                 return ver
         except Exception:
-            pass
+            logger.debug("pyproject.toml version read failed", exc_info=True)
     return _FALLBACK_BASE_VERSION
 
 
@@ -67,7 +70,7 @@ def _git_output(args: list[str], cwd: Path) -> str:
         if res.returncode == 0:
             return res.stdout.strip()
     except Exception:
-        pass
+        logger.debug("git version probe failed", exc_info=True)
     return ""
 
 
@@ -90,7 +93,7 @@ def get_app_version_display() -> str:
         if bi_sha:
             return f"{base}-dev+{bi_sha}"
     except Exception:
-        pass
+        logger.debug("Frozen build_info display version read failed", exc_info=True)
 
     env_sha = _sanitize_short_sha(os.environ.get("LISTENSCOPE_GIT_SHA", ""))
     if env_sha:
