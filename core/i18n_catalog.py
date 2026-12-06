@@ -22,6 +22,54 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "단축키: Space 재생/일시정지 | L 루프 | [/] A/B 설정 | -/=/0 배속 | T 탭 템포 | M 메트로놈 | Ctrl+B 북마크",
         "ja": "ショートカット: Space 再生/一時停止 | L ループ | [/] A/B設定 | -/=/0 速度 | T タップ | M メトロノーム | Ctrl+B ブックマーク",
     },
+    "倍速": {"en": "Speed", "ko": "배속", "ja": "倍速"},
+    "±10 ms": {"en": "±10 ms", "ko": "±10 ms", "ja": "±10 ms"},
+    "±50 ms": {"en": "±50 ms", "ko": "±50 ms", "ja": "±50 ms"},
+    "±1 拍": {"en": "±1 beat", "ko": "±1박", "ja": "±1拍"},
+    "A−": {"en": "A−", "ko": "A−", "ja": "A−"},
+    "A+": {"en": "A+", "ko": "A+", "ja": "A+"},
+    "B−": {"en": "B−", "ko": "B−", "ja": "B−"},
+    "B+": {"en": "B+", "ko": "B+", "ja": "B+"},
+    "按所选微调步长向后移动 A 点（播放中 Alt+← 同理）": {
+        "en": "Move A backward by the selected nudge step (Alt+← while playing)",
+        "ko": "선택한 미세 조정 간격만큼 A를 뒤로 이동 (재생 중 Alt+←)",
+        "ja": "選択した微調ステップで A を後方へ（再生中 Alt+←）",
+    },
+    "按所选微调步长向前移动 A 点（播放中 Alt+→ 同理）": {
+        "en": "Move A forward by the selected nudge step (Alt+→ while playing)",
+        "ko": "선택한 미세 조정 간격만큼 A를 앞으로 이동 (재생 중 Alt+→)",
+        "ja": "選択した微調ステップで A を前方へ（再生中 Alt+→）",
+    },
+    "按所选微调步长向后移动 B 点（播放中 Shift+Alt+← 同理）": {
+        "en": "Move B backward by the selected nudge step (Shift+Alt+← while playing)",
+        "ko": "선택한 미세 조정 간격만큼 B를 뒤로 이동 (재생 중 Shift+Alt+←)",
+        "ja": "選択した微調ステップで B を後方へ（再生中 Shift+Alt+←）",
+    },
+    "按所选微调步长向前移动 B 点（播放中 Shift+Alt+→ 同理）": {
+        "en": "Move B forward by the selected nudge step (Shift+Alt+→ while playing)",
+        "ko": "선택한 미세 조정 간격만큼 B를 앞으로 이동 (재생 중 Shift+Alt+→)",
+        "ja": "選択した微調ステップで B を前方へ（再生中 Shift+Alt+→）",
+    },
+    "A/B 微调步长：毫秒或按当前节拍器 BPM 换算的一拍": {
+        "en": "A/B nudge step: milliseconds or one beat from the current metronome BPM",
+        "ko": "A/B 미세 조정 간격: 밀리초 또는 현재 메트로놈 BPM 기준 1박",
+        "ja": "A/B 微調ステップ：ミリ秒、または現在のメトロノーム BPM からの 1 拍",
+    },
+    "连续变速 0.25x–1.5x（不变调 WSOLA）；- / = ±5%，Ctrl+- / Ctrl+= ±1%，0 复位 1.0x": {
+        "en": "Continuous 0.25x–1.5x pitch-preserving WSOLA; - / = ±5%, Ctrl+- / Ctrl+= ±1%, 0 resets to 1.0x",
+        "ko": "연속 0.25x–1.5x 음정 유지 WSOLA; - / = ±5%, Ctrl+- / Ctrl+= ±1%, 0은 1.0x로 복귀",
+        "ja": "連続 0.25x–1.5x ピッチ維持 WSOLA；- / = ±5%、Ctrl+- / Ctrl+= ±1%、0 で 1.0x にリセット",
+    },
+    "当前 A/B 播放速度倍率": {
+        "en": "Current A/B playback speed multiplier",
+        "ko": "현재 A/B 재생 속도 배율",
+        "ja": "現在の A/B 再生速度倍率",
+    },
+    "已在播放位置标记 {edge} 点。": {
+        "en": "Marked point {edge} at the current playhead.",
+        "ko": "재생 위치에 {edge} 지점을 표시했습니다.",
+        "ja": "再生位置に {edge} 点を設定しました。",
+    },
     "优先 GPU（未就绪）": {"en": "Prefer GPU (Not Ready)", "ko": "GPU 우선 (미준비)", "ja": "GPU 優先 (未準備)"},
     "优先 GPU（已就绪）": {"en": "Prefer GPU (Ready)", "ko": "GPU 우선 (준비됨)", "ja": "GPU 優先 (準備完了)"},
     "优先 GPU (未检测到可用 NVIDIA GPU)": {
@@ -78,13 +126,101 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "북마크 이름 (예: 후렴/솔로, 선택)",
         "ja": "ブックマーク名 (例: サビ/ソロ・任意)",
     },
+    "段落/小节名 (可选)": {
+        "en": "Section/bar name (optional)",
+        "ko": "단락/마디 이름 (선택)",
+        "ja": "段落/小節名 (任意)",
+    },
+    "书签颜色（十六进制，可选，用于列表区分）": {
+        "en": "Bookmark color (hex, optional, for list distinction)",
+        "ko": "북마크 색상 (16진수, 선택, 목록 구분용)",
+        "ja": "ブックマーク色 (16進数・任意・一覧の識別用)",
+    },
+    "渐进提速训练": {
+        "en": "Gradual speed trainer",
+        "ko": "점진 속도 트레이너",
+        "ja": "段階的速度トレーニング",
+    },
+    "A/B 循环播放时按步自动提速：从起始倍率线性增至目标倍率": {
+        "en": "While A/B looping, advance speed each step linearly from start to target rate",
+        "ko": "A/B 루프 재생 시 단계마다 시작 배속에서 목표 배속까지 선형 증가",
+        "ja": "A/Bループ再生中に各ステップで開始倍率から目標倍率へ線形に加速",
+    },
+    "渐进提速训练当前步倍率（与下拉框不一致时表示精确训练速度）": {
+        "en": "Current trainer step speed (shown when it differs from the combo preset)",
+        "ko": "현재 훈련 단계 배속 (콤보와 다를 때 정밀 배속 표시)",
+        "ja": "現在のトレーニング段階倍率 (コンボと異なるときの精密速度)",
+    },
+    "起 ": {"en": "Start ", "ko": "시작 ", "ja": "開始 "},
+    "终 ": {"en": "End ", "ko": "종료 ", "ja": "終了 "},
+    "步数 ": {"en": "Steps ", "ko": "단계 ", "ja": "段数 "},
+    "每步循环 ": {"en": "Loops/step ", "ko": "단계당 루프 ", "ja": "段階あたりループ "},
+    " 次": {"en": " times", "ko": " 회", "ja": " 回"},
+    "起": {"en": "Start", "ko": "시작", "ja": "開始"},
+    "终": {"en": "End", "ko": "종료", "ja": "終了"},
+    "步数": {"en": "Steps", "ko": "단계", "ja": "段数"},
+    "每步循环": {"en": "Loops/step", "ko": "단계당 루프", "ja": "段階ループ"},
+    "次": {"en": "times", "ko": "회", "ja": "回"},
+    "训练": {"en": "Train", "ko": "훈련", "ja": "訓練"},
     "实时频谱与波形": {"en": "Realtime Spectrum & Waveform", "ko": "실시간 스펙트럼 & 파형", "ja": "リアルタイムスペクトル＆波形"},
     "实时波形": {"en": "Live Waveform", "ko": "실시간 파형", "ja": "リアルタイム波形"},
     "FFT 频谱": {"en": "FFT Spectrum", "ko": "FFT 스펙트럼", "ja": "FFT スペクトル"},
+    "8192 FFT": {
+        "en": "8192 FFT",
+        "ko": "8192 FFT",
+        "ja": "8192 FFT",
+    },
+    "低频高精度 FFT 显示（8192 点，仅 CH-02 频谱；实时捕获仍用默认 4096 点分析）。": {
+        "en": "Low-frequency precision FFT display (8192 points, CH-02 spectrum only; live capture still uses the default 4096-point analysis).",
+        "ko": "저주파 고정밀 FFT 표시(8192 포인트, CH-02 스펙트럼만). 실시간 캡처는 기본 4096 포인트 분석을 그대로 사용합니다.",
+        "ja": "低域高精細 FFT 表示（8192 点、CH-02 スペクトルのみ）。ライブキャプチャの分析は既定の 4096 点のままです。",
+    },
+    "频闪": {
+        "en": "Strobe",
+        "ko": "스트로브",
+        "ja": "ストロボ",
+    },
+    "叠加 Bass YIN F0": {
+        "en": "Bass YIN F0 Overlay",
+        "ko": "Bass YIN F0 오버레이",
+        "ja": "Bass YIN F0 オーバーレイ",
+    },
+    "频闪音准条：偏低向左滚动、偏高向右滚动，准音（±5 音分）静止；保留右侧音分读数。": {
+        "en": "Strobe tuning bar: flat scrolls left, sharp scrolls right, in tune (±5 cents) stays still; cents readout on the right is kept.",
+        "ko": "스트로브 조율 바: 낮으면 왼쪽, 높으면 오른쪽, 준음(±5센트)은 정지; 오른쪽 센트 표시 유지.",
+        "ja": "ストロボ音準バー：低いと左へ、高いと右へ、準音（±5セント）は静止。右のセント表示は維持。",
+    },
+    "在钢琴卷帘上叠加贝斯 YIN 基频曲线；无声/未发声帧留空不断线。": {
+        "en": "Overlay bass YIN F0 on the piano roll; silent/unvoiced frames are gaps, not a line through silence.",
+        "ko": "피아노 롤에 베이스 YIN 기본 주파수 곡선을 겹칩니다. 무성/미발성 프레임은 선으로 연결하지 않습니다.",
+        "ja": "ピアノロールにベース YIN 基本周波数曲線を重ねます。無音/未発声フレームは欠落のまま、つなぎ線は引きません。",
+    },
     "频带能量": {"en": "Band Energy", "ko": "대역 에너지", "ja": "帯域エネルギー"},
     "最近时频图": {"en": "Recent Spectrogram", "ko": "최근 스펙트로그램", "ja": "直近スペクトログラム"},
     "时间 (s)": {"en": "Time (s)", "ko": "시간 (s)", "ja": "時間 (s)"},
     "频率 (Hz)": {"en": "Frequency (Hz)", "ko": "주파수 (Hz)", "ja": "周波数 (Hz)"},
+    "频率 (MIDI 等距)": {
+        "en": "Frequency (MIDI equal)",
+        "ko": "주파수 (MIDI 등간격)",
+        "ja": "周波数 (MIDI 等間隔)",
+    },
+    "Hz 对数": {"en": "Hz log", "ko": "Hz 로그", "ja": "Hz 対数"},
+    "MIDI 等距": {"en": "MIDI equal", "ko": "MIDI 등간격", "ja": "MIDI 等間隔"},
+    "FFT 横轴刻度：传统 Hz 对数或 MIDI 等距半音": {
+        "en": "FFT horizontal axis: classic log-Hz or equal-spaced MIDI semitones.",
+        "ko": "FFT 가로축: 기존 Hz 로그 또는 MIDI 반음 등간격.",
+        "ja": "FFT 横軸: 従来の Hz 対数または MIDI 半音等間隔。",
+    },
+    "频谱钢琴键盘": {
+        "en": "Spectrum piano keyboard",
+        "ko": "스펙트럼 피아노 건반",
+        "ja": "スペクトル ピアノ鍵盤",
+    },
+    "按当前频谱/色度能量高亮琴键；单击播放简短参考音。": {
+        "en": "Keys highlight from current spectrum/chroma energy; click for a short reference tone.",
+        "ko": "현재 스펙트럼/크로마 에너지로 건반을 강조합니다. 클릭하면 짧은 기준음이 재생됩니다.",
+        "ja": "現在のスペクトル/クロマエネルギーで鍵を強調します。クリックで短い基準音を再生します。",
+    },
     "平均电平 · RMS": {"en": "AVG LEVEL · RMS", "ko": "평균 레벨 · RMS", "ja": "平均レベル · RMS"},
     "峰值电平": {"en": "PEAK LEVEL", "ko": "피크 레벨", "ja": "ピークレベル"},
     "主音高": {"en": "MAIN PITCH", "ko": "기본 음고", "ja": "基本ピッチ"},
@@ -255,6 +391,39 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ja": "未転写です。各トラック右の「MIDI変換」を押すか、既存の単一WAVを開いてください。",
     },
     "实时和弦追踪: -": {"en": "Live Chord Track: -", "ko": "실시간 코드 추적: -", "ja": "リアルタイムコード追跡: -"},
+    "锁定调性": {"en": "Lock Key", "ko": "조성 잠금", "ja": "調性ロック"},
+    "锁定后，新推测的调性将不会覆盖当前锁定值；取消勾选后恢复实时更新。": {
+        "en": "While locked, new key estimates do not replace the locked key. Uncheck to resume live updates.",
+        "ko": "잠금 시 새 조성 추정이 고정 조성을 바꾸지 않습니다. 체크 해제 시 실시간 갱신을 재개합니다.",
+        "ja": "ロック中は新しい調性推定でロック値を上書きしません。チェックを外すとリアルタイム更新に戻ります。",
+    },
+    " [已锁定]": {"en": " [Locked]", "ko": " [잠금]", "ja": " [ロック]"},
+    "[已锁定]": {"en": "[Locked]", "ko": "[잠금]", "ja": "[ロック]"},
+    "下一和弦: -": {"en": "Next: -", "ko": "다음 코드: -", "ja": "次コード: -"},
+    "CSV (*.csv);;纯文本 (*.txt)": {
+        "en": "CSV (*.csv);;Plain text (*.txt)",
+        "ko": "CSV (*.csv);;일반 텍스트 (*.txt)",
+        "ja": "CSV (*.csv);;プレーンテキスト (*.txt)",
+    },
+    "和弦跑道": {"en": "Chord Runway", "ko": "코드 런웨이", "ja": "コードランウェイ"},
+    "显示吉他指法": {"en": "Show Guitar Fingering", "ko": "기타 운지 표시", "ja": "ギター指番号表示"},
+    "导出和弦轨迹": {"en": "Export Chord Trail", "ko": "코드 궤적 내보내기", "ja": "コード軌跡を書き出し"},
+    "导出和弦 MIDI": {"en": "Export Chord MIDI", "ko": "코드 MIDI 내보내기", "ja": "コード MIDI 書出"},
+    "请先完成和弦时间轴分析。": {
+        "en": "Run chord timeline analysis first.",
+        "ko": "먼저 코드 타임라인 분석을 완료하세요.",
+        "ja": "先にコードタイムライン解析を完了してください。",
+    },
+    "导出和弦时间轴 MIDI": {
+        "en": "Export Chord Timeline MIDI",
+        "ko": "코드 타임라인 MIDI 내보내기",
+        "ja": "コードタイムライン MIDI 書出",
+    },
+    "没有可导出的和弦时间轴段落。": {
+        "en": "No chord timeline segments available to export.",
+        "ko": "내보낼 코드 타임라인 구간이 없습니다.",
+        "ja": "書き出せるコードタイムライン区間がありません。",
+    },
     "Loop Scope: 全曲": {"en": "Loop Scope: Full Track", "ko": "루프 범위: 전체", "ja": "ループ範囲: 全曲"},
     # --- Resource & Live Engine ---
     "主进程 RAM:": {"en": "Core Process RAM:", "ko": "메인 프로세스 RAM:", "ja": "メインプロセス RAM:"},
@@ -368,6 +537,76 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ja": "🔒 アシッドテレメトリでは工業標準フォント・公式配色・ガラス光沢・壁紙がロックされます（文字サイズ 11–20px・ライト/ダーク/システム・言語・説明モード・レイアウトは自由に調整可能）。",
     },
     # --- SettingsDialog ---
+    "快捷键": {"en": "Shortcuts", "ko": "단축키", "ja": "ショートカット"},
+    "自定义全局快捷键并查看冲突提示": {
+        "en": "Customize global shortcuts and review binding conflicts.",
+        "ko": "전역 단축키를 사용자 지정하고 충돌 경고를 확인합니다.",
+        "ja": "グローバルショートカットをカスタムし、競合警告を確認します。",
+    },
+    "KEYBOARD // 快捷键绑定": {
+        "en": "KEYBOARD // SHORTCUT BINDINGS",
+        "ko": "KEYBOARD // 단축키 바인딩",
+        "ja": "KEYBOARD // ショートカット割り当て",
+    },
+    "恢复默认快捷键": {"en": "Restore Default Shortcuts", "ko": "기본 단축키 복원", "ja": "既定ショートカットに戻す"},
+    "快捷键冲突：": {"en": "Shortcut conflict: ", "ko": "단축키 충돌: ", "ja": "ショートカット競合: "},
+    "{a} 与 {b} 均绑定 {key}": {
+        "en": "{a} and {b} both use {key}",
+        "ko": "{a}와(과) {b} 모두 {key}에 할당됨",
+        "ja": "{a} と {b} が同じ {key} に割り当て",
+    },
+    "紧急停止 AI": {"en": "Emergency Stop AI", "ko": "AI 긴급 중지", "ja": "AI 緊急停止"},
+    "存在重复的按键绑定，请修正冲突后再保存。": {
+        "en": "Duplicate key bindings detected. Resolve conflicts before saving.",
+        "ko": "중복된 키 바인딩이 있습니다. 저장 전 충돌을 해결하세요.",
+        "ja": "重複するキー割り当てがあります。保存前に競合を解消してください。",
+    },
+    "快捷键冲突": {"en": "Shortcut Conflict", "ko": "단축키 충돌", "ja": "ショートカット競合"},
+    "快捷键速查": {"en": "Shortcut Cheatsheet", "ko": "단축키 참조", "ja": "ショートカット一覧"},
+    "以下为当前生效的快捷键（含自定义覆盖）。": {
+        "en": "Effective shortcuts below (including your custom overrides).",
+        "ko": "아래는 현재 적용 중인 단축키(사용자 지정 포함)입니다.",
+        "ja": "以下は現在有効なショートカット（カスタム含む）です。",
+    },
+    "功能": {"en": "Action", "ko": "기능", "ja": "機能"},
+    "按键": {"en": "Key", "ko": "키", "ja": "キー"},
+    "默认": {"en": "Default", "ko": "기본", "ja": "既定"},
+    "播放/暂停 (Ctrl)": {"en": "Play/Pause (Ctrl)", "ko": "재생/일시정지 (Ctrl)", "ja": "再生/一時停止 (Ctrl)"},
+    "播放/暂停": {"en": "Play/Pause", "ko": "재생/일시정지", "ja": "再生/一時停止"},
+    "焦点控件帮助": {"en": "Focused Widget Help", "ko": "포커스 위젯 도움말", "ja": "フォーカスウィジェットヘルプ"},
+    "切换全屏": {"en": "Toggle Fullscreen", "ko": "전체 화면 전환", "ja": "全画面切替"},
+    "A/B 循环": {"en": "A/B Loop", "ko": "A/B 루프", "ja": "A/B ループ"},
+    "设置 A 点": {"en": "Set A Point", "ko": "A 지점 설정", "ja": "A 点設定"},
+    "设置 B 点": {"en": "Set B Point", "ko": "B 지점 설정", "ja": "B 点設定"},
+    "播放位置标记 A 点": {"en": "Mark A at Playhead", "ko": "재생 위치에 A 표시", "ja": "再生位置に A をマーク"},
+    "播放位置标记 B 点": {"en": "Mark B at Playhead", "ko": "재생 위치에 B 표시", "ja": "再生位置に B をマーク"},
+    "A 点后退": {"en": "Nudge A Back", "ko": "A 지점 뒤로", "ja": "A 点を戻す"},
+    "A 点前进": {"en": "Nudge A Forward", "ko": "A 지점 앞으로", "ja": "A 点を進める"},
+    "B 点后退": {"en": "Nudge B Back", "ko": "B 지점 뒤로", "ja": "B 点を戻す"},
+    "B 点前进": {"en": "Nudge B Forward", "ko": "B 지점 앞으로", "ja": "B 点を進める"},
+    "A 点后退 (按步长)": {"en": "Nudge A Back (Step)", "ko": "A 지점 뒤로 (스텝)", "ja": "A 点を戻す (ステップ)"},
+    "A 点前进 (按步长)": {"en": "Nudge A Forward (Step)", "ko": "A 지점 앞으로 (스텝)", "ja": "A 点を進める (ステップ)"},
+    "B 点后退 (按步长)": {"en": "Nudge B Back (Step)", "ko": "B 지점 뒤로 (스텝)", "ja": "B 点を戻す (ステップ)"},
+    "B 点前进 (按步长)": {"en": "Nudge B Forward (Step)", "ko": "B 지점 앞으로 (스텝)", "ja": "B 点を進める (ステップ)"},
+    "减速": {"en": "Slow Down", "ko": "감속", "ja": "減速"},
+    "加速": {"en": "Speed Up", "ko": "가속", "ja": "加速"},
+    "减速 (-5%)": {"en": "Slow Down (-5%)", "ko": "감속 (-5%)", "ja": "減速 (-5%)"},
+    "加速 (+5%)": {"en": "Speed Up (+5%)", "ko": "가속 (+5%)", "ja": "加速 (+5%)"},
+    "精细减速 (-1%)": {"en": "Fine Slow Down (-1%)", "ko": "미세 감속 (-1%)", "ja": "微減速 (-1%)"},
+    "精细加速 (+1%)": {"en": "Fine Speed Up (+1%)", "ko": "미세 가속 (+1%)", "ja": "微加速 (+1%)"},
+    "恢复正常速度": {"en": "Reset Speed", "ko": "속도 복원", "ja": "速度リセット"},
+    "节拍器": {"en": "Metronome", "ko": "메트로놈", "ja": "メトロノーム"},
+    "冻结画面": {"en": "Freeze Display", "ko": "화면 동결", "ja": "画面フリーズ"},
+    "保存书签": {"en": "Save Bookmark", "ko": "북마크 저장", "ja": "ブックマーク保存"},
+    "跳转到书签 1": {"en": "Jump to Bookmark 1", "ko": "북마크 1로 이동", "ja": "ブックマーク1へ"},
+    "跳转到书签 2": {"en": "Jump to Bookmark 2", "ko": "북마크 2로 이동", "ja": "ブックマーク2へ"},
+    "跳转到书签 3": {"en": "Jump to Bookmark 3", "ko": "북마크 3로 이동", "ja": "ブックマーク3へ"},
+    "跳转到书签 4": {"en": "Jump to Bookmark 4", "ko": "북마크 4로 이동", "ja": "ブックマーク4へ"},
+    "跳转到书签 5": {"en": "Jump to Bookmark 5", "ko": "북마크 5로 이동", "ja": "ブックマーク5へ"},
+    "跳转到书签 6": {"en": "Jump to Bookmark 6", "ko": "북마크 6로 이동", "ja": "ブックマーク6へ"},
+    "跳转到书签 7": {"en": "Jump to Bookmark 7", "ko": "북마크 7로 이동", "ja": "ブックマーク7へ"},
+    "跳转到书签 8": {"en": "Jump to Bookmark 8", "ko": "북마크 8로 이동", "ja": "ブックマーク8へ"},
+    "跳转到书签 9": {"en": "Jump to Bookmark 9", "ko": "북마크 9로 이동", "ja": "ブックマーク9へ"},
     "外观与布局": {"en": "Appearance & Layout", "ko": "외관 및 레이아웃", "ja": "外観とレイアウト"},
     "资源保护": {"en": "Resource Guardrails", "ko": "리소스 보호", "ja": "リソース保護"},
     "系统设置与运行环境管理": {
@@ -601,6 +840,74 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "RESET // TRACK // 트랙 리셋",
         "ja": "RESET // TRACK // 曲変更リセット",
     },
+    "首次练习引导": {
+        "en": "First-Run Practice Guide",
+        "ko": "첫 연습 안내",
+        "ja": "初回練習ガイド",
+    },
+    "① 选择音源　② 开始捕获　③ 框选最近 10 秒循环": {
+        "en": "① Choose audio source  ② Start capture  ③ Loop the last 10 seconds",
+        "ko": "① 오디오 소스 선택  ② 캡처 시작  ③ 최근 10초 구간 루프",
+        "ja": "① 音源を選択  ② キャプチャ開始  ③ 直近10秒をループ",
+    },
+    "知道了，不再显示": {
+        "en": "Got it — don’t show again",
+        "ko": "알겠습니다. 다시 표시 안 함",
+        "ja": "了解しました（再表示しない）",
+    },
+    "跟弹节拍: —": {
+        "en": "Chord follow beat: —",
+        "ko": "코드 따라치기 박: —",
+        "ja": "コード追従拍: —",
+    },
+    "当前拍跟弹反馈色：绿=高相关，琥珀=中等，红=偏低": {
+        "en": "Per-beat follow color: green = strong chroma match, amber = medium, red = weak",
+        "ko": "박별 따라치기 색: 초록=높은 일치, 호박=보통, 빨강=낮음",
+        "ja": "各拍の追従色: 緑=高相関、琥珀=中、赤=低",
+    },
+    "练习统计: 0 s · 连续 0 天": {
+        "en": "Practice stats: 0 s · streak 0 days",
+        "ko": "연습 통계: 0초 · 연속 0일",
+        "ja": "練習統計: 0秒 · 連続0日",
+    },
+    "本地累计练习时长与连续练习天数（不上传任何遥测）": {
+        "en": "Local practice time and consecutive-day streak only (no network telemetry)",
+        "ko": "로컬 누적 연습 시간·연속 일수 (외부 전송 없음)",
+        "ja": "ローカルの練習時間と連続日数（外部送信なし）",
+    },
+    "音准评分: —": {
+        "en": "Intonation score: —",
+        "ko": "음정 점수: —",
+        "ja": "音準スコア: —",
+    },
+    "音准练习评分 0–100（±10 音分以内满分；无有效音高时不显示假分数）": {
+        "en": "Practice intonation 0–100 (full score within ±10 cents; no fake score without pitch)",
+        "ko": "음정 연습 0–100 (±10센트 만점, 유효 음높이 없으면 점수 미표시)",
+        "ja": "音準練習 0–100（±10セントで満点・音高なしでは表示しない）",
+    },
+    "绿": {"en": "Green", "ko": "초록", "ja": "緑"},
+    "琥珀": {"en": "Amber", "ko": "호박", "ja": "琥珀"},
+    "红": {"en": "Red", "ko": "빨강", "ja": "赤"},
+    "跟弹节拍": {"en": "Chord follow beat", "ko": "코드 따라치기 박", "ja": "コード追従拍"},
+    "练习统计": {"en": "Practice stats", "ko": "연습 통계", "ja": "練習統計"},
+    "连续": {"en": "streak", "ko": "연속", "ja": "連続"},
+    "天": {"en": "days", "ko": "일", "ja": "日"},
+    "音准评分": {"en": "Intonation score", "ko": "음정 점수", "ja": "音準スコア"},
+    "拍灯：与节拍器同步显示当前小节拍位；强拍为强调色，弱拍为次要色。节拍器停止时全部熄灭。": {
+        "en": "Beat lamps mirror the metronome's position in the bar; the downbeat uses the accent color. All lamps stay dim when the metronome is idle.",
+        "ko": "박등은 메트로놈의 마디 내 위치를 표시하며 강박은 강조색입니다. 메트로놈이 정지하면 모두 어둡게 표시됩니다.",
+        "ja": "拍灯はメトロノームの小節内位置を表示し、強拍はアクセント色です。停止中はすべて消灯表示になります。",
+    },
+    "敲击离散度: 需要更多点击": {
+        "en": "Tap spread: need more taps",
+        "ko": "타격 분산: 추가 탭 필요",
+        "ja": "タップばらつき: 追加タップが必要",
+    },
+    "| 敲击离散度: 需要更多点击": {
+        "en": "| Tap spread: need more taps",
+        "ko": "| 타격 분산: 추가 탭 필요",
+        "ja": "| タップばらつき: 追加タップが必要",
+    },
 }
 
 # Dynamic regex / fragment replacement rules for runtime-formatted labels and table cells.
@@ -696,13 +1003,37 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
             "ja": "プロセスキャプチャ待機中（手動で「曲変更リセット」も可能）",
         },
     ),
-    # Recent progression header with fullwidth or ASCII parentheses
+    # Recent progression header with fullwidth or ASCII parentheses (any step cap)
     (
-        re.compile(r"^最近和弦进行\s*[（(]最多\s*12\s*步[)）]:"),
+        re.compile(r"^最近和弦进行\s*[（(]最多\s*(\d+)\s*步[)）]:\s*(.*)$"),
         {
-            "en": "Recent Progression (<=12 steps):",
-            "ko": "최근 코드 진행 (최대 12스텝):",
-            "ja": "直近コード進行 (最大12ステップ):",
+            "en": r"Recent Progression (max \1 steps): \2",
+            "ko": r"최근 코드 진행 (최대 \1스텝): \2",
+            "ja": r"直近コード進行 (最大\1ステップ): \2",
+        },
+    ),
+    (
+        re.compile(r"^完整最近和弦进行\s*\((\d+)/(\d+)\s*步\):\n(.*)$", re.DOTALL),
+        {
+            "en": r"Full recent progression (\1/\2 steps):\n\3",
+            "ko": r"전체 최근 코드 진행 (\1/\2 스텝):\n\3",
+            "ja": r"直近コード進行の全履歴 (\1/\2 ステップ):\n\3",
+        },
+    ),
+    (
+        re.compile(r"^当前:\s*(.+)$"),
+        {
+            "en": r"Current: \1",
+            "ko": r"현재: \1",
+            "ja": r"現在: \1",
+        },
+    ),
+    (
+        re.compile(r"^下一和弦:\s*(.+)$"),
+        {
+            "en": r"Next: \1",
+            "ko": r"다음 코드: \1",
+            "ja": r"次コード: \1",
         },
     ),
     # ChordPracticeDialog dynamic labels
@@ -1133,6 +1464,26 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
         },
     ),
     (
+        re.compile(r"^训练 ([\d.]+)x$"),
+        {"en": r"Train \1x", "ko": r"훈련 \1x", "ja": r"訓練 \1x"},
+    ),
+    (
+        re.compile(r"^训练 ([\d.]+)x · 步(\d+) · 循环(\d+)$"),
+        {
+            "en": r"Train \1x · step \2 · loop \3",
+            "ko": r"훈련 \1x · 단계 \2 · 루프 \3",
+            "ja": r"訓練 \1x · 段階 \2 · ループ \3",
+        },
+    ),
+    (
+        re.compile(r"^渐进提速训练完成，当前 ([\d.]+)x。$"),
+        {
+            "en": r"Gradual speed trainer finished at \1x.",
+            "ko": r"점진 속도 트레이너 완료, 현재 \1x.",
+            "ja": r"段階的速度トレーニング完了、現在 \1x。",
+        },
+    ),
+    (
         re.compile(r"非 Windows 环境未启用 WinRT（可手动「换歌重置」）"),
         {
             "en": "WinRT disabled on non-Windows platform (manual 'Reset on Track' remains available)",
@@ -1155,6 +1506,58 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
             "ko": r"| 대안: \1",
             "ja": r"| 候補: \1",
         },
+    ),
+    (
+        re.compile(r"^跟弹节拍:\s*(.+)$"),
+        {
+            "en": r"Chord follow beat: \1",
+            "ko": r"코드 따라치기 박: \1",
+            "ja": r"コード追従拍: \1",
+        },
+    ),
+    (
+        re.compile(r"^练习统计:\s*(\d+)\s*s\s*·\s*连续\s*(\d+)\s*天$"),
+        {
+            "en": r"Practice stats: \1 s · streak \2 days",
+            "ko": r"연습 통계: \1초 · 연속 \2일",
+            "ja": r"練習統計: \1秒 · 連続\2日",
+        },
+    ),
+    (
+        re.compile(r"^音准评分:\s*(.+)$"),
+        {
+            "en": r"Intonation score: \1",
+            "ko": r"음정 점수: \1",
+            "ja": r"音準スコア: \1",
+        },
+    ),
+    (
+        re.compile(r"^Tap x(\d+) \(继续点击\.\.\.\) \| 敲击离散度: 需要更多点击$"),
+        {
+            "en": r"Tap x\1 (keep tapping...) | Tap spread: need more taps",
+            "ko": r"Tap x\1 (계속 탭...) | 타격 분산: 추가 탭 필요",
+            "ja": r"Tap x\1 (タップ続行...) | タップばらつき: 追加タップが必要",
+        },
+    ),
+    (
+        re.compile(r"^Tap x(\d+) \(继续点击\.\.\.\)$"),
+        {"en": r"Tap x\1 (keep tapping...)", "ko": r"Tap x\1 (계속 탭...)", "ja": r"Tap x\1 (タップ続行...)"},
+    ),
+    (
+        re.compile(r"^Tap=([\d.]+) BPM \| 敲击离散度: ([\d.]+) ms$"),
+        {
+            "en": r"Tap=\1 BPM | Tap spread: \2 ms",
+            "ko": r"Tap=\1 BPM | 타격 분산: \2 ms",
+            "ja": r"Tap=\1 BPM | タップばらつき: \2 ms",
+        },
+    ),
+    (
+        re.compile(r"^Tap=([\d.]+) BPM$"),
+        {"en": r"Tap=\1 BPM", "ko": r"Tap=\1 BPM", "ja": r"Tap=\1 BPM"},
+    ),
+    (
+        re.compile(r"^已同步 ([\d.]+) BPM$"),
+        {"en": r"Synced \1 BPM", "ko": r"\1 BPM 동기화됨", "ja": r"\1 BPM を同期しました"},
     ),
 )
 
@@ -1272,18 +1675,35 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
             "• 固定約46MBのメモリで直近120秒の音声を常に保持し、メモリが増え続けません。\n• 練習したいフレーズが流れたら「直近10s/30s/60s」を押すか波形上でA/B区間をドラッグし、ループ再生・減速・AI分離へ送れます。",
         ),
     },
+    "渐进提速循环训练": {
+        "en": (
+            "Gradual Speed Step Trainer",
+            "• With A/B loop on, after M completed loops per step the speed advances linearly through N steps from start to target rate.\n"
+            "• If the combo has no matching preset, playback speed is set directly and shown as “Train x.xx x” beside the combo.",
+        ),
+        "ko": (
+            "점진 속도 단계 트레이너",
+            "• A/B 루프가 켜진 상태에서 단계마다 M회 루프를 마치면 N단계에 걸쳐 시작 배속에서 목표 배속까지 선형으로 올립니다.\n"
+            "• 콤보에 맞는 프리셋이 없으면 재생 배속을 직접 설정하고 콤보 옆에 “훈련 x.xx x”로 표시합니다.",
+        ),
+        "ja": (
+            "段階的速度ステップ・トレーニング",
+            "• A/Bループ有効時、各ステップでM回ループごとにN段階で開始倍率から目標倍率へ線形に上げます。\n"
+            "• コンボに一致するプリセットがない場合は再生倍率を直接設定し、横に「訓練 x.xx x」と表示します。",
+        ),
+    },
     "贴近零点微调与不变调变速": {
         "en": (
             "Zero-Cross Snap & Pitch-Preserving Time-Stretch",
-            "• Zero-Cross: Click after stopping playback to snap A/B loop edges to the nearest zero-crossing within ±5ms, eliminating loop boundary clicks.\n• Speed (0.5x–1.25x): Pure-CPU WSOLA time-stretching slows down fast passages without shifting pitch.",
+            "• Zero-Cross: Click after stopping playback to snap A/B loop edges to the nearest zero-crossing within ±5ms, eliminating loop boundary clicks.\n• Speed (0.25x–1.5x): Continuous slider; `[`/`]` mark A/B while playing; Shift-drag snaps to beats.",
         ),
         "ko": (
             "제로크로스 스냅 및 음고유지 배속",
-            "• 제로크로스 스냅: 재생 정지 후 클릭하면 A/B 경계 ±5ms 내에서 0에 가장 가까운 샘플로 맞춰 루프 끝단 팝 노이즈를 제거합니다.\n• 음고유지 배속(0.5x–1.25x): 순수 CPU WSOLA 알고리즘으로 음정 변화 없이 속도를 조절합니다.",
+            "• 제로크로스 스냅: 재생 정지 후 클릭하면 A/B 경계 ±5ms 내에서 0에 가까운 샘플로 맞춰 루프 끝단 팝 노이즈를 제거합니다.\n• 음고유지 배속(0.25x–1.5x): 연속 슬라이더; 재생 중 `[`/`]`로 A/B 표시; Shift 드래그로 박자 스냅.",
         ),
         "ja": (
             "ゼロクロス補正＆ピッチ維持倍速",
-            "• ゼロクロス補正: 停止後に押すとA/B端の±5ms内で最も0に近いサンプル点へ吸着し、ループ境界のプチノイズを防ぎます。\n• ピッチ維持倍速(0.5x–1.25x): 純CPU WSOLA方式で音程を変えずに再生速度を変えられます。",
+            "• ゼロクロス補正: 停止後に押すとA/B端の±5ms内で最も0に近いサンプル点へ吸着し、ループ境界のプチノイズを防ぎます。\n• ピッチ維持倍速(0.25x–1.5x): 連続スライダー；再生中 `[`/`]` で A/B 設定；Shift ドラッグで拍スナップ。",
         ),
     },
     "A/B 实时书签说明": {
@@ -1807,29 +2227,29 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
     "BPM 节拍、主音高与音分偏差条": {
         "en": (
             "BPM Tempo, Dominant Pitch & Cents Deviation Meter",
-            "• BPM tracks onset autocorrelation peaks; click 'Sync BPM' to copy into the metronome.\n• Pitch displays the dominant fundamental note name, Hz, and cents tuning offset bar.",
+            "• BPM tracks onset autocorrelation peaks; click 'Sync BPM' to copy tempo and align downbeat phase into the metronome when phase data is available.\n• Beat lamps beside BPM show beats-per-bar; the downbeat lamp uses the accent color while the metronome runs.\n• Pitch displays the dominant fundamental note name, Hz, and cents tuning offset bar.",
         ),
         "ko": (
             "BPM 템포, 기본 음고 및 센트 편차 바",
-            "• BPM은 온셋 자기상관 피크로 속도를 추정하며 '감지 BPM 동기화'로 메트로놈에 즉시 적용할 수 있습니다.\n• 음고 미터는 현재 가장 뚜렷한 기음의 음명, Hz, 센트 편차를 실시간 표시합니다.",
+            "• BPM은 온셋 자기상관 피크로 속도를 추정하며 '감지 BPM 동기화'로 템포 및 가능 시 강박 위상을 메트로놈에 맞출 수 있습니다.\n• BPM 옆 박등은 마디 박수를 표시하며 메트로놈 실행 중 강박은 강조색으로 점등됩니다.\n• 음고 미터는 현재 가장 뚜렷한 기음의 음명, Hz, 센트 편차를 실시간 표시합니다.",
         ),
         "ja": (
             "BPMテンポ・基本ピッチ＆セント偏差バー",
-            "• BPMはオンセット自己相関ピークから推定し、「検出BPM同期」でメトロノームへ即反映できます。\n• ピッチメーターは最有力基音の音名・Hz・セント偏差をリアルタイム表示します。",
+            "• BPMはオンセット自己相関ピークから推定し、「検出BPM同期」でテンポと位相データがある場合は強拍位相もメトロノームに合わせます。\n• BPM横の拍灯は拍子を示し、メトロノーム稼働中は強拍がアクセント色で点灯します。\n• ピッチメーターは最有力基音の音名・Hz・セント偏差をリアルタイム表示します。",
         ),
     },
     "Tap 定速与纯 CPU 节拍器": {
         "en": (
             "Tap Tempo & Pure-CPU Metronome",
-            "Click 'Tap Tempo' two or more times to lock onto any groove. Both 'Overlay Click' and 'Count-In (1 Bar)' are synthesized purely on CPU and automatically follow 0.5x–1.25x speed changes.",
+            "Click 'Tap Tempo' two or more times to lock onto any groove; after four intervals the Tap status line shows spread in milliseconds. Both 'Overlay Click' and 'Count-In (1 Bar)' are synthesized purely on CPU and automatically follow 0.5x–1.25x speed changes.",
         ),
         "ko": (
             "탭 템포 및 순수 CPU 메트로놈",
-            "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정합니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 CPU 합성으로 0.5x–1.25x 배속 변화에 자동 동기화됩니다.",
+            "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정하며 4회 간격 후 타격 분산(ms)이 상태줄에 표시됩니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 CPU 합성으로 0.5x–1.25x 배속 변화에 자동 동기화됩니다.",
         ),
         "ja": (
             "Tapテンポ＆純CPUメトロノーム",
-            "「Tapテンポ」を2回以上押すと即座にBPMを算出します。再生連動クリックと1小節カウントインは純CPU合成で 0.5x–1.25x 変速にも自動追従します。",
+            "「Tapテンポ」を2回以上押すとBPMを算出し、4間隔後はタップばらつき(ms)を状態行に表示します。再生連動クリックと1小節カウントインは純CPU合成で 0.5x–1.25x 変速にも自動追従します。",
         ),
     },
     "独立 AI 分轨环境说明": {

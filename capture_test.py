@@ -12,6 +12,7 @@ Supports:
 from __future__ import annotations
 
 import argparse
+import logging
 import platform
 import signal
 import sys
@@ -19,6 +20,8 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
@@ -237,7 +240,7 @@ def main() -> int:
             try:
                 _reconf(errors="replace")
             except Exception:
-                pass
+                logger.debug("stdout/stderr reconfigure failed", exc_info=True)
     parser = build_parser()
     args = parser.parse_args()
 

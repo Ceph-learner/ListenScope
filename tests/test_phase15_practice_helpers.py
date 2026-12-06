@@ -329,19 +329,22 @@ def test_ab_quick_nudge_clamping_and_controller_metronome_wiring(tmp_path: Path)
             48000 * (45 - 2),
         )
 
-        # A-1s widens start to 11.0s ago
+        # 1-beat nudge at 120 BPM = 0.5s; A− widens start to 10.5s ago
+        w.ab_nudge_step_combo.setCurrentIndex(2)
         w.ab_a_back_btn.click()
-        assert w.start_ago_spin.value() == pytest.approx(11.0, abs=1e-2)
+        assert w.start_ago_spin.value() == pytest.approx(10.5, abs=1e-2)
         assert w.end_ago_spin.value() == pytest.approx(2.0, abs=1e-2)
 
-        # A+1s shifts start back to 10.0s ago
+        # A+ one beat shifts start back to 10.0s ago
         w.ab_a_fwd_btn.click()
         assert w.start_ago_spin.value() == pytest.approx(10.0, abs=1e-2)
 
-        # B+1s moves B closer to 0s (end_ago goes from 2.0 -> 1.0)
+        # B+ one beat moves B closer (end_ago 2.0 -> 1.5)
+        w.ab_b_fwd_btn.click()
+        assert w.end_ago_spin.value() == pytest.approx(1.5, abs=1e-2)
         w.ab_b_fwd_btn.click()
         assert w.end_ago_spin.value() == pytest.approx(1.0, abs=1e-2)
-        # B+1s twice clamps cleanly at 0.0
+        # B+ twice more clamps cleanly at 0.0
         w.ab_b_fwd_btn.click()
         w.ab_b_fwd_btn.click()
         assert w.end_ago_spin.value() == pytest.approx(0.0, abs=1e-2)

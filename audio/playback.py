@@ -18,6 +18,8 @@ from core.config import AudioConfig
 from .metronome import PracticeMetronome
 from .pcm_utils import decode_wave_bytes, normalize_to_canonical_pcm
 from .ring_buffer import FixedRingBuffer, atomic_pcm16_wav
+# Default pitch-preserving stretch: WSOLA (`StreamingTimeStretcher`). Alternate offline engine:
+# `audio.phase_vocoder.phase_locked_stretch` (not wired into live playback).
 from .time_stretch import StreamingTimeStretcher
 
 logger = logging.getLogger(__name__)
@@ -95,7 +97,7 @@ class _StemHandle:
                 try:
                     h.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stem file handle
         self.sf_handle = None
         self.wf_handle = None
 
@@ -123,6 +125,7 @@ class HistoryABPlayer:
         self._loop_enabled: bool = True
         self._speed: float = 1.0
         self._is_playing: bool = False
+        self._loop_completion_pending: int = 0
         self._stream: Any = None
         self._stretcher = StreamingTimeStretcher(
             sample_rate=self.audio_config.sample_rate,
@@ -212,8 +215,18 @@ class HistoryABPlayer:
         with self._lock:
             self._loop_enabled = bool(enabled)
 
+    def drain_loop_completions(self) -> int:
+        with self._lock:
+            n = int(self._loop_completion_pending)
+            self._loop_completion_pending = 0
+            return n
+
+    def _register_loop_completion_locked(self) -> None:
+        if self._loop_enabled and self._is_playing:
+            self._loop_completion_pending += 1
+
     def set_speed(self, speed: float) -> float:
-        clamped = max(0.5, min(1.5, float(speed)))
+        clamped = max(0.25, min(1.5, float(speed)))
         with self._lock:
             if abs(clamped - self._speed) > 1e-4:
                 self._speed = clamped
@@ -303,7 +316,7 @@ class HistoryABPlayer:
         if chunk_frames <= 0:
             raise ValueError("chunk_frames must be positive")
         chunk_frames = min(chunk_frames, self.ring_buffer.sample_rate)
-        eff_speed = max(0.5, min(1.5, float(speed)))
+        eff_speed = max(0.25, min(1.5, float(speed)))
         if abs(eff_speed - 1.0) < 1e-3 and not include_metronome:
             return self.ring_buffer.export_wav_streaming(
                 out_path, start_abs_frame, end_abs_frame, chunk_frames=chunk_frames
@@ -411,13 +424,15 @@ class HistoryABPlayer:
                 span = b - a
                 if self._cursor_frame < a or self._cursor_frame >= b:
                     if self._loop_enabled:
+                        self._register_loop_completion_locked()
                         self._cursor_frame = a
                         self._stretcher.reset(0.0)
                     else:
                         self._is_playing = False
                         return out
 
-                rel_cursor = max(0, min(span - 1, self._cursor_frame - a))
+                rel_before = max(0, min(span - 1, self._cursor_frame - a))
+                rel_cursor = rel_before
 
                 def _read_ab_rel(rel_start: int, count: int) -> np.ndarray:
                     s_abs = a + max(0, int(rel_start))
@@ -434,6 +449,8 @@ class HistoryABPlayer:
                     loop_enabled=self._loop_enabled,
                     read_rel_fn=_read_ab_rel,
                 )
+                if self._loop_enabled and span > 1 and new_rel + max(1, span // 64) < rel_before:
+                    self._register_loop_completion_locked()
                 self._cursor_frame = min(b, a + new_rel)
                 if hit_eof and not self._loop_enabled:
                     self._is_playing = False
@@ -447,6 +464,7 @@ class HistoryABPlayer:
                 while written < rem_frames:
                     if self._cursor_frame < a or self._cursor_frame >= b:
                         if self._loop_enabled:
+                            self._register_loop_completion_locked()
                             self._cursor_frame = a
                         else:
                             self._is_playing = False
@@ -456,6 +474,7 @@ class HistoryABPlayer:
                     seg, first = self.ring_buffer.read_positioned(self._cursor_frame, self._cursor_frame + take)
                     if seg.shape[0] == 0:
                         if self._loop_enabled:
+                            self._register_loop_completion_locked()
                             self._cursor_frame = a
                             break
                         self._is_playing = False
@@ -523,7 +542,7 @@ class HistoryABPlayer:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close output stream after open failure
             with self._lock:
                 self._stream = None
             if require_device:
@@ -539,7 +558,7 @@ class HistoryABPlayer:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close playback output stream
 
 
 class StemMixerEngine:
@@ -637,7 +656,7 @@ class StemMixerEngine:
             self._loop_enabled = bool(enabled)
 
     def set_speed(self, speed: float) -> float:
-        clamped = max(0.5, min(1.5, float(speed)))
+        clamped = max(0.25, min(1.5, float(speed)))
         with self._lock:
             if abs(clamped - self._speed) > 1e-4:
                 self._speed = clamped
@@ -1075,7 +1094,7 @@ class StemMixerEngine:
         apply_bass_boost: Optional[bool] = None,
     ) -> Path:
         """Export current mute/solo/volume mix cleanly in chunks without blocking concurrent playback."""
-        eff_speed = max(0.5, min(1.5, float(speed)))
+        eff_speed = max(0.25, min(1.5, float(speed)))
         path = Path(out_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:
@@ -1255,7 +1274,7 @@ class StemMixerEngine:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stem mixer stream after open failure
             with self._lock:
                 self._stream = None
 
@@ -1268,5 +1287,5 @@ class StemMixerEngine:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close stem mixer output stream
 

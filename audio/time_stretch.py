@@ -8,7 +8,7 @@ import numpy as np
 
 
 class StreamingTimeStretcher:
-    """Real-time pull-based WSOLA time-scaler preserving fundamental pitch over 0.5x..1.5x.
+    """Real-time pull-based WSOLA time-scaler preserving fundamental pitch over 0.25x..1.5x.
 
     Uses preallocated float32 overlap-add accumulators and Hann-squared weight normalization
     so gain stays strictly unity across arbitrary speed ratios, loop boundaries, and seeks.
@@ -282,7 +282,7 @@ class StreamingTimeStretcher:
         if num_frames <= 0 or span_frames <= 0:
             return out, 0, True
 
-        spd = max(0.5, min(1.5, float(speed)))
+        spd = max(0.25, min(1.5, float(speed)))
         if not self._primed:
             self._src_cursor_float = max(0.0, float(min(int(rel_cursor), span_frames)))
 

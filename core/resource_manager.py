@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+import logging
 import os
 import threading
 import time
@@ -14,6 +15,8 @@ import psutil
 from .config import ResourceLimits, TargetHardwareSpec
 from .models import ResourceSnapshot, ResourceStatus
 from .system_probe import _probe_gpus_nvidia_smi
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -87,7 +90,7 @@ class ResourceManager:
                 try:
                     self._pynvml.nvmlShutdown()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: nvmlShutdown
                 self._nvml_initialized = False
 
     def __enter__(self) -> "ResourceManager":
@@ -153,7 +156,7 @@ class ResourceManager:
                         util_pct,
                     )
             except Exception:
-                pass
+                logger.debug("NVML GPU metrics read failed", exc_info=True)
 
         gpus, _, _ = _probe_gpus_nvidia_smi()
         if gpus:
@@ -194,7 +197,7 @@ class ResourceManager:
                     util_pct,
                 )
         except Exception:
-            pass
+            logger.debug("NVML metrics probe failed", exc_info=True)
         return None
 
     def sample(self) -> ResourceSnapshot:
