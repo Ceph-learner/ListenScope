@@ -206,10 +206,32 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self.pitch_label = QtWidgets.QLabel("—")
         self.pitch_label.setObjectName("analysisPitch")
         self.pitch_detail = QtWidgets.QLabel()
+        self.pitch_detail.setObjectName("analysisCaption")
+        self.pitch_detail.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
         self.pitch_practice_score_lbl = QtWidgets.QLabel()
         bind_tr(self.pitch_practice_score_lbl, "spectrum.pitch_practice_dash")
         self.pitch_practice_score_lbl.setObjectName("chromaCaption")
         bind_tr(self.pitch_practice_score_lbl, "spectrum.pitch_practice_tip", setter="setToolTip")
+        self.pitch_practice_score_lbl.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        self.pitch_practice_score_lbl.setAlignment(
+            QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter
+        )
+        self._pitch_detail_row = QtWidgets.QWidget()
+        self._pitch_detail_row.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Preferred,
+        )
+        pitch_detail_l = QtWidgets.QHBoxLayout(self._pitch_detail_row)
+        pitch_detail_l.setContentsMargins(0, 0, 0, 0)
+        pitch_detail_l.setSpacing(8)
+        pitch_detail_l.addWidget(self.pitch_detail, 3)
+        pitch_detail_l.addWidget(self.pitch_practice_score_lbl, 2)
         self.rms_label = QtWidgets.QLabel("−120.0 dBFS")
         self.peak_label = QtWidgets.QLabel("−120.0 dBFS")
         self.window_label = QtWidgets.QLabel("0.0 / 120 s")
@@ -225,7 +247,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
                 "PITCH // F0",
                 "spectrum.metric.fundamental_pitch",
                 self.pitch_label,
-                self.pitch_detail,
+                self._pitch_detail_row,
                 5,
                 "primary",
                 "spectrum.help.pitch_body",
@@ -265,11 +287,6 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._metric_overlays.append(ov)
             metrics.addWidget(card, stretch)
         root.addLayout(metrics)
-        score_row = QtWidgets.QHBoxLayout()
-        score_row.setContentsMargins(4, 0, 4, 0)
-        score_row.addWidget(self.pitch_practice_score_lbl)
-        score_row.addStretch(1)
-        root.addLayout(score_row)
         self._plot_stack = QtWidgets.QStackedWidget()
         self._grid_page = QtWidgets.QWidget()
         self._plot_grid = QtWidgets.QGridLayout(self._grid_page)
@@ -560,7 +577,9 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._header.setMaximumHeight(16777215)
         for eb in self._eyebrow_labels:
             eb.setVisible(not cards_compact)
+        self._pitch_detail_row.setVisible(not cards_compact)
         self.pitch_detail.setVisible(not cards_compact)
+        self.pitch_practice_score_lbl.setVisible(not cards_compact)
         self.level_meter.setVisible(not cards_compact)
         for lbl, px in (
             (self.pitch_label, 14),
