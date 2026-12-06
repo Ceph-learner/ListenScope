@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+import logging
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -15,6 +16,8 @@ from core.logging import BoundedMemoryLogHandler, PerformanceLogger
 from core.models import LiveSeparationMetrics, ResourceSnapshot, SystemHardwareReport
 from core.paths import find_ffmpeg_executable
 from core.system_probe import generate_system_report_markdown
+
+logger = logging.getLogger(__name__)
 
 
 def _sanitize_text(text: str) -> str:
@@ -137,7 +140,7 @@ def export_diagnostic_bundle(
                     raw_settings = settings_path.read_text(encoding="utf-8", errors="replace")
                     zf.writestr("settings_sanitized.json", _sanitize_text(raw_settings[:65536]))
                 except Exception:
-                    pass
+                    logger.debug("Diagnostic bundle settings excerpt failed", exc_info=True)
 
             if perf_logger is not None and perf_logger.log_dir.exists():
                 jsonl_files = sorted(
@@ -152,7 +155,7 @@ def export_diagnostic_bundle(
                         )
                         zf.writestr(f"perf_jsonl/{jf.name}", tail_text)
                     except Exception:
-                        pass
+                        logger.debug("Diagnostic bundle perf jsonl excerpt failed", exc_info=True)
 
         tmp_zip.replace(target)
         return target

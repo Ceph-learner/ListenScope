@@ -7,7 +7,7 @@ from typing import Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from core.i18n import translate_text
+from core.i18n import bind_tr, get_current_language, tr_key, tr_status, translate_text
 from core.logging import PerformanceRecord, active_log_dir
 from core.models import ResourceSnapshot, ResourceStatus
 from core.paths import default_export_dir
@@ -77,6 +77,9 @@ class ResourceMonitorBar(QtWidgets.QFrame):
 
     def estimate_worst_case_width(self, compact: bool, lang: str) -> int:
         """Estimate worst-case capsule width for `compact` and `lang` using sample long telemetry strings."""
+        from core.i18n import set_current_language
+
+        set_current_language(lang)
         lay = self.layout()
         lm = lay.contentsMargins() if lay is not None else QtCore.QMargins(5, 2, 5, 2)
         sp = max(0, lay.spacing()) if lay is not None else 3
@@ -95,13 +98,13 @@ class ResourceMonitorBar(QtWidgets.QFrame):
                 "Normal",
                 "Warn",
                 "Crit",
-                translate_text("低内存", lang),
+                tr_key("resource.status.low_compact"),
             )
             badge_w = max(badge_fm.horizontalAdvance(s) for s in badge_samples) + badge_chrome
             est = outer_w + badge_w
         else:
-            ram_name = "内存" if lang == "zh" else "RAM"
-            vram_name = "显存" if lang == "zh" else "VRAM"
+            ram_name = tr_key("resource.ram_name")
+            vram_name = tr_key("resource.vram_name")
             ram_fm = self.ram_label.fontMetrics()
             vram_fm = self.vram_label.fontMetrics()
             ram_w = ram_fm.horizontalAdvance(f"{ram_name} 99.9G") + 2
@@ -111,7 +114,7 @@ class ResourceMonitorBar(QtWidgets.QFrame):
                 translate_text("Normal", lang),
                 translate_text("Warning", lang),
                 translate_text("Critical", lang),
-                translate_text("内存偏低", lang),
+                tr_key("resource.status.low"),
             )
             badge_w = max(badge_fm.horizontalAdvance(s) for s in badge_samples) + badge_chrome
             est = outer_w + ram_w + sep_w + vram_w + badge_w + sp * 3
@@ -165,8 +168,8 @@ class ResourceMonitorBar(QtWidgets.QFrame):
         critical_vram_free_mb: Optional[float] = None,
     ) -> None:
         self._last_snap = snap
-        ram_name = "内存" if self._lang == "zh" else "RAM"
-        vram_name = "显存" if self._lang == "zh" else "VRAM"
+        ram_name = tr_key("resource.ram_name")
+        vram_name = tr_key("resource.vram_name")
         avail_gb = snap.system_ram_available_mb / 1024.0
         ram_txt = f"{ram_name} {avail_gb:.1f}G"
         self._set_text_if_changed("ram", self.ram_label, ram_txt)
@@ -197,14 +200,10 @@ class ResourceMonitorBar(QtWidgets.QFrame):
             and not vram_critical
         )
         if low_ram_idle:
-            raw_lbl = "低内存" if self._compact_mode else "内存偏低"
-            self._set_text_if_changed("status", self.status_badge, translate_text(raw_lbl, self._lang))
+            raw_key = "resource.status.low_compact" if self._compact_mode else "resource.status.low"
+            self._set_text_if_changed("status", self.status_badge, tr_key(raw_key))
             set_widget_tone(self.status_badge, "warn")
-            tip_raw = (
-                f"当前可用内存 {snap.system_ram_available_mb:.0f} MB：实时分析与 A/B 练习正常，"
-                "启动新 AI 分轨前建议关闭占用内存的程序，或在设置中调整 pause_ram_before_ai_mb。"
-            )
-            self.status_badge.setToolTip(translate_text(tip_raw, self._lang))
+            self.status_badge.setToolTip(tr_key("resource.low_ram.tip", v0=snap.system_ram_available_mb))
         else:
             if self._compact_mode:
                 short_map = {
@@ -214,7 +213,7 @@ class ResourceMonitorBar(QtWidgets.QFrame):
                 }
                 badge_txt = short_map.get(snap.status, snap.status.value)
             else:
-                badge_txt = translate_text(snap.status.value, self._lang)
+                badge_txt = tr_status(snap.status.value)
             self._set_text_if_changed("status", self.status_badge, badge_txt)
             set_widget_tone(self.status_badge, _status_to_tone(snap.status))
             self.status_badge.setToolTip(f"{snap.status.value} — {detail_tip}")
@@ -245,19 +244,17 @@ class ResourceStatusPanel(QtWidgets.QWidget):
         root = QtWidgets.QVBoxLayout(content)
         root.setContentsMargins(10, 8, 10, 10)
         root.setSpacing(8)
-        hdr = TelemetryHeader("SYSTEM TELEMETRY // 8GB GUARDRAIL", "硬件资源遥测 · 性能日志 · 诊断包")
+        hdr = TelemetryHeader("SYSTEM TELEMETRY // 8GB GUARDRAIL", tr_key("resource.hardware_telemetry_performance_ledger_diagnostics"))
         hdr.add_right_widget(
             HelpBadge(
-                "16GB RAM / 8GB VRAM 资源看门狗说明",
-                "• <b>三进程内存隔离</b>：主界面 Core 仅占极低内存；AI 分轨与 Basic Pitch MIDI 均在独立子进程运行，任务结束立即释放全部 PyTorch / TensorFlow 显存与内存。<br/>"
-                "• <b>三级内存护栏</b>：系统可用 RAM 低于提示阈值时黄灯告警，低于暂停阈值时拒绝新启动 AI，低于急停阈值时自动终止子进程保护 Windows 桌面与宿主不卡死。<br/>"
-                "• <b>RTF (Real-Time Factor)</b>：AI 处理耗时与音频时长之比（RTF &lt; 1.0 代表处理速度比实时播放更快）。",
+                tr_key("resource.help.16gb_ram_8gb_vram_resource_watchdog"),
+                tr_key("resource.help.telemetry_body"),
             )
         )
         root.addWidget(hdr)
 
         # Telemetry grid card
-        grid_group = QtWidgets.QGroupBox("MEMORY + VRAM GRID // 实时资源监控 (主 RAM / AI RAM / RTX 5060 Ti 8GB VRAM)")
+        grid_group = QtWidgets.QGroupBox(tr_key("resource.memory_vram_grid_realtime_resource_telemetry_8gb_vram_gu"))
         grid_group.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Minimum)
         grid = QtWidgets.QGridLayout(grid_group)
         grid.setContentsMargins(8, 6, 8, 6)
@@ -265,15 +262,15 @@ class ResourceStatusPanel(QtWidgets.QWidget):
 
         self._fields: dict[str, QtWidgets.QLabel] = {}
         specs = [
-            ("main_ram", "主进程 RAM:"),
+            ("main_ram", tr_key("resource.core_process_ram")),
             ("worker_ram", "AI Worker RAM:"),
-            ("sys_ram", "系统可用 / 总 RAM:"),
-            ("vram", "GPU 空闲 / 总 VRAM:"),
-            ("gpu_util", "GPU 利用率:"),
-            ("ai_model_task", "当前 AI 模型 / 任务:"),
-            ("audio_queue", "音频捕获队列:"),
-            ("ai_buffer", "AI 待处理 / 分块缓冲:"),
-            ("status", "资源保护状态:"),
+            ("sys_ram", tr_key("resource.system_free_total_ram")),
+            ("vram", tr_key("resource.gpu_free_total_vram")),
+            ("gpu_util", tr_key("resource.gpu_utilization")),
+            ("ai_model_task", tr_key("resource.active_ai_model_job")),
+            ("audio_queue", tr_key("resource.audio_capture_queue")),
+            ("ai_buffer", tr_key("resource.ai_pending_chunk_buffer")),
+            ("status", tr_key("resource.guardrail_status")),
         ]
         for idx, (key, title) in enumerate(specs):
             r, c = divmod(idx, 3)
@@ -295,18 +292,18 @@ class ResourceStatusPanel(QtWidgets.QWidget):
             grid.addWidget(holder, r, c)
             self._fields[key] = val_lbl
 
-        self.reasons_label = QtWidgets.QLabel("状态说明: 正常")
+        self.reasons_label = QtWidgets.QLabel(tr_key("resource.status_normal"))
         self.reasons_label.setWordWrap(True)
         grid.addWidget(self.reasons_label, 3, 0, 1, 3)
         root.addWidget(grid_group)
 
         # Performance log table
-        perf_group = QtWidgets.QGroupBox("PERFORMANCE LEDGER // 本地 AI 性能记录 (logs/performance/)")
+        perf_group = QtWidgets.QGroupBox(tr_key("resource.performance_ledger_local_ai_benchmark_logs_logs_performa"))
         perf_layout = QtWidgets.QVBoxLayout(perf_group)
         perf_layout.setContentsMargins(6, 4, 6, 4)
         self.perf_table = QtWidgets.QTableWidget(0, 9)
         self.perf_table.setHorizontalHeaderLabels(
-            ["时间(UTC)", "模型", "设备", "输入(s)", "分段(s)", "峰值RAM(MB)", "峰值VRAM(MB)", "RTF", "状态"]
+            [tr_key("resource.time_utc"), tr_key("resource.table.model"), tr_key("resource.table.device"), tr_key("resource.input_s"), tr_key("resource.seg_s"), tr_key("resource.peak_ram_mb"), tr_key("resource.peak_vram_mb"), "RTF", tr_key("resource.table.status")]
         )
         self.perf_table.horizontalHeader().setStretchLastSection(True)
         self.perf_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -319,15 +316,15 @@ class ResourceStatusPanel(QtWidgets.QWidget):
         root.addWidget(perf_group, 2)
 
         # Bounded diagnostic log viewer + one-click ZIP bundle export
-        log_group = QtWidgets.QGroupBox("BOUNDED DIAGNOSTIC LOG // 有界运行日志 (仅保留最近 500 条)")
+        log_group = QtWidgets.QGroupBox(tr_key("resource.bounded_diagnostic_log_last_500_entries"))
         log_layout = QtWidgets.QVBoxLayout(log_group)
         log_layout.setContentsMargins(6, 4, 6, 4)
         diag_bar = QtWidgets.QHBoxLayout()
-        diag_note = QtWidgets.QLabel("日志与性能摘要严格有界；如在 Windows 遇到 CUDA/WASAPI 故障可一键导出脱敏诊断包：")
+        diag_note = QtWidgets.QLabel(tr_key("resource.logs_and_performance_ledgers_are_strictly_bounded_export"))
         diag_note.setObjectName("mutedCaption")
-        self.open_logs_btn = QtWidgets.QPushButton("打开日志目录")
+        self.open_logs_btn = QtWidgets.QPushButton(tr_key("resource.open_logs_folder"))
         self.open_logs_btn.clicked.connect(self._on_open_logs_clicked)
-        self.export_diag_btn = QtWidgets.QPushButton("导出诊断包 (.zip)")
+        self.export_diag_btn = QtWidgets.QPushButton(tr_key("resource.export_diagnostic_bundle_zip"))
         self.export_diag_btn.clicked.connect(self._on_export_diag_clicked)
         diag_bar.addWidget(diag_note, 1)
         diag_bar.addWidget(self.open_logs_btn)
@@ -355,7 +352,7 @@ class ResourceStatusPanel(QtWidgets.QWidget):
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "导出 ListenScope 诊断排障压缩包 (.zip)",
+            tr_key("resource.export.title"),
             str(default_export_dir() / f"listenscope_diag_{stamp}.zip"),
             "ZIP Archives (*.zip)",
         )
@@ -378,7 +375,7 @@ class ResourceStatusPanel(QtWidgets.QWidget):
         vram_txt = (
             f"{snap.vram_free_mb:.0f} / {snap.vram_total_mb:.0f} MB"
             if snap.vram_total_mb is not None and snap.vram_free_mb is not None
-            else "N/A (未检测到 GPU)"
+            else tr_key("resource.vram.na")
         )
         self._set_field_text("vram", self._fields["vram"], vram_txt)
         self._set_field_text(
@@ -401,7 +398,7 @@ class ResourceStatusPanel(QtWidgets.QWidget):
         st_lbl = self._fields["status"]
         self._set_field_text("status", st_lbl, snap.status.value)
         set_widget_tone(st_lbl, _status_to_tone(snap.status))
-        reasons_txt = "状态说明: " + ("；".join(snap.status_reasons) if snap.status_reasons else "各项内存与显存指标安全")
+        reasons_txt = tr_key("resource.status_note") + ("；".join(snap.status_reasons) if snap.status_reasons else tr_key("resource.status.safe_default"))
         self._set_field_text("reasons", self.reasons_label, reasons_txt)
 
     def update_performance_records(self, records: list[PerformanceRecord]) -> None:
