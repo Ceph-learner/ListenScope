@@ -1,8 +1,16 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-win-snap-layouts-8c27`（同步合并 `main` @ `ca4170f`；Issue #76 P3-WIN Windows 11 Snap Layouts）
-- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频/Snap Layouts 实测）
+- **当前分支与基线**：`cursor/p3-arch-3-binary-ipc-8c27`（同步合并 `main` @ `fa10202`；Issue #73 P3-ARCH-3 共享内存 PCM IPC）
+- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen`、GitHub Actions `windows-latest` offscreen CI，以及 **Windows 11 目标机三场景共享内存真实 worker 实测通过**（其余 GPU/完整音频体验仍待常规核对）
+
+## 本轮已完成内容（Issue #73，P3-ARCH-3 共享内存 PCM IPC）
+
+- **变更摘要**：
+  - 新增 `core/pcm_transport.py`：`PcmSharedBuffer`、`register` / `release_name` / `release_all`，输入/输出分轨块以短 JSON 控制行 + `multiprocessing.shared_memory` 传输（无 base64、无 PyTorch）。
+  - `streaming/live_separator.py` 外部 `.venv-ai` worker 的大块 PCM 改走共享内存；输入段保留到同一 `seq` 的分轨回复被拷贝之后显式关闭并 unlink；显式保存并关闭创建者 `PcmSharedBuffer` 句柄，`_cleanup_worker_only` 在终止/join 外部子进程及读写线程后再调用 `release_all()`。
+  - `ai/job_manager.py`：`emergency_stop` 在终止 worker 与 IPC 清理后调用 `release_all()`；新增 `tests/test_p3_arch3_pcm_transport.py`。
+- **Windows 11 真机三场景实测**：场景 1（mock 连续 25 块正常停止，`recorded_names=75`、`historical_attach_checks=900`、`registry_left=0`、`leaked=[]`）、场景 2（真实 worker 存活状态下紧急停止，`registry_left=0`、`leaked=[]`）、场景 3（真实 worker 推理中 `taskkill` 强杀，`registry_left=0`、`leaked=[]`）全部通过。场景 1 另发现 `sep.stop()` 后 mock worker 退出码为 `1` 且走了 `terminate` 回退路径，已单开非阻塞 Issue 追踪。
 
 ## 本轮已完成内容（Issue #76，P3-WIN Snap Layouts）
 

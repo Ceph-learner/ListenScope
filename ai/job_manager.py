@@ -29,6 +29,7 @@ from core.models import (
     ResourceSnapshot,
 )
 from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
+from core.pcm_transport import release_all
 from core.resource_manager import ResourceManager
 
 from .models import MODEL_REGISTRY
@@ -769,6 +770,7 @@ class AIJobManager:
                     if mon is not None and mon.is_alive() and mon is not threading.current_thread():
                         mon.join(timeout=1.0)
                     self._cleanup_ipc_handles()
+                    release_all()
                     self._cleanup_task_staging(req)
                     res = AIJobResult(
                         task_id=req.task_id,
@@ -788,6 +790,7 @@ class AIJobManager:
                         ai_worker_pid=None,
                         ai_buffer_seconds=0.0,
                     )
+                    release_all()
 
                 return self.resource_manager.sample()
             finally:

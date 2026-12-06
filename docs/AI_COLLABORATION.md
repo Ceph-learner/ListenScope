@@ -2,6 +2,15 @@
 
 记录多 AI 协同的验证、修改、复审过程、建议采纳情况、测试结果与下轮调度调整（仅保留脱敏工程结论，不含凭据与会话标识）。
 
+## 2026-12-03｜Issue #73 P3-ARCH-3（共享内存 PCM IPC）
+
+- **任务范围**：Issue #73 — 实时分轨外部 worker 大块 PCM 由 JSON+base64 改为 `multiprocessing.shared_memory` + 短 JSON 控制头；急停清理注册表。
+- **模型**：`composer-2.5`
+- **协同分工**：Composer 实现传输层与接线。审阅后补了一处时序：输入共享内存要等到同一序号的分轨回复拷贝完成再 unlink，避免下一块到来时提前释放。后续补充修复创建者 `PcmSharedBuffer` 句柄显式保存关闭及 `_cleanup_worker_only()` 在子进程与读写线程退出后再调用 `release_all()`。
+- **测试结果**：
+  - Linux/offscreen：`tests/test_p3_arch3_pcm_transport.py` 传输测试、急停清理、live separator 取消/畸形包/worker 退出、句柄生命周期回归通过；
+  - Windows 11 真机三场景实测全部通过（场景 1：mock 连续 25 块正常停止，`recorded_names=75`、`historical_attach_checks=900`、`registry_left=0`、`leaked=[]`；场景 2：真实 worker 运行中紧急停止，`alive=True`、`recorded=1`、`registry_left=0`、`leaked=[]`；场景 3：真实 worker 推理中 `taskkill` 强杀，`registry_left=0`、`leaked=[]`）。场景 1 另发现 `sep.stop()` 后 mock worker 退出码为 `1`（走了 `terminate` 回退路径），已单开后续 Issue 追踪、不阻塞合并。
+
 ## 2026-12-03｜Issue #88 P3 算法（音分 / 转调 HMM / diatonic 轮廓）
 
 - **任务范围**：GitHub Issue #88——全局调律音分估计、chroma 滤波器组偏移、24 态转调 HMM 分段、`"diatonic"` 轮廓与回归测试；未改 `tests/bench/*`。
