@@ -305,7 +305,7 @@ def test_audit2_live_separator_detects_unexpected_worker_death(tmp_path: Path) -
     cfg = AudioConfig(sample_rate=48000, channels=2, ring_buffer_seconds=10)
     rb = FixedRingBuffer(audio_config=cfg)
     rm = ResourceManager(ResourceLimits())
-    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0))
     try:
         sep = ExperimentalLiveSeparator(rb, rm, audio_config=cfg)
 
