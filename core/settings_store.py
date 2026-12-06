@@ -36,6 +36,9 @@ class PersistedSettings:
     schema_version: int = 2
     appearance: Appearance = Appearance()
     progression_mode: str = "chords"
+    key_lock_enabled: bool = False
+    key_locked_label: str = ""
+    show_chord_runway_fingering: bool = True
     window_geometry: str = ""
     bottom_panel_collapsed: bool = False
     follow_default_device: bool = True
@@ -210,6 +213,12 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
             last_update_check_ts = 0.0
     except Exception:
         last_update_check_ts = 0.0
+    raw_key_lock = payload.get("key_lock_enabled", False)
+    key_lock_enabled = bool(raw_key_lock) if isinstance(raw_key_lock, bool) else False
+    raw_locked = payload.get("key_locked_label", "")
+    key_locked_label = str(raw_locked).strip() if isinstance(raw_locked, str) else ""
+    raw_finger = payload.get("show_chord_runway_fingering", True)
+    show_chord_runway_fingering = bool(raw_finger) if isinstance(raw_finger, bool) else True
     raw_fft_scale = payload.get("fft_freq_scale_mode", "hz_log")
     fft_freq_scale_mode = "midi_log" if str(raw_fft_scale).strip().lower() == "midi_log" else "hz_log"
     shortcut_bindings = sanitize_persisted_overrides(payload.get("shortcut_bindings"))
@@ -220,6 +229,9 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         midi_python_executable=midi_python,
         appearance=Appearance.from_mapping(payload.get("appearance")),
         progression_mode=_progression_mode(payload.get("progression_mode")),
+        key_lock_enabled=key_lock_enabled,
+        key_locked_label=key_locked_label,
+        show_chord_runway_fingering=show_chord_runway_fingering,
         window_geometry=window_geometry,
         bottom_panel_collapsed=bottom_collapsed,
         follow_default_device=follow_default_device,
@@ -262,6 +274,9 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "midi_python_executable": str(settings.midi_python_executable or "").strip(),
         "appearance": asdict(settings.appearance),
         "progression_mode": _progression_mode(settings.progression_mode),
+        "key_lock_enabled": bool(getattr(settings, "key_lock_enabled", False)),
+        "key_locked_label": str(getattr(settings, "key_locked_label", "") or "").strip(),
+        "show_chord_runway_fingering": bool(getattr(settings, "show_chord_runway_fingering", True)),
         "window_geometry": str(getattr(settings, "window_geometry", "") or "").strip(),
         "bottom_panel_collapsed": bool(getattr(settings, "bottom_panel_collapsed", False)),
         "follow_default_device": bool(getattr(settings, "follow_default_device", True)),

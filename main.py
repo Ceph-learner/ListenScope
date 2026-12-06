@@ -440,6 +440,13 @@ class ListenScopeController:
         )
         self.window.chroma_widget.set_transpose_semitones(saved_settings.transpose_semitones)
         self.window.chroma_widget.set_progression_mode(saved_settings.progression_mode)
+        self.window.chroma_widget.sync_key_lock_ui(
+            enabled=bool(getattr(saved_settings, "key_lock_enabled", False)),
+            locked_label=str(getattr(saved_settings, "key_locked_label", "") or ""),
+        )
+        self.window.chroma_widget.sync_runway_fingering_ui(
+            enabled=bool(getattr(saved_settings, "show_chord_runway_fingering", True)),
+        )
         self.window.mixer_widget.set_transpose_semitones(saved_settings.transpose_semitones)
         self.window.chroma_widget.sync_auto_reset_ui(enabled=self._auto_reset_on_track_change)
         self.window.chroma_widget.configure_chord_practice(
@@ -642,6 +649,9 @@ class ListenScopeController:
         w.chroma_widget.metronome_count_in_toggled.connect(self._on_metronome_count_in_toggled)
         w.chroma_widget.metronome_volume_changed.connect(self._on_metronome_volume_changed)
         w.chroma_widget.transpose_semitones_changed.connect(self._on_transpose_semitones_changed)
+        w.chroma_widget.key_lock_changed.connect(self._on_key_lock_settings_changed)
+        w.chroma_widget.key_locked_label_changed.connect(self._on_key_lock_settings_changed)
+        w.chroma_widget.show_runway_fingering_changed.connect(self._on_key_lock_settings_changed)
         w.mixer_widget.metronome_overlay_toggled.connect(self._on_metronome_overlay_toggled)
         w.resource_panel.export_diagnostics_requested.connect(self._on_export_diagnostic_bundle)
         w.restart_requested.connect(self.restart_application)
@@ -1280,6 +1290,9 @@ class ListenScopeController:
     def _on_progression_mode_changed(self, _mode: str) -> None:
         self._practice_dirty = True
 
+    def _on_key_lock_settings_changed(self, _value: object = None) -> None:
+        self._practice_dirty = True
+
     def _on_metronome_overlay_toggled(self, enabled: bool) -> None:
         self.metronome.set_overlay_enabled(bool(enabled))
         self.window.chroma_widget.sync_metronome_ui(overlay_enabled=bool(enabled))
@@ -1834,8 +1847,19 @@ class ListenScopeController:
             self.window.show_banner_message(tr_key('main.L1723'))
             return
         try:
+            from dataclasses import replace
+
+            from analysis.chord_runway import apply_timeline_corrections
+
+            report = self._latest_deep_report
+            corrections = self.window.mixer_widget.chord_timeline_corrections
+            if corrections:
+                report = replace(
+                    report,
+                    chord_timeline=apply_timeline_corrections(report.chord_timeline, corrections),
+                )
             saved = export_transcription_sheet(
-                self._latest_deep_report,
+                report,
                 out_path,
                 midi_result=self._latest_midi_result,
                 transpose_semitones=self.window.chroma_widget.transpose_semitones,
@@ -2212,6 +2236,9 @@ class ListenScopeController:
             auto_reset_on_track_change=self._auto_reset_on_track_change,
             appearance=self.window.appearance,
             progression_mode=self.window.chroma_widget.progression_mode,
+            key_lock_enabled=self.window.chroma_widget.key_lock_enabled,
+            key_locked_label=self.window.chroma_widget.key_locked_label,
+            show_chord_runway_fingering=self.window.chroma_widget.show_runway_fingering,
             window_geometry=bytes(self.window.saveGeometry().toBase64()).decode("ascii"),
             close_behavior=str(getattr(self.window, "close_behavior", "ask") or "ask"),
             auto_check_updates=bool(getattr(self.window, "auto_check_updates", True)),

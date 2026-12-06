@@ -1,8 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-4-piano-spectrum-8c27`（同步合并 `main` @ `055c341`；Issue #80 钢琴键盘、选区平均谱与 MIDI 对数刻度）
+- **当前分支与基线**：`cursor/p3-ux-5-chord-runway-8c27`（同步合并 `main` @ `69c7b04`；Issue #81 可编辑和弦时间轴、调性锁定、实时和弦跑道与轨迹导出）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #81，P3-UX-5）
+
+- **功能**：混音页和弦时间轴支持双击行内修正，修正结果用于和弦 MIDI 与扒谱报告导出；色度与和弦页新增调性锁定、实时和弦跑道（当前/下一和弦及可选开放和弦指法图）与 256 步可滚动和弦轨迹导出（CSV/TXT），新增设置字段写入 `schema_version` 2；同时保留并验证与 `#126` 色度单行钢琴键盘并存的非重叠布局。
 
 ## 本轮已完成内容（Issue #80，P3-UX-4）
 

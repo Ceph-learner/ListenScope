@@ -11,6 +11,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from analysis.chord_runway import apply_timeline_corrections, export_timeline_chords_midi
 from analysis.chords import format_key_display
 from analysis.chroma import PITCH_CLASSES
 from analysis.drum_midi import export_drum_midi
@@ -240,6 +241,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._stem_paths: dict[str, str] = {}
         self._piano_roll_item: Optional[pg.BarGraphItem] = None
         self._chord_segments: list[ChordTimelineSegment] = []
+        self._chord_corrections: dict[float, str] = {}
         self._midi_notes: list[MidiNoteCandidate] = []
         self._piano_roll_max_sec: float = 0.0
         self._transpose_semitones: int = 0
@@ -360,6 +362,10 @@ class StemMixerWidget(QtWidgets.QWidget):
         self.deep_analyze_btn.setEnabled(False)
         self.sevenths_chk = QtWidgets.QCheckBox("")
         bind_tr(self.sevenths_chk, "mixer.extended_chords_maj7_m7_7_sus4", setter="setText")
+        self.export_chord_midi_btn = QtWidgets.QPushButton("")
+        bind_tr(self.export_chord_midi_btn, "mixer.btn.export_chord_midi", setter="setText")
+        self.export_chord_midi_btn.setEnabled(False)
+        self.export_chord_midi_btn.clicked.connect(self._on_export_chord_midi_clicked)
         self.export_sheet_btn = QtWidgets.QPushButton("")
         bind_tr(self.export_sheet_btn, "mixer.export_sheet_report", setter="setText")
         self.export_sheet_btn.setEnabled(False)
@@ -610,6 +616,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         analysis_actions.addWidget(
             HelpBadge(title_key='mixer.b5190c', explanation_key='mixer.c487c5')
         )
+        analysis_actions.addWidget(self.export_chord_midi_btn)
         analysis_actions.addWidget(self.export_sheet_btn)
 
         self.deep_rhythm_badge_lbl = QtWidgets.QLabel("")
@@ -651,9 +658,14 @@ class StemMixerWidget(QtWidgets.QWidget):
         )
         self.chord_timeline_table.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.ResizeMode.ResizeToContents)
         self.chord_timeline_table.horizontalHeader().setStretchLastSection(True)
-        self.chord_timeline_table.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.chord_timeline_table.setEditTriggers(
+            QtWidgets.QAbstractItemView.EditTrigger.DoubleClicked
+            | QtWidgets.QAbstractItemView.EditTrigger.SelectedClicked
+            | QtWidgets.QAbstractItemView.EditTrigger.EditKeyPressed
+        )
         self.chord_timeline_table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
         self.chord_timeline_table.cellClicked.connect(self._on_chord_row_clicked)
+        self.chord_timeline_table.itemChanged.connect(self._on_chord_timeline_item_changed)
         self._chord_empty_lbl = QtWidgets.QLabel("")
         bind_tr(self._chord_empty_lbl, "mixer.run_stem_separation_then_click_analyze_chords_rhythm", setter="setText")
         self._chord_empty_lbl.setObjectName("mutedCaption")
@@ -1100,27 +1112,28 @@ class StemMixerWidget(QtWidgets.QWidget):
             self.clear_subloop_btn.setEnabled(False)
 
         # Live active/next chord HUD & table row sync
-        if self._chord_segments:
+        segments = self.effective_chord_segments()
+        if segments:
             chord_starts = getattr(self, "_chord_starts", None)
-            if chord_starts is None or len(chord_starts) != len(self._chord_segments):
-                chord_starts = [float(s.start_sec) for s in self._chord_segments]
+            if chord_starts is None or len(chord_starts) != len(segments):
+                chord_starts = [float(s.start_sec) for s in segments]
                 self._chord_starts = chord_starts
             cand = bisect.bisect_right(chord_starts, pos + 1e-4) - 1
             active_idx = -1
-            if 0 <= cand < len(self._chord_segments):
-                seg = self._chord_segments[cand]
+            if 0 <= cand < len(segments):
+                seg = segments[cand]
                 if seg.start_sec - 1e-4 <= pos < seg.end_sec:
                     active_idx = cand
-            if active_idx == -1 and pos >= self._chord_segments[-1].start_sec - 1e-4:
-                active_idx = len(self._chord_segments) - 1
-            if 0 <= active_idx < len(self._chord_segments):
-                cur = self._chord_segments[active_idx]
+            if active_idx == -1 and pos >= segments[-1].start_sec - 1e-4:
+                active_idx = len(segments) - 1
+            if 0 <= active_idx < len(segments):
+                cur = segments[active_idx]
                 cur_chord = self._tr_chord(cur.chord)
                 tones = spell_chord_tones(cur_chord)
                 cur_disp = f"{cur_chord} ({tones})" if tones != "-" else cur_chord
                 nxt = (
-                    self._tr_chord(self._chord_segments[active_idx + 1].chord)
-                    if active_idx + 1 < len(self._chord_segments)
+                    self._tr_chord(segments[active_idx + 1].chord)
+                    if active_idx + 1 < len(segments)
                     else tr_key("mixer.end")
                 )
                 hud_txt = tr_key('mixer.d24d4d', v0=cur_disp, v1=nxt)
@@ -1169,6 +1182,75 @@ class StemMixerWidget(QtWidgets.QWidget):
     def _on_deep_analyze_clicked(self) -> None:
         if self._stem_paths:
             self.deep_analyze_requested.emit(dict(self._stem_paths))
+
+    def effective_chord_segments(self) -> list[ChordTimelineSegment]:
+        return apply_timeline_corrections(self._chord_segments, self._chord_corrections)
+
+    @property
+    def chord_timeline_corrections(self) -> dict[float, str]:
+        return dict(self._chord_corrections)
+
+    def _on_chord_timeline_item_changed(self, item: QtWidgets.QTableWidgetItem) -> None:
+        if item.column() != 2:
+            return
+        row = item.row()
+        if row < 0 or row >= len(self._chord_segments):
+            return
+        seg = self._chord_segments[row]
+        text = item.text().strip()
+        if not text:
+            return
+        self._chord_corrections[float(seg.start_sec)] = text
+        self.sync_playback_position()
+
+    def _on_export_chord_midi_clicked(self) -> None:
+        if not self._chord_segments:
+            QtWidgets.QMessageBox.information(
+                self,
+                tr_key("mixer.dialog.export_chord_midi_title"),
+                tr_key("mixer.dialog.export_chord_midi_need_analysis"),
+            )
+            return
+        from core.paths import default_export_dir
+
+        file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self,
+            tr_key("mixer.dialog.export_chord_midi_save_title"),
+            str(default_export_dir() / "listenscope_chords.mid"),
+            "MIDI (*.mid)",
+        )
+        if not file_path:
+            return
+        effective = self.effective_chord_segments()
+        bpm = 120.0
+        if self._last_deep_report is not None and self._last_deep_report.estimated_bpm.bpm:
+            bpm = float(self._last_deep_report.estimated_bpm.bpm)
+        key_sig = None
+        if self._last_deep_report is not None:
+            key_sig = self._last_deep_report.estimated_key.primary
+        try:
+            export_timeline_chords_midi(
+                effective,
+                file_path,
+                bpm=bpm,
+                key_signature=key_sig,
+            )
+            QtWidgets.QMessageBox.information(
+                self,
+                tr_key("mixer.dialog.export_chord_midi_title"),
+                tr_key("mixer.dialog.export_chord_midi_done", v0=len(effective), v1=file_path),
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            if msg == "empty_chord_timeline":
+                msg = tr_key("mixer.dialog.export_chord_midi_empty")
+            QtWidgets.QMessageBox.warning(self, tr_key("mixer.dialog.export_chord_midi_title"), msg)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(
+                self,
+                tr_key("mixer.dialog.export_chord_midi_title"),
+                str(exc),
+            )
 
     def _on_export_sheet_clicked(self) -> None:
         from core.paths import default_export_dir
@@ -1550,6 +1632,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._midi_busy = False
         self._midi_busy_stem = ""
         self._chord_segments.clear()
+        self._chord_corrections.clear()
         self._midi_notes.clear()
         self._last_deep_report = None
         self._last_midi_stem_name = ""
@@ -1634,6 +1717,8 @@ class StemMixerWidget(QtWidgets.QWidget):
     def display_deep_analysis(self, report: StemDeepAnalysisReport) -> None:
         same_report = self._last_deep_report is report
         prev_row = self.chord_timeline_table.currentRow()
+        if not same_report:
+            self._chord_corrections.clear()
         self._last_deep_report = report
         bpm_val = float(report.estimated_bpm.bpm) if report.estimated_bpm.bpm and report.estimated_bpm.bpm > 0 else None
         bpm_txt = f"{bpm_val:.1f} ({report.estimated_bpm.stability})" if bpm_val is not None else "Unknown"
@@ -1745,10 +1830,12 @@ class StemMixerWidget(QtWidgets.QWidget):
         for idx, seg in enumerate(rows):
             dur_s = max(0.0, float(seg.end_sec - seg.start_sec))
             beats_txt = tr_key('mixer.183db5', v0=dur_s / (60.0 / bpm_val)) if bpm_val is not None else f"{dur_s:.1f}s"
+            chord_override = self._chord_corrections.get(float(seg.start_sec))
+            chord_txt = self._tr_chord(chord_override) if chord_override else self._tr_chord(seg.chord)
             vals = [
                 f"{seg.start_sec:.2f}",
                 f"{seg.end_sec:.2f}",
-                self._tr_chord(seg.chord),
+                chord_txt,
                 self._tr_chord(seg.secondary),
                 f"{seg.correlation:.3f}",
                 seg.stability,
@@ -1757,8 +1844,18 @@ class StemMixerWidget(QtWidgets.QWidget):
             for col, text in enumerate(vals):
                 item = QtWidgets.QTableWidgetItem(text)
                 item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+                if col == 2:
+                    item.setFlags(
+                        item.flags()
+                        | QtCore.Qt.ItemFlag.ItemIsEditable
+                        | QtCore.Qt.ItemFlag.ItemIsEnabled
+                        | QtCore.Qt.ItemFlag.ItemIsSelectable
+                    )
+                else:
+                    item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
                 self.chord_timeline_table.setItem(idx, col, item)
 
+        self.export_chord_midi_btn.setEnabled(bool(rows))
         self.loop_chord_btn.setEnabled(bool(rows))
         if rows:
             target_row = prev_row if (same_report and 0 <= prev_row < len(rows)) else 0

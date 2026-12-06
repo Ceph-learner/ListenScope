@@ -138,6 +138,16 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #81 P3-UX-5 和弦跑道（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #81。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：时间轴修正、调性锁定、跑道、轨迹导出。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对修正进 MIDI 导出、截图含当前/下一和弦和指法。证据提交 `fd703c2dab49af16b11f1c190a895ae8c5453adc`。
+- **建议采纳与误报**：未再退回。下一和弦靠字号区分，没有单独降透明度。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_ux5_chord_runway.py` 与 `test_g1`：`7 passed in 1.31s`。
+- **下轮调度调整**：本分支改 `main.py`、`ui/chroma_widget.py`、`ui/mixer_widget.py`、`core/settings_store.py`。
+
 ## 2026-12-03｜Issue #80 P3-UX-4 钢琴键盘与 MIDI 对数频谱（实现 → 复审）
 
 - **任务范围**：只做 GitHub Issue #80。

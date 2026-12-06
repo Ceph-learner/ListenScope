@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from collections import deque
 from collections.abc import Callable
 import logging
 import math
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from analysis.chord_runway import CHORD_HISTORY_MAX, ChordProgressionHistory, KeyLockState
 from analysis.chords import (
     chord_scale_degree,
     spell_chord_tones,
@@ -27,6 +28,7 @@ from core.models import AnalysisSnapshot
 from ui.appearance import apply_plot_appearance, set_widget_tone
 from ui.chord_practice import ChordPracticeDialog
 from ui.frame_clock import Ballistics
+from ui.chord_runway_panel import ChordRunwayPanel
 from ui.help_badge import HelpBadge
 from ui.piano_keyboard import PianoSpectrumKeyboard
 from ui.acid_style import (
@@ -302,10 +304,15 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     metronome_count_in_toggled = QtCore.Signal(bool)
     metronome_volume_changed = QtCore.Signal(float)
     transpose_semitones_changed = QtCore.Signal(int)
+    key_lock_changed = QtCore.Signal(bool)
+    key_locked_label_changed = QtCore.Signal(str)
+    show_runway_fingering_changed = QtCore.Signal(bool)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
-        self._chord_history: deque[str] = deque(maxlen=12)
+        self._chord_history = ChordProgressionHistory(maxlen=CHORD_HISTORY_MAX)
+        self._progression_clock_sec: float = 0.0
+        self._key_lock = KeyLockState()
         self._tap_tracker = TapTempoTracker()
         self._latest_detected_bpm: float | None = None
         self._transpose_semitones: int = 0
@@ -331,8 +338,8 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
 
         root = QtWidgets.QVBoxLayout(content)
         self._root_layout = root
-        root.setContentsMargins(10, 6, 10, 6)
-        root.setSpacing(5)
+        root.setContentsMargins(10, 4, 10, 4)
+        root.setSpacing(3)
 
         # Harmonic summary cards (top)
         cards = QtWidgets.QHBoxLayout()
@@ -438,7 +445,16 @@ tr_key("chroma.help.key_body"),
         self.key_sig_note_lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Preferred, QtWidgets.QSizePolicy.Policy.Minimum)
         self.key_sig_note_lbl.setObjectName("chromaCaption")
         key_l.addLayout(key_hero_row)
-        key_l.addWidget(self.key_secondary_lbl)
+        self.key_lock_chk = QtWidgets.QCheckBox()
+        bind_tr(self.key_lock_chk, "chroma.key_lock")
+        bind_tr(self.key_lock_chk, "chroma.key_lock_tip", setter="setToolTip")
+        self.key_lock_chk.toggled.connect(self._on_key_lock_toggled)
+        key_sec_row = QtWidgets.QHBoxLayout()
+        key_sec_row.setContentsMargins(0, 0, 0, 0)
+        key_sec_row.setSpacing(6)
+        key_sec_row.addWidget(self.key_secondary_lbl, 1)
+        key_sec_row.addWidget(self.key_lock_chk, 0, QtCore.Qt.AlignmentFlag.AlignRight)
+        key_l.addLayout(key_sec_row)
         key_l.addWidget(self.key_relation_lbl)
         key_l.addWidget(self.key_sig_note_lbl)
         key_l.addStretch(1)
@@ -579,11 +595,25 @@ tr_key("chroma.help.rhythm_body"),
 
         root.addLayout(cards)
 
+        self.chord_runway_panel = ChordRunwayPanel()
+        self.show_runway_fingering_chk = QtWidgets.QCheckBox()
+        bind_tr(self.show_runway_fingering_chk, "chroma.show_runway_fingering")
+        self.show_runway_fingering_chk.setChecked(True)
+        self.show_runway_fingering_chk.toggled.connect(self._on_show_runway_fingering_toggled)
+        self._runway_row_widget = QtWidgets.QWidget()
+        runway_row = QtWidgets.QHBoxLayout(self._runway_row_widget)
+        runway_row.setContentsMargins(0, 0, 0, 0)
+        runway_row.setSpacing(8)
+        runway_row.addWidget(self.chord_runway_panel, 1)
+        runway_row.addWidget(self.show_runway_fingering_chk, 0, QtCore.Qt.AlignmentFlag.AlignTop)
+
         # Recent bounded chord transition strip + Practice action + Capo/Reset toolbar
         prog_bar = QtWidgets.QHBoxLayout()
         self._prog_bar = prog_bar
         prog_bar.setSpacing(8)
-        self.chord_progression_lbl = MarqueeLabel(tr_key("chroma.recent_progression_12_steps"))
+        self.chord_progression_lbl = MarqueeLabel(
+            tr_key("chroma.progression.recent_cap_empty", v0=CHORD_HISTORY_MAX)
+        )
         self.chord_progression_lbl.setObjectName("chromaProgression")
         self.chord_progression_lbl.setWordWrap(False)
         self.chord_progression_lbl.setSizePolicy(
@@ -607,6 +637,9 @@ tr_key("chroma.help.rhythm_body"),
         self.auto_reset_chk.setChecked(True)
         self.auto_reset_chk.toggled.connect(self.auto_reset_toggled.emit)
 
+        self.export_progression_btn = QtWidgets.QPushButton()
+        bind_tr(self.export_progression_btn, "chroma.btn.export_progression")
+        self.export_progression_btn.clicked.connect(self._on_export_progression_clicked)
         self.reset_harmony_btn = QtWidgets.QPushButton()
         bind_tr(self.reset_harmony_btn, "chroma.btn.reset_harmony_full")
         self.reset_harmony_btn.clicked.connect(self._on_reset_clicked)
@@ -621,7 +654,37 @@ tr_key("chroma.help.progression_body"),
         bind_tr(self.practice_chords_btn, "chroma.btn.chord_practice")
         self.practice_chords_btn.setObjectName("analysisAction")
         self.practice_chords_btn.clicked.connect(self._open_chord_practice)
+        prog_bar.addWidget(self.export_progression_btn)
         prog_bar.addWidget(self.practice_chords_btn)
+
+        self._progression_history = QtWidgets.QListWidget()
+        self._progression_history.setMinimumHeight(48)
+        self._progression_history.setMaximumHeight(68)
+        self._progression_history.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        prog_history_scroll = QtWidgets.QScrollArea()
+        prog_history_scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        prog_history_scroll.setWidgetResizable(True)
+        prog_history_scroll.setWidget(self._progression_history)
+        prog_history_scroll.setMinimumHeight(50)
+        prog_history_scroll.setMaximumHeight(70)
+        prog_history_scroll.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Maximum,
+        )
+        self._prog_history_scroll = prog_history_scroll
+
+        self._ux5_strip_widget = QtWidgets.QWidget()
+        self._ux5_strip_widget.setMaximumHeight(74)
+        self._ux5_strip_widget.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Maximum,
+        )
+        ux5_strip_lay = QtWidgets.QHBoxLayout(self._ux5_strip_widget)
+        ux5_strip_lay.setContentsMargins(0, 0, 0, 0)
+        ux5_strip_lay.setSpacing(8)
+        ux5_strip_lay.addWidget(self._runway_row_widget, 3)
+        ux5_strip_lay.addWidget(self._prog_history_scroll, 2)
+        root.addWidget(self._ux5_strip_widget)
         root.addLayout(prog_bar)
 
         self.transpose_combo.setToolTip(
@@ -655,6 +718,10 @@ tr_key("chroma.help.progression_body"),
         # Plots splitter: 12-bin Chroma Bar + Bounded Chroma History Heatmap (tactile dot-matrix rail)
         self._chroma_splitter = splitter = AcidSplitter(QtCore.Qt.Orientation.Vertical)
         splitter.setChildrenCollapsible(False)
+        splitter.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Ignored,
+        )
 
         self._chroma_bar_heights = np.zeros(12, dtype=np.float32)
         self._chroma_x_idx = np.arange(12, dtype=np.float32)
@@ -670,6 +737,10 @@ tr_key("chroma.help.progression_body"),
 
         self.chroma_bar_plot = pg.PlotWidget(title=tr_key("chroma.12_bin_chroma"))
         self.chroma_bar_plot.setMinimumHeight(56)
+        self.chroma_bar_plot.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Ignored,
+        )
         try:
             self.chroma_bar_plot.hideButtons()
         except Exception:
@@ -703,6 +774,10 @@ tr_key("chroma.help.progression_body"),
 
         self.chroma_hist_plot = pg.PlotWidget(title=tr_key("chroma.chroma_heatmap_30s"))
         self.chroma_hist_plot.setMinimumHeight(96)
+        self.chroma_hist_plot.setSizePolicy(
+            QtWidgets.QSizePolicy.Policy.Expanding,
+            QtWidgets.QSizePolicy.Policy.Ignored,
+        )
         try:
             self.chroma_hist_plot.hideButtons()
         except Exception:
@@ -712,6 +787,7 @@ tr_key("chroma.help.progression_body"),
         note_font = QtGui.QFont(self.font())
         note_font.setPixelSize(10)
         ay.setStyle(tickFont=note_font, tickTextOffset=3)
+        self.chroma_hist_plot.setMinimumHeight(self.chroma_hist_full_min_height())
         ay.geometryChanged.connect(self.refresh_chroma_note_ticks)
         self.chroma_hist_plot.setLabel("bottom", tr_key("spectrum.axis.time_s"), **{"font-size": "9pt"})
         self.chroma_hist_plot.setYRange(0, len(PITCH_CLASSES), padding=0)
@@ -741,6 +817,7 @@ tr_key("chroma.help.progression_body"),
         )
         splitter.setSizes([180, self._chroma_piano.maximumHeight(), 270])
         root.addWidget(splitter, 1)
+        self._apply_chroma_splitter_sizes()
 
     def refresh_chroma_note_ticks(self) -> None:
         axis = self.chroma_hist_plot.getAxis("left")
@@ -768,7 +845,23 @@ tr_key("chroma.help.progression_body"),
 
     @property
     def recent_progression(self) -> list[str]:
-        return list(self._chord_history)
+        return self._chord_history.recent_chords()
+
+    @property
+    def progression_history(self) -> ChordProgressionHistory:
+        return self._chord_history
+
+    @property
+    def key_lock_enabled(self) -> bool:
+        return self._key_lock.enabled
+
+    @property
+    def key_locked_label(self) -> str:
+        return self._key_lock.locked_primary
+
+    @property
+    def show_runway_fingering(self) -> bool:
+        return self.show_runway_fingering_chk.isChecked()
 
     def _on_transpose_changed(self) -> None:
         semi = int(self.transpose_combo.currentData() or 0)
@@ -806,11 +899,72 @@ tr_key("chroma.help.progression_body"),
         self._render_recent_progression()
         self.progression_mode_changed.emit(self.progression_mode)
 
+    def _effective_key_primary(self) -> str:
+        if self._last_snapshot is None:
+            return self._key_lock.resolve_primary("Unknown")
+        return self._key_lock.resolve_primary(self._last_snapshot.key.primary)
+
+    def sync_key_lock_ui(self, *, enabled: bool, locked_label: str = "") -> None:
+        self.key_lock_chk.blockSignals(True)
+        self.key_lock_chk.setChecked(bool(enabled))
+        self.key_lock_chk.blockSignals(False)
+        self._key_lock.enabled = bool(enabled)
+        clean = (locked_label or "").strip()
+        if clean:
+            self._key_lock.locked_primary = clean
+        elif enabled and self._last_snapshot is not None:
+            self._key_lock.arm(self._last_snapshot.key.primary)
+        if not enabled:
+            self._key_lock.clear()
+        if self._last_snapshot is not None:
+            self._render_harmonic_labels(self._last_snapshot)
+
+    def sync_runway_fingering_ui(self, *, enabled: bool) -> None:
+        self.show_runway_fingering_chk.blockSignals(True)
+        self.show_runway_fingering_chk.setChecked(bool(enabled))
+        self.show_runway_fingering_chk.blockSignals(False)
+        self.chord_runway_panel.set_show_fingering(bool(enabled))
+        self.chord_runway_panel.refresh()
+
+    def _on_key_lock_toggled(self, checked: bool) -> None:
+        self._key_lock.enabled = bool(checked)
+        if checked:
+            if self._last_snapshot is not None:
+                self._key_lock.arm(self._last_snapshot.key.primary)
+        else:
+            self._key_lock.clear()
+        if self._last_snapshot is not None:
+            self._render_harmonic_labels(self._last_snapshot)
+        self.key_lock_changed.emit(bool(checked))
+        self.key_locked_label_changed.emit(self._key_lock.locked_primary)
+
+    def _on_show_runway_fingering_toggled(self, checked: bool) -> None:
+        self.chord_runway_panel.set_show_fingering(bool(checked))
+        self.chord_runway_panel.refresh()
+        self.show_runway_fingering_changed.emit(bool(checked))
+
+    def _on_export_progression_clicked(self) -> None:
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self,
+            tr_key("chroma.btn.export_progression"),
+            "chord_progression.csv",
+            tr_key("chroma.dialog.export_progression_filter"),
+        )
+        if not path:
+            return
+        if path.lower().endswith(".txt"):
+            dest = Path(path)
+            dest.write_text(self._chord_history.export_plain_text(), encoding="utf-8")
+        else:
+            out = path if path.lower().endswith(".csv") else f"{path}.csv"
+            self._chord_history.export_csv(out)
+
     def _render_recent_progression(self) -> None:
-        key = self._last_snapshot.key.primary if self._last_snapshot is not None else ""
+        hist = self._chord_history.recent_chords()
+        key = self._effective_key_primary()
         mode = self.progression_mode
         full_labels: list[str] = []
-        for chord in self._chord_history:
+        for chord in hist:
             name = transpose_chord_symbol(chord, self._transpose_semitones)
             degree = chord_scale_degree(chord, key) if mode != "chords" else "-"
             if degree == "-":
@@ -825,10 +979,19 @@ tr_key("chroma.help.progression_body"),
             disp_text = "… → " + " → ".join(full_labels[-8:])
         else:
             disp_text = full_text
-        self._set_cached_text(self.chord_progression_lbl, tr_key("chroma.progression.line", v0=disp_text))
-        self.chord_progression_lbl.setToolTip(
-            tr_key("chroma.progression.tooltip", v0=len(full_labels), v1=full_text)
+        cap = self._chord_history.maxlen
+        self._set_cached_text(
+            self.chord_progression_lbl,
+            tr_key("chroma.progression.recent_cap_line", v0=cap, v1=disp_text),
         )
+        self.chord_progression_lbl.setToolTip(
+            tr_key("chroma.progression.recent_cap_tooltip", v0=len(full_labels), v1=cap, v2=full_text)
+        )
+        self._progression_history.clear()
+        for entry in self._chord_history.entries[-120:]:
+            tag = " *" if entry.corrected else ""
+            item = QtWidgets.QListWidgetItem(f"{entry.time_sec:7.2f}s  {entry.chord}{tag}")
+            self._progression_history.addItem(item)
 
     def configure_chord_practice(
         self,
@@ -1007,6 +1170,13 @@ tr_key("chroma.help.progression_body"),
         # Bottom 12 pitch-class tick labels + readable bar height >= 3.5x font height
         return max(76, 4 * tick_h + 20)
 
+    def chroma_hist_full_min_height(self) -> int:
+        ax = self.chroma_hist_plot.getAxis("left")
+        tick_font = ax.style.get("tickFont") or self.font()
+        tick_h = max(11, QtGui.QFontMetrics(tick_font).height())
+        # Title + bottom time axis (~76px) + room for >=4 left-axis pitch-class ticks
+        return max(148, 4 * (tick_h + 2) + 80)
+
     def full_mode_min_height(self) -> int:
         cards_h = max(
             self._chord_box.sizeHint().height(),
@@ -1020,20 +1190,24 @@ tr_key("chroma.help.progression_body"),
         if not hasattr(self, "_chroma_splitter"):
             return
         sp = self._chroma_splitter
-        show_piano = self._chroma_piano.isVisible()
+        show_piano = not getattr(self, "_compact_mode", False)
         ph = self._chroma_piano.maximumHeight() if show_piano else 0
         bar_min = self.chroma_bar_plot.minimumHeight()
         hist_min = self.chroma_hist_plot.minimumHeight()
-        handles = max(0, sp.count() - 1) * sp.handleWidth()
-        total = max(sp.height(), bar_min + ph + hist_min + handles)
-        extra = max(0, total - bar_min - ph - hist_min - handles)
+        vis_count = 3 if show_piano else 2
+        handles = max(0, vis_count - 1) * sp.handleWidth()
+        min_sp_h = bar_min + ph + hist_min + handles
+        if sp.minimumHeight() != min_sp_h:
+            sp.setMinimumHeight(min_sp_h)
+        total = max(sp.height(), min_sp_h)
+        extra = max(0, total - min_sp_h)
         sp.setSizes([bar_min + extra // 2, ph, hist_min + extra - extra // 2])
 
     def set_compact_mode(self, compact: bool) -> None:
         compact = bool(compact)
         self._compact_mode = compact
-        self._root_layout.setContentsMargins(6 if compact else 10, 2 if compact else 6, 6 if compact else 10, 2 if compact else 6)
-        self._root_layout.setSpacing(2 if compact else 4)
+        self._root_layout.setContentsMargins(6 if compact else 10, 2 if compact else 4, 6 if compact else 10, 2 if compact else 4)
+        self._root_layout.setSpacing(2 if compact else 3)
         self._cards_layout.setSpacing(5 if compact else 8)
         for hdr in (self._chord_hdr, self._key_hdr, self._rhythm_hdr):
             hdr.set_compact_mode(compact)
@@ -1041,6 +1215,9 @@ tr_key("chroma.help.progression_body"),
         for lay in (self._chord_l, self._key_l, self._rhythm_l):
             lay.setContentsMargins(7 if compact else 10, 2 if compact else 6, 7 if compact else 10, 2 if compact else 6)
             lay.setSpacing(1 if compact else 3)
+        self._ux5_strip_widget.setVisible(not compact)
+        self._runway_row_widget.setVisible(not compact)
+        self._prog_history_scroll.setVisible(not compact)
         for w in (
             self.chord_tones_lbl,
             self.chord_degree_lbl,
@@ -1049,6 +1226,7 @@ tr_key("chroma.help.progression_body"),
             self.key_secondary_lbl,
             self.key_relation_lbl,
             self.key_sig_note_lbl,
+            self.key_lock_chk,
             self.bpm_stab_lbl,
             self.pitch_lbl,
             self.tuning_bar,
@@ -1065,6 +1243,7 @@ tr_key("chroma.help.progression_body"),
             self.tap_status_lbl,
             self.progression_mode_combo,
             self._prog_help_badge,
+            self.export_progression_btn,
             self._transpose_lbl,
             self.transpose_combo,
             self.auto_reset_chk,
@@ -1118,7 +1297,7 @@ tr_key("chroma.help.progression_body"),
             self.chroma_bar_plot.setTitle(tr_key("chroma.12_bin_chroma"))
             self.chroma_bar_plot.setMinimumHeight(max(76, self.chroma_bar_min_height()))
             self.chroma_hist_plot.setTitle(tr_key("chroma.chroma_heatmap_30s"))
-            self.chroma_hist_plot.setMinimumHeight(96)
+            self.chroma_hist_plot.setMinimumHeight(self.chroma_hist_full_min_height())
             self._chroma_tick_stride = None
             self.refresh_chroma_note_ticks()
             self._apply_chroma_splitter_sizes()
@@ -1169,6 +1348,7 @@ tr_key("chroma.help.progression_body"),
         self.practice_chords_btn.setToolTip("CHORD_PRACTICE · " + self.practice_chords_btn.text())
         self.reset_harmony_btn.setToolTip("RESET // TRACK · " + self.reset_harmony_btn.text())
         self._refresh_plot_tooltips(lang)
+        self.chord_runway_panel.refresh(lang=lang)
 
         if self._acid_variant in ("light", "dark"):
             variant = self._acid_variant or "dark"
@@ -1257,7 +1437,15 @@ tr_key("chroma.help.progression_body"),
         self._last_snapshot = None
         self.adopt_bpm_btn.setEnabled(False)
         self._set_cached_text(self.tap_status_lbl, "")
-        self._set_cached_text(self.chord_progression_lbl, tr_key("chroma.recent_progression_12_steps"))
+        self._set_cached_text(
+            self.chord_progression_lbl,
+            tr_key("chroma.progression.recent_cap_empty", v0=CHORD_HISTORY_MAX),
+        )
+        self._progression_history.clear()
+        self._progression_clock_sec = 0.0
+        self._key_lock.clear()
+        self.key_lock_chk.setChecked(False)
+        self.chord_runway_panel.update_runway("-", "")
         self._set_cached_text(self.chord_primary_lbl, tr_key("chroma.n_silent"))
         self._set_cached_text(self.chord_echo_lbl, "")
         self._set_cached_text(self.chord_tones_lbl, tr_key("chroma.label.tones_dash"))
@@ -1301,7 +1489,8 @@ tr_key("chroma.help.progression_body"),
         ky_margin = _safe_finite_float(getattr(ky, "margin", 0.0), 0.0)
         ky_sig_note = _safe_text(getattr(ky, "key_signature_note", None), "-")
 
-        degree = "-" if ch.is_silent else _safe_text(chord_scale_degree(ch_primary, ky_primary), "-")
+        eff_key = self._key_lock.resolve_primary(ky_primary)
+        degree = "-" if ch.is_silent else _safe_text(chord_scale_degree(ch_primary, eff_key), "-")
         if semi == 0 or ch.is_silent:
             disp_chord = ch_primary
             disp_sec = ch_secondary
@@ -1329,26 +1518,34 @@ tr_key("chroma.help.progression_body"),
         self._set_cached_text(self.chord_degree_lbl, tr_key("chroma.label.degree", v0=degree))
         key_pips = (
             0
-            if ky_primary in ("", "Unknown", "Insufficient")
+            if eff_key in ("", "Unknown", "Insufficient")
             else {"High": 5, "Medium": 3, "Low": 2}.get(ky_stability, 1)
         )
         self._key_dots.set_state(key_pips)
+        lock_tag = tr_key("chroma.key_locked_tag") if self._key_lock.enabled else ""
         if semi == 0:
-            self._set_cached_text(self.key_primary_lbl, _format_key_display(ky_primary))
+            self._set_cached_text(self.key_primary_lbl, f"{_format_key_display(eff_key)}{lock_tag}")
             self._set_cached_text(
                 self.key_secondary_lbl,
                 tr_key("chroma.label.key_second", v0=_format_key_display(ky_secondary)),
             )
         else:
-            disp_key = _format_key_display(transpose_key_label(ky_primary, semi))
+            disp_key = _format_key_display(transpose_key_label(eff_key, semi))
             disp_key_sec = _format_key_display(transpose_key_label(ky_secondary, semi))
+            base_key_txt = (
+                tr_key("chroma.key.transposed_primary", v0=disp_key, v1=eff_key)
+                if disp_key != _format_key_display(eff_key)
+                else disp_key
+            )
             self._set_cached_text(
                 self.key_primary_lbl,
-                tr_key("chroma.key.transposed_primary", v0=disp_key, v1=ky_primary)
-                if disp_key != _format_key_display(ky_primary)
-                else disp_key,
+                f"{base_key_txt}{lock_tag}",
             )
             self._set_cached_text(self.key_secondary_lbl, tr_key("chroma.label.key_second", v0=disp_key_sec))
+        next_runway = ""
+        if not ch.is_silent and ch_secondary not in ("-", "Unknown", disp_chord):
+            next_runway = disp_sec
+        self.chord_runway_panel.update_runway(disp_chord if not ch.is_silent else tr_key("chroma.n_silent"), next_runway)
         mod_tag = tr_key("chroma.mod.possible") if ky.modulation_hint else ""
         set_widget_tone(self.key_relation_lbl, "warn" if ky.modulation_hint else "info")
         rel_note = _safe_text(getattr(ky, "relation_note", ""), "")
@@ -1411,13 +1608,16 @@ tr_key("chroma.help.progression_body"),
         self._last_snapshot = snap
         self._render_harmonic_labels(snap)
         ch = snap.chord
+        recent = self._chord_history.recent_chords()
         new_chord = (
-            not ch.is_silent and ch.primary not in ("Unknown", "-")
-            and (not self._chord_history or self._chord_history[-1] != ch.primary)
+            not ch.is_silent and ch.primary not in ("Unknown", "-", tr_key("chroma.n_silent"))
+            and (not recent or recent[-1] != ch.primary)
         )
         if new_chord:
-            self._chord_history.append(ch.primary)
-        if new_chord or previous_key != snap.key.primary:
+            self._chord_history.append(float(getattr(snap, "timestamp", self._progression_clock_sec)), ch.primary)
+            self._progression_clock_sec = float(getattr(snap, "timestamp", self._progression_clock_sec)) + 0.05
+        eff_key = self._key_lock.resolve_primary(snap.key.primary)
+        if new_chord or previous_key != eff_key:
             self._render_recent_progression()
 
         tp = getattr(snap, "tempo", None)
