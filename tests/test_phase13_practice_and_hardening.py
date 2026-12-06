@@ -305,7 +305,7 @@ def test_audit2_live_separator_detects_unexpected_worker_death(tmp_path: Path) -
     cfg = AudioConfig(sample_rate=48000, channels=2, ring_buffer_seconds=10)
     rb = FixedRingBuffer(audio_config=cfg)
     rm = ResourceManager(ResourceLimits())
-    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0))
     try:
         sep = ExperimentalLiveSeparator(rb, rm, audio_config=cfg)
 
@@ -410,7 +410,7 @@ def test_phase13_headless_gui_practice_shortcut_and_hud_integration(tmp_path: Pa
         # 2. Bottom A/B loop toggle, pitch-preserving speed combo, yellow playhead cursor & Ctrl+Space
         ctrl.window._pick_recent(2.0)
         ctrl.window.ab_loop_chk.setChecked(False)
-        ctrl.window.ab_speed_combo.setCurrentIndex(0)  # 0.5x
+        ctrl.window._set_ab_speed_value(0.5)
         app.processEvents()
         assert ctrl.ab_player.loop_enabled is False
         assert ctrl.ab_player.speed == pytest.approx(0.5)

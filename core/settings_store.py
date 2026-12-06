@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 import json
 import logging
 import math
@@ -18,6 +18,7 @@ from audio.speed_trainer import SpeedTrainerConfig, clamp_speed_trainer_config
 from .config import AIConfig, ResourceLimits
 from .appearance import Appearance
 from .paths import _is_writable_dir, get_app_root
+from .shortcut_bindings import overrides_for_persist, sanitize_persisted_overrides
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,13 @@ class PersistedSettings:
     schema_version: int = 2
     appearance: Appearance = Appearance()
     progression_mode: str = "chords"
+    key_lock_enabled: bool = False
+    key_locked_label: str = ""
+    show_chord_runway_fingering: bool = True
     window_geometry: str = ""
+    fft_hi_res_display: bool = False
+    pitch_strobe_mode: bool = False
+    mixer_bass_f0_overlay: bool = False
     bottom_panel_collapsed: bool = False
     follow_default_device: bool = True
     close_behavior: str = "ask"
@@ -51,6 +58,8 @@ class PersistedSettings:
     speed_trainer_end_speed: float = 1.0
     speed_trainer_step_count: int = 5
     speed_trainer_loops_per_step: int = 3
+    fft_freq_scale_mode: str = "hz_log"
+    shortcut_bindings: dict[str, str] = field(default_factory=dict)
 
 
 def default_settings_path() -> Path:
@@ -195,6 +204,15 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
     )
     raw_geom = payload.get("window_geometry", "")
     window_geometry = str(raw_geom).strip() if isinstance(raw_geom, str) else ""
+    fft_hi_res_display = bool(payload.get("fft_hi_res_display", False)) if isinstance(
+        payload.get("fft_hi_res_display", False), bool
+    ) else False
+    pitch_strobe_mode = bool(payload.get("pitch_strobe_mode", False)) if isinstance(
+        payload.get("pitch_strobe_mode", False), bool
+    ) else False
+    mixer_bass_f0_overlay = bool(payload.get("mixer_bass_f0_overlay", False)) if isinstance(
+        payload.get("mixer_bass_f0_overlay", False), bool
+    ) else False
     bottom_collapsed = bool(payload.get("bottom_panel_collapsed", False))
     raw_follow = payload.get("follow_default_device", True)
     follow_default_device = bool(raw_follow) if isinstance(raw_follow, bool) else True
@@ -221,6 +239,15 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         step_count=payload.get("speed_trainer_step_count", 5),
         loops_per_step=payload.get("speed_trainer_loops_per_step", 3),
     )
+    raw_key_lock = payload.get("key_lock_enabled", False)
+    key_lock_enabled = bool(raw_key_lock) if isinstance(raw_key_lock, bool) else False
+    raw_locked = payload.get("key_locked_label", "")
+    key_locked_label = str(raw_locked).strip() if isinstance(raw_locked, str) else ""
+    raw_finger = payload.get("show_chord_runway_fingering", True)
+    show_chord_runway_fingering = bool(raw_finger) if isinstance(raw_finger, bool) else True
+    raw_fft_scale = payload.get("fft_freq_scale_mode", "hz_log")
+    fft_freq_scale_mode = "midi_log" if str(raw_fft_scale).strip().lower() == "midi_log" else "hz_log"
+    shortcut_bindings = sanitize_persisted_overrides(payload.get("shortcut_bindings"))
     return PersistedSettings(
         resource_limits=limits,
         ai_config=ai_cfg,
@@ -228,7 +255,13 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         midi_python_executable=midi_python,
         appearance=Appearance.from_mapping(payload.get("appearance")),
         progression_mode=_progression_mode(payload.get("progression_mode")),
+        key_lock_enabled=key_lock_enabled,
+        key_locked_label=key_locked_label,
+        show_chord_runway_fingering=show_chord_runway_fingering,
         window_geometry=window_geometry,
+        fft_hi_res_display=fft_hi_res_display,
+        pitch_strobe_mode=pitch_strobe_mode,
+        mixer_bass_f0_overlay=mixer_bass_f0_overlay,
         bottom_panel_collapsed=bottom_collapsed,
         follow_default_device=follow_default_device,
         close_behavior=close_behavior,
@@ -242,6 +275,8 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         speed_trainer_end_speed=trainer.end_speed,
         speed_trainer_step_count=trainer.step_count,
         speed_trainer_loops_per_step=trainer.loops_per_step,
+        fft_freq_scale_mode=fft_freq_scale_mode,
+        shortcut_bindings=shortcut_bindings,
         **practice,
     )
 
@@ -271,6 +306,7 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         step_count=settings.speed_trainer_step_count,
         loops_per_step=settings.speed_trainer_loops_per_step,
     )
+    shortcut_bindings = overrides_for_persist(getattr(settings, "shortcut_bindings", None) or {})
     payload = {
         "schema_version": int(settings.schema_version),
         "resource_limits": asdict(settings.resource_limits),
@@ -279,7 +315,13 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "midi_python_executable": str(settings.midi_python_executable or "").strip(),
         "appearance": asdict(settings.appearance),
         "progression_mode": _progression_mode(settings.progression_mode),
+        "key_lock_enabled": bool(getattr(settings, "key_lock_enabled", False)),
+        "key_locked_label": str(getattr(settings, "key_locked_label", "") or "").strip(),
+        "show_chord_runway_fingering": bool(getattr(settings, "show_chord_runway_fingering", True)),
         "window_geometry": str(getattr(settings, "window_geometry", "") or "").strip(),
+        "fft_hi_res_display": bool(getattr(settings, "fft_hi_res_display", False)),
+        "pitch_strobe_mode": bool(getattr(settings, "pitch_strobe_mode", False)),
+        "mixer_bass_f0_overlay": bool(getattr(settings, "mixer_bass_f0_overlay", False)),
         "bottom_panel_collapsed": bool(getattr(settings, "bottom_panel_collapsed", False)),
         "follow_default_device": bool(getattr(settings, "follow_default_device", True)),
         "close_behavior": close_behavior,
@@ -293,8 +335,15 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "speed_trainer_end_speed": trainer.end_speed,
         "speed_trainer_step_count": trainer.step_count,
         "speed_trainer_loops_per_step": trainer.loops_per_step,
+        "fft_freq_scale_mode": (
+            "midi_log"
+            if str(getattr(settings, "fft_freq_scale_mode", "hz_log") or "hz_log").strip().lower() == "midi_log"
+            else "hz_log"
+        ),
         **practice,
     }
+    if shortcut_bindings:
+        payload["shortcut_bindings"] = shortcut_bindings
     tmp_path: Optional[Path] = None
     try:
         with tempfile.NamedTemporaryFile(

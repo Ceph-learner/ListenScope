@@ -1,4 +1,4 @@
-"""CPU chord candidate matcher (12 Major, 12 Minor, N / Unknown) with temporal smoothing."""
+"""CPU chord template matcher (12 major + 12 minor) with causal fixed-lag Viterbi smoothing."""
 
 from __future__ import annotations
 
@@ -274,8 +274,140 @@ def _split_chord_root_quality(symbol: str) -> tuple[int | None, str]:
     return None, ""
 
 
+def beat_synchronous_chroma(
+    chroma_frames: np.ndarray,
+    beat_times_sec: np.ndarray,
+    frame_hz: float,
+) -> np.ndarray:
+    """Average chroma rows between consecutive beat markers (leading segment starts at t=0)."""
+    frames = np.asarray(chroma_frames, dtype=np.float32)
+    if frames.ndim != 2 or frames.shape[1] != 12:
+        raise ValueError("chroma_frames must have shape (n_frames, 12)")
+    beats = np.asarray(beat_times_sec, dtype=np.float64).reshape(-1)
+    if beats.size == 0:
+        return np.zeros((0, 12), dtype=np.float32)
+    hz = float(frame_hz)
+    if hz <= 0.0 or not np.isfinite(hz):
+        raise ValueError("frame_hz must be a positive finite number")
+    markers = np.concatenate(([0.0], np.sort(beats)))
+    n_frames = int(frames.shape[0])
+    out: list[np.ndarray] = []
+    for i in range(1, markers.shape[0]):
+        i0 = max(0, min(n_frames, int(np.floor(float(markers[i - 1]) * hz))))
+        i1 = max(i0 + 1, min(n_frames, int(np.ceil(float(markers[i]) * hz))))
+        if i0 >= n_frames:
+            out.append(np.zeros(12, dtype=np.float32))
+        else:
+            out.append(np.mean(frames[i0:i1], axis=0).astype(np.float32))
+    if not out:
+        return np.zeros((0, 12), dtype=np.float32)
+    return np.stack(out, axis=0)
+
+
+def _is_fifth_or_relative(name_a: str, name_b: str) -> bool:
+    root_a, qual_a = _split_chord_root_quality(name_a)
+    root_b, qual_b = _split_chord_root_quality(name_b)
+    if root_a is None or root_b is None:
+        return False
+    d = (root_b - root_a) % 12
+    if d in (5, 7):
+        return True
+    if qual_a == "" and qual_b == "m" and root_b == (root_a + 9) % 12:
+        return True
+    if qual_a == "m" and qual_b == "" and root_b == (root_a + 3) % 12:
+        return True
+    return False
+
+
+def _build_transition_log_matrix(names: list[str], *, ema_alpha: float) -> np.ndarray:
+    """Row-stochastic transition matrix in log domain (chord indices + trailing N state)."""
+    n_chords = len(names)
+    n_states = n_chords + 1
+    n_idx = n_chords
+    p_self = float(np.clip(0.94 - 0.22 * ema_alpha, 0.72, 0.94))
+    p_fifth = 0.06
+    p_to_n = 0.02
+    p_n_self = 0.90
+    p_n_out = (1.0 - p_n_self) / max(1, n_chords)
+
+    mat = np.zeros((n_states, n_states), dtype=np.float64)
+    for i, na in enumerate(names):
+        probs = np.full(n_states, 1e-8, dtype=np.float64)
+        probs[i] = p_self
+        probs[n_idx] = p_to_n
+        for j, nb in enumerate(names):
+            if i != j and _is_fifth_or_relative(na, nb):
+                probs[j] = p_fifth
+        tail = 1.0 - float(np.sum(probs))
+        other_idx = [j for j in range(n_chords) if j != i and probs[j] <= 1e-7]
+        if other_idx and tail > 0.0:
+            share = tail / float(len(other_idx))
+            for j in other_idx:
+                probs[j] = share
+        probs /= float(np.sum(probs))
+        mat[i] = probs
+    mat[n_idx, :n_chords] = p_n_out
+    mat[n_idx, n_idx] = p_n_self
+    mat[n_idx] /= float(np.sum(mat[n_idx]))
+    return np.log(np.maximum(mat, 1e-12))
+
+
+def _viterbi_last_state(emission_scores: np.ndarray, trans_log: np.ndarray) -> int:
+    """MAP state at the newest frame along the best-scoring path through the lag buffer."""
+    emit = np.asarray(emission_scores, dtype=np.float64)
+    if emit.ndim != 2:
+        raise ValueError("emission_scores must be 2-D")
+    t_len, n_states = emit.shape
+    if t_len == 1:
+        return int(np.argmax(emit[0]))
+
+    emit_log = np.log(np.maximum(emit, 1e-12))
+    trans = np.asarray(trans_log, dtype=np.float64)
+    dp = emit_log[0].copy()
+    backptr = np.zeros((t_len, n_states), dtype=np.int32)
+
+    for t in range(1, t_len):
+        scores = dp[:, None] + trans
+        backptr[t] = np.argmax(scores, axis=0).astype(np.int32)
+        dp = np.max(scores, axis=0) + emit_log[t]
+
+    last_t = t_len - 1
+    path = np.zeros(t_len, dtype=np.int32)
+    path[last_t] = int(np.argmax(dp))
+    for t in range(last_t - 1, -1, -1):
+        path[t] = backptr[t + 1, path[t + 1]]
+    return int(path[last_t])
+
+
+def _apply_inversion_disambiguation(
+    vec: np.ndarray,
+    scores: np.ndarray,
+    names: list[str],
+    name_to_idx: dict[str, int],
+    best_idx: int,
+) -> tuple[int, int, float, float]:
+    order = np.argsort(scores)[::-1]
+    second_idx = int(order[1]) if order.shape[0] > 1 else best_idx
+    best_score = float(scores[best_idx])
+    second_score = float(scores[second_idx])
+    best_root, best_quality = _split_chord_root_quality(names[best_idx])
+    if best_root is not None and best_quality == "m":
+        maj_root = (best_root - 4) % 12
+        maj_idx = name_to_idx.get(PITCH_CLASSES[maj_root])
+        if (
+            maj_idx is not None
+            and float(vec[maj_root]) > float(vec[(best_root + 7) % 12])
+            and float(scores[maj_idx]) >= best_score - 0.08
+        ):
+            second_idx = best_idx
+            second_score = best_score
+            best_idx = maj_idx
+            best_score = float(scores[maj_idx])
+    return best_idx, second_idx, best_score, second_score
+
+
 class ChordDetector:
-    """Template-based chord estimator with EMA smoothing, silence gating, and Unknown fallback."""
+    """Template chord estimator with fixed-lag Viterbi smoothing, silence gating, and Unknown fallback."""
 
     def __init__(
         self,
@@ -298,11 +430,14 @@ class ChordDetector:
         self._ema_alpha = ema_alpha
         self._min_correlation = min_correlation
         self._min_margin_for_high = min_margin_for_high
-        self._smoothed_chroma: np.ndarray | None = None
+        self._trans_log = _build_transition_log_matrix(self._names, ema_alpha=ema_alpha)
+        self._n_state = len(self._names) + 1
+        self._score_buffer: list[np.ndarray] = []
+        self._lag_frames = 6
         self._smoothed_bass: np.ndarray | None = None
 
     def reset(self) -> None:
-        self._smoothed_chroma = None
+        self._score_buffer.clear()
         self._smoothed_bass = None
 
     def update(
@@ -319,9 +454,8 @@ class ChordDetector:
             or not np.all(np.isfinite(arr))
             or float(np.linalg.norm(arr)) < 1e-6
         ):
-            # Decay smoother slightly on silence or invalid frames so stale chords do not linger
-            if self._smoothed_chroma is not None:
-                self._smoothed_chroma *= 0.5
+            if self._score_buffer:
+                self._score_buffer = [row * 0.5 for row in self._score_buffer[-(self._lag_frames // 2) :]]
             if self._smoothed_bass is not None:
                 self._smoothed_bass *= 0.5
             return ChordEstimate(
@@ -333,12 +467,9 @@ class ChordDetector:
                 is_silent=True,
             )
 
-        if self._smoothed_chroma is None:
-            self._smoothed_chroma = arr.copy()
-        else:
-            self._smoothed_chroma = (
-                self._ema_alpha * arr + (1.0 - self._ema_alpha) * self._smoothed_chroma
-            ).astype(np.float32)
+        norm = float(np.linalg.norm(arr))
+        vec = arr / max(norm, 1e-9)
+        raw_scores = (self._templates @ vec) + self._score_bias
 
         if bass_chroma is not None:
             bass_arr = np.asarray(bass_chroma, dtype=np.float32)
@@ -350,29 +481,46 @@ class ChordDetector:
                         self._ema_alpha * bass_arr + (1.0 - self._ema_alpha) * self._smoothed_bass
                     ).astype(np.float32)
 
-        norm = float(np.linalg.norm(self._smoothed_chroma))
-        vec = self._smoothed_chroma / max(norm, 1e-9)
-        scores = (self._templates @ vec) + self._score_bias
-        order = np.argsort(scores)[::-1]
-        best_idx, second_idx = int(order[0]), int(order[1])
-        best_score = float(scores[best_idx])
-        second_score = float(scores[second_idx])
+        chord_emit = np.clip(raw_scores.astype(np.float64), 0.0, 1.0)
+        n_emit = float(np.clip(1.0 - np.max(chord_emit) - 0.08 * norm, 1e-6, 1.0))
+        frame_emit = np.concatenate((chord_emit, np.array([n_emit], dtype=np.float64)))
+        self._score_buffer.append(frame_emit.astype(np.float32))
+        if len(self._score_buffer) > self._lag_frames:
+            self._score_buffer.pop(0)
 
-        # Disambiguate first-inversion major triad (e.g. C/E) vs relative minor (Em)
-        # when the bass's 2nd/3rd harmonics inflate the 3rd/7th pitch classes.
-        best_root, best_quality = _split_chord_root_quality(self._names[best_idx])
-        if best_root is not None and best_quality == "m":
-            maj_root = (best_root - 4) % 12
-            maj_idx = self._name_to_idx.get(PITCH_CLASSES[maj_root])
-            if (
-                maj_idx is not None
-                and float(vec[maj_root]) > float(vec[(best_root + 7) % 12])
-                and float(scores[maj_idx]) >= best_score - 0.08
-            ):
-                second_idx = best_idx
-                second_score = best_score
-                best_idx = maj_idx
-                best_score = float(scores[maj_idx])
+        emit_stack = np.stack(self._score_buffer, axis=0)
+        n_chords = len(self._names)
+        last_chord_emit = emit_stack[-1, :n_chords]
+        local_idx = int(np.argmax(last_chord_emit))
+        local_score = float(last_chord_emit[local_idx])
+        if emit_stack.shape[0] == 1:
+            hmm_idx = local_idx
+        else:
+            hmm_idx = _viterbi_last_state(emit_stack, self._trans_log)
+            if hmm_idx < n_chords and local_score >= self._min_correlation:
+                hmm_score = float(last_chord_emit[hmm_idx])
+                if local_idx != hmm_idx and (
+                    local_score >= 0.72 or local_score - hmm_score >= 0.08
+                ):
+                    hmm_idx = local_idx
+            elif hmm_idx >= n_chords and local_score >= self._min_correlation:
+                hmm_idx = local_idx
+
+        if hmm_idx == self._n_state - 1:
+            return ChordEstimate(
+                primary="N (静音)",
+                secondary="-",
+                stability="Silent",
+                correlation=0.0,
+                margin=0.0,
+                is_silent=True,
+            )
+
+        scores = raw_scores
+        best_idx = hmm_idx
+        best_idx, second_idx, best_score, second_score = _apply_inversion_disambiguation(
+            vec, scores, self._names, self._name_to_idx, best_idx
+        )
 
         margin = best_score - second_score
 

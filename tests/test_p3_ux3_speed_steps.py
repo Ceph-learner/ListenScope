@@ -59,7 +59,8 @@ def _grab_trainer_strip(win: QtWidgets.QWidget, *, pad: int = 12) -> QtGui.QPixm
         win.speed_trainer_steps_spin,
         win.speed_trainer_loops_spin,
         win.speed_trainer_status_lbl,
-        win.ab_speed_combo,
+        win.ab_speed_slider,
+        win.ab_speed_value_lbl,
     ]
     def _rect_in_win(w: QtWidgets.QWidget) -> QtCore.QRect:
         origin = w.mapTo(win, QtCore.QPoint(0, 0))
@@ -95,7 +96,8 @@ def _prepare_window_for_trainer_shots(win: QtWidgets.QWidget) -> None:
         win.speed_trainer_steps_spin,
         win.speed_trainer_loops_spin,
         win.speed_trainer_status_lbl,
-        win.ab_speed_combo,
+        win.ab_speed_slider,
+        win.ab_speed_value_lbl,
     ):
         w.setVisible(True)
 

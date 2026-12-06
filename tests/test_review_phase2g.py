@@ -146,7 +146,15 @@ def test_g1_ast_static_chinese_strings_covered_by_i18n() -> None:
     targets: list[Path] = [REPO_ROOT / "main.py"]
     for folder in ("ui", "core"):
         for p in sorted((REPO_ROOT / folder).rglob("*.py")):
-            if p.name in ("i18n.py", "i18n_catalog.py", "i18n_catalog_p2g.py", "system_probe.py"):
+            if p.name in (
+                "i18n.py",
+                "i18n_catalog.py",
+                "i18n_catalog_p2g.py",
+                "i18n_named_keys_batch1.py",
+                "i18n_named_keys_batch2.py",
+                "i18n_named_keys_batch3.py",
+                "system_probe.py",
+            ):
                 continue
             targets.append(p)
 

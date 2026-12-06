@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 
 
 @dataclass
@@ -24,15 +25,15 @@ def clamp_speed_trainer_config(
 ) -> SpeedTrainerConfig:
     try:
         lo = float(start_speed)
-        if not (lo == lo):  # NaN
+        if not math.isfinite(lo):
             lo = 0.6
-    except Exception:
+    except (TypeError, ValueError):
         lo = 0.6
     try:
         hi = float(end_speed)
-        if not (hi == hi):
+        if not math.isfinite(hi):
             hi = 1.0
-    except Exception:
+    except (TypeError, ValueError):
         hi = 1.0
     lo = round(max(0.5, min(1.25, lo)), 3)
     hi = round(max(0.5, min(1.25, hi)), 3)
@@ -40,12 +41,12 @@ def clamp_speed_trainer_config(
         lo, hi = hi, lo
     try:
         steps = int(step_count)
-    except Exception:
+    except (TypeError, ValueError):
         steps = 5
     steps = max(1, min(32, steps))
     try:
         loops = int(loops_per_step)
-    except Exception:
+    except (TypeError, ValueError):
         loops = 3
     loops = max(1, min(99, loops))
     on = bool(enabled) if isinstance(enabled, bool) else False
