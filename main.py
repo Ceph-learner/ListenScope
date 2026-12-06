@@ -448,6 +448,11 @@ class ListenScopeController:
             enabled=bool(getattr(saved_settings, "show_chord_runway_fingering", True)),
         )
         self.window.mixer_widget.set_transpose_semitones(saved_settings.transpose_semitones)
+        self.window.spectrum_widget.set_hi_res_fft_display(saved_settings.fft_hi_res_display)
+        self.analysis_worker.set_fft_hi_res_display(saved_settings.fft_hi_res_display)
+        self.window.chroma_widget.strobe_mode_btn.setChecked(saved_settings.pitch_strobe_mode)
+        self.window.chroma_widget.tuning_bar.set_strobe_mode(saved_settings.pitch_strobe_mode)
+        self.window.mixer_widget.set_bass_f0_overlay_enabled(saved_settings.mixer_bass_f0_overlay)
         self.window.chroma_widget.sync_auto_reset_ui(enabled=self._auto_reset_on_track_change)
         self.window.chroma_widget.configure_chord_practice(
             preview_player=self.chord_preview,
@@ -649,6 +654,7 @@ class ListenScopeController:
         w.chroma_widget.metronome_count_in_toggled.connect(self._on_metronome_count_in_toggled)
         w.chroma_widget.metronome_volume_changed.connect(self._on_metronome_volume_changed)
         w.chroma_widget.transpose_semitones_changed.connect(self._on_transpose_semitones_changed)
+        w.spectrum_widget.hi_res_fft_toggled.connect(self._on_fft_hi_res_toggled)
         w.chroma_widget.key_lock_changed.connect(self._on_key_lock_settings_changed)
         w.chroma_widget.key_locked_label_changed.connect(self._on_key_lock_settings_changed)
         w.chroma_widget.show_runway_fingering_changed.connect(self._on_key_lock_settings_changed)
@@ -1286,6 +1292,9 @@ class ListenScopeController:
     def _on_transpose_semitones_changed(self, semitones: int) -> None:
         self.window.mixer_widget.set_transpose_semitones(int(semitones))
         self._practice_dirty = True
+
+    def _on_fft_hi_res_toggled(self, enabled: bool) -> None:
+        self.analysis_worker.set_fft_hi_res_display(bool(enabled))
 
     def _on_progression_mode_changed(self, _mode: str) -> None:
         self._practice_dirty = True
@@ -2240,6 +2249,9 @@ class ListenScopeController:
             key_locked_label=self.window.chroma_widget.key_locked_label,
             show_chord_runway_fingering=self.window.chroma_widget.show_runway_fingering,
             window_geometry=bytes(self.window.saveGeometry().toBase64()).decode("ascii"),
+            fft_hi_res_display=bool(self.window.spectrum_widget._hi_res_fft_btn.isChecked()),
+            pitch_strobe_mode=bool(self.window.chroma_widget.strobe_mode_btn.isChecked()),
+            mixer_bass_f0_overlay=bool(self.window.mixer_widget._bass_f0_overlay_enabled),
             close_behavior=str(getattr(self.window, "close_behavior", "ask") or "ask"),
             auto_check_updates=bool(getattr(self.window, "auto_check_updates", True)),
             include_prerelease_updates=bool(getattr(self.window, "include_prerelease_updates", False)),

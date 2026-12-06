@@ -701,4 +701,34 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
         'ko': '내보낼 코드 타임라인 구간이 없습니다.',
         'ja': '書き出せるコードタイムライン区間がありません。',
     },
+    'spectrum.hi_res_fft_tip': {
+        'zh': '低频高精度 FFT 显示（8192 点，仅 CH-02 频谱；实时捕获仍用默认 4096 点分析）。',
+        'en': 'Low-frequency precision FFT display (8192 points, CH-02 spectrum only; live capture still uses the default 4096-point analysis).',
+        'ko': '저주파 고정밀 FFT 표시(8192 포인트, CH-02 스펙트럼만). 실시간 캡처는 기본 4096 포인트 분석을 그대로 사용합니다.',
+        'ja': '低域高精細 FFT 表示（8192 点、CH-02 スペクトルのみ）。ライブキャプチャの分析は既定の 4096 点のままです。',
+    },
+    'chroma.strobe_mode': {
+        'zh': '频闪',
+        'en': 'Strobe',
+        'ko': '스트로브',
+        'ja': 'ストロボ',
+    },
+    'chroma.strobe_mode_tip': {
+        'zh': '频闪音准条：偏低向左滚动、偏高向右滚动，准音（±5 音分）静止；保留右侧音分读数。',
+        'en': 'Strobe tuning bar: flat scrolls left, sharp scrolls right, in tune (±5 cents) stays still; cents readout on the right is kept.',
+        'ko': '스트로브 조율 바: 낮으면 왼쪽, 높으면 오른쪽, 준음(±5센트)은 정지; 오른쪽 센트 표시 유지.',
+        'ja': 'ストロボ音準バー：低いと左へ、高いと右へ、準音（±5セント）は静止。右のセント表示は維持。',
+    },
+    'mixer.bass_f0_overlay': {
+        'zh': '叠加 Bass YIN F0',
+        'en': 'Bass YIN F0 Overlay',
+        'ko': 'Bass YIN F0 오버레이',
+        'ja': 'Bass YIN F0 オーバーレイ',
+    },
+    'mixer.bass_f0_overlay_tip': {
+        'zh': '在钢琴卷帘上叠加贝斯 YIN 基频曲线；无声/未发声帧留空不断线。',
+        'en': 'Overlay bass YIN F0 on the piano roll; silent/unvoiced frames are gaps, not a line through silence.',
+        'ko': '피아노 롤에 베이스 YIN 기본 주파수 곡선을 겹칩니다. 무성/미발성 프레임은 선으로 연결하지 않습니다.',
+        'ja': 'ピアノロールにベース YIN 基本周波数曲線を重ねます。無音/未発声フレームは欠落のまま、つなぎ線は引きません。',
+    },
 }

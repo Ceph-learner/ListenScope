@@ -1,8 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-5-chord-runway-8c27`（同步合并 `main` @ `69c7b04`；Issue #81 可编辑和弦时间轴、调性锁定、实时和弦跑道与轨迹导出）
+- **当前分支与基线**：`cursor/p3-ux-8-visuals-8c27`（同步合并 `main` @ `0c71ff2`；Issue #84 贝斯 YIN F0 叠加、频闪音准条与 8192 显示 FFT）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #84，P3-UX-8）
+
+- **功能**：混音页钢琴卷帘支持叠加贝斯 YIN `f0_track`（保留 `#136` pYIN 离线分析，无声帧断开，视口联合包裹 MIDI/时间范围）；色度页音准条增加「频闪」模式；频谱页增加显示用「8192 FFT」开关（捕获分析保持 4096）。新增可选 `schema_version` 2 字段及四语命名键。
 
 ## 本轮已完成内容（Issue #81，P3-UX-5）
 

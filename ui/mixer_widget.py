@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from analysis.chord_runway import apply_timeline_corrections, export_timeline_chords_midi
 from analysis.chords import format_key_display
 from analysis.chroma import PITCH_CLASSES
+from analysis.yin import f0_overlay_plot_arrays
 from analysis.drum_midi import export_drum_midi
 from audio.playback import BASS_MONITOR_BOOST_DB, StemMixerEngine
 from core.appearance import Appearance
@@ -240,6 +241,8 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._rows: dict[str, _StemTrackRow] = {}
         self._stem_paths: dict[str, str] = {}
         self._piano_roll_item: Optional[pg.BarGraphItem] = None
+        self._bass_f0_curve: Optional[pg.PlotDataItem] = None
+        self._bass_f0_overlay_enabled: bool = False
         self._chord_segments: list[ChordTimelineSegment] = []
         self._chord_corrections: dict[float, str] = {}
         self._midi_notes: list[MidiNoteCandidate] = []
@@ -700,8 +703,13 @@ class StemMixerWidget(QtWidgets.QWidget):
         bind_tr(self.pr_stem_hint_lbl, "mixer.run_ai_separation_first_or_go_to_midi_notes_and_clic", setter="setText")
         self.pr_stem_hint_lbl.setWordWrap(True)
         self.pr_stem_hint_lbl.setObjectName("chromaCaption")
+        self.pr_bass_f0_chk = QtWidgets.QCheckBox()
+        bind_tr(self.pr_bass_f0_chk, "mixer.bass_f0_overlay", setter="setText")
+        bind_tr(self.pr_bass_f0_chk, "mixer.bass_f0_overlay_tip", setter="setToolTip")
+        self.pr_bass_f0_chk.toggled.connect(self._on_bass_f0_overlay_toggled)
         pr_actions.addWidget(self.pr_stem_combo)
         pr_actions.addWidget(self.pr_transcribe_btn)
+        pr_actions.addWidget(self.pr_bass_f0_chk)
         pr_actions.addWidget(self.pr_stem_hint_lbl, 1)
         pr_l.addLayout(pr_actions)
 
@@ -724,6 +732,12 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._piano_roll_cursor.setVisible(False)
         self._piano_roll_cursor.setZValue(20)
         self.piano_roll_plot.addItem(self._piano_roll_cursor)
+        self._bass_f0_curve = self.piano_roll_plot.plot(
+            pen=pg.mkPen("#7C3AED", width=1.4),
+            connect="finite",
+        )
+        self._bass_f0_curve.setZValue(18)
+        self._bass_f0_curve.setVisible(False)
         self._pr_empty_text = pg.TextItem(
             tr_key("mixer.no_midi_yet_select_a_stem_above_and_click_transcribe"),
             color="#64748B",
@@ -977,12 +991,86 @@ class StemMixerWidget(QtWidgets.QWidget):
     def include_sevenths(self) -> bool:
         return bool(self.sevenths_chk.isChecked())
 
+    def set_bass_f0_overlay_enabled(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if self._bass_f0_overlay_enabled == enabled:
+            return
+        self._bass_f0_overlay_enabled = enabled
+        self.pr_bass_f0_chk.blockSignals(True)
+        self.pr_bass_f0_chk.setChecked(enabled)
+        self.pr_bass_f0_chk.blockSignals(False)
+        self._refresh_bass_f0_overlay()
+
+    def _on_bass_f0_overlay_toggled(self, checked: bool) -> None:
+        self._bass_f0_overlay_enabled = bool(checked)
+        self._refresh_bass_f0_overlay()
+
+    def _bass_f0_overlay_series_arrays(self) -> tuple[np.ndarray, np.ndarray]:
+        if not self._bass_f0_overlay_enabled or self._last_deep_report is None or self._last_deep_report.bass is None:
+            return np.empty(0, dtype=np.float64), np.empty(0, dtype=np.float64)
+        track = list(self._last_deep_report.bass.f0_track or [])
+        return f0_overlay_plot_arrays(track, transpose_semitones=self._transpose_semitones)
+
+    def _sync_piano_roll_view_range(self) -> None:
+        y_candidates: list[float] = []
+        x_lo = 0.0
+        x_hi = 1.0
+
+        if self._midi_notes:
+            y_candidates.extend(float(n.pitch_midi) for n in self._midi_notes)
+            max_end = max(float(n.end_sec) for n in self._midi_notes)
+            x_hi = max(x_hi, max_end + 0.5)
+            self._piano_roll_max_sec = x_hi
+
+        f0_x, f0_y = self._bass_f0_overlay_series_arrays()
+        if self._bass_f0_overlay_enabled and f0_x.size > 0:
+            finite = np.isfinite(f0_y)
+            if np.any(finite):
+                y_candidates.extend(f0_y[finite].astype(float).tolist())
+                x_lo = min(x_lo, float(np.min(f0_x[finite])))
+                x_hi = max(x_hi, float(np.max(f0_x[finite])) + 0.15)
+
+        if not y_candidates:
+            self.piano_roll_plot.setXRange(0.0, 1.0, padding=0.0)
+            self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
+            return
+
+        lo = max(0, int(np.floor(min(y_candidates))) - 2)
+        hi = min(127, int(np.ceil(max(y_candidates))) + 2)
+        self.piano_roll_plot.setYRange(lo, hi, padding=0.0)
+        ticks = [
+            (m, f"{PITCH_CLASSES[m % 12]}{(m // 12) - 1}")
+            for m in range(lo, hi + 1)
+            if m % 2 == 0 or (hi - lo) <= 16
+        ]
+        self.piano_roll_plot.getAxis("left").setTicks([ticks])
+        self.piano_roll_plot.setXRange(max(0.0, x_lo), max(1.0, x_hi), padding=0.0)
+
+    def _refresh_bass_f0_overlay(self) -> None:
+        if self._bass_f0_curve is None:
+            return
+        if not self._bass_f0_overlay_enabled or self._last_deep_report is None or self._last_deep_report.bass is None:
+            self._bass_f0_curve.setData([], [])
+            self._bass_f0_curve.setVisible(False)
+            self._sync_piano_roll_view_range()
+            return
+        xs, ys = self._bass_f0_overlay_series_arrays()
+        if xs.size == 0:
+            self._bass_f0_curve.setData([], [])
+            self._bass_f0_curve.setVisible(False)
+            self._sync_piano_roll_view_range()
+            return
+        self._bass_f0_curve.setData(xs, ys, connect="finite")
+        self._bass_f0_curve.setVisible(True)
+        self._sync_piano_roll_view_range()
+
     def set_transpose_semitones(self, semitones: int) -> None:
         self._transpose_semitones = int(semitones)
         if self._last_deep_report is not None:
             self.display_deep_analysis(self._last_deep_report)
         else:
             self.sync_playback_position()
+        self._refresh_bass_f0_overlay()
 
     def _tr_chord(self, chord: str) -> str:
         return transpose_chord_symbol(chord, self._transpose_semitones) if self._transpose_semitones != 0 else chord
@@ -1648,6 +1736,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         self._pr_empty_text.setVisible(True)
         self.piano_roll_plot.setXRange(0.0, 1.0, padding=0.0)
         self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
+        self._refresh_bass_f0_overlay()
         self.midi_table.setRowCount(0)
         self.rhythm_table.clearContents()
         self.export_drums_btn.setEnabled(False)
@@ -1866,6 +1955,7 @@ class StemMixerWidget(QtWidgets.QWidget):
         if not same_report:
             self.analysis_tabs.setCurrentIndex(0)
         self.sync_playback_position()
+        self._refresh_bass_f0_overlay()
 
     def display_midi_result(self, result: MidiTranscriptionResult) -> None:
         self._last_midi_stem_name = str(result.source_stem_name or self._last_midi_stem_name or "listenscope_stem")
@@ -1924,28 +2014,14 @@ class StemMixerWidget(QtWidgets.QWidget):
                 pen=bar_pen,
             )
             self.piano_roll_plot.addItem(self._piano_roll_item)
-
-            lo = max(0, int(np.min(pitches)) - 2)
-            hi = min(127, int(np.max(pitches)) + 2)
-            self.piano_roll_plot.setYRange(lo, hi)
-            ticks = [
-                (m, f"{PITCH_CLASSES[m % 12]}{(m // 12) - 1}")
-                for m in range(lo, hi + 1)
-                if m % 2 == 0 or (hi - lo) <= 16
-            ]
-            self.piano_roll_plot.getAxis("left").setTicks([ticks])
-            max_end = max(1.0, max(float(n.end_sec) for n in pr_notes) + 0.5)
-            self._piano_roll_max_sec = max_end
-            self.piano_roll_plot.setXRange(0.0, max_end)
             self._piano_roll_cursor.setValue(self.mixer_engine.position_sec)
             self._piano_roll_cursor.setVisible(True)
         else:
             self._piano_roll_max_sec = 0.0
             self._piano_roll_cursor.setVisible(False)
             self._pr_empty_text.setVisible(True)
-            self.piano_roll_plot.setXRange(0.0, 1.0, padding=0.0)
-            self.piano_roll_plot.setYRange(0.0, 1.0, padding=0.0)
 
+        self._sync_piano_roll_view_range()
         self.set_midi_busy(False)
         self.save_midi_btn.setEnabled(result.output_midi_path is not None and Path(result.output_midi_path).exists())
 

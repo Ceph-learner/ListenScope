@@ -90,12 +90,16 @@ class TuningCentsBar(QtWidgets.QWidget):
     COLOR_SLIGHT = "#D97706"
     COLOR_OFF = "#EF4444"
     COLOR_IDLE = "#64748B"
+    STROBE_IN_TUNE_HALF_BAND_CENTS = 5.0
+    STROBE_STRIPE_PERIOD = 5.0
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self._has_signal: bool = False
         self._cents: float = 0.0
         self._display_cents: float = 0.0
+        self._strobe_mode: bool = False
+        self._strobe_shift: float = 0.0
         self._zone: str = "idle"
         self._track_bg: str = "#E2E8F0"
         self._track_border: str = "#CBD5E1"
@@ -132,8 +136,75 @@ class TuningCentsBar(QtWidgets.QWidget):
             return
         self.update()
 
+    @staticmethod
+    def stripe_origins(
+        track_left: float,
+        track_right: float,
+        shift: float,
+        *,
+        period: float | None = None,
+        stripe_step: float | None = None,
+    ) -> list[float]:
+        """Left edges of strobe stripes visible on [track_left, track_right] (continuous across shift wrap)."""
+        period = float(period if period is not None else TuningCentsBar.STROBE_STRIPE_PERIOD)
+        stripe_step = float(stripe_step if stripe_step is not None else period)
+        if period <= 0.0 or stripe_step <= 0.0:
+            return []
+        if not math.isfinite(shift):
+            shift = 0.0
+        shift = math.fmod(float(shift), period)
+        if shift < 0.0:
+            shift += period
+        bar_w = period * 0.45
+        x0 = float(track_left) + shift - period
+        origins: list[float] = []
+        while x0 < float(track_right) + stripe_step:
+            if x0 + bar_w > float(track_left) and x0 < float(track_right):
+                origins.append(x0)
+            x0 += stripe_step
+        return origins
+
+    @staticmethod
+    def strobe_scroll_direction(
+        cents: float,
+        *,
+        deadzone: float = STROBE_IN_TUNE_HALF_BAND_CENTS,
+    ) -> int:
+        """Return -1 (flat/left), 0 (in-tune), +1 (sharp/right) for strobe scrolling."""
+        if not math.isfinite(cents):
+            return 0
+        if abs(cents) <= float(deadzone):
+            return 0
+        return -1 if cents < 0.0 else 1
+
+    @property
+    def strobe_mode(self) -> bool:
+        return self._strobe_mode
+
+    def set_strobe_mode(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if self._strobe_mode == enabled:
+            return
+        self._strobe_mode = enabled
+        if not enabled:
+            self._strobe_shift = 0.0
+        self.update()
+
+    @property
+    def strobe_shift(self) -> float:
+        return float(self._strobe_shift)
+
     def advance_frame(self, dt: float) -> None:
         """Interpolate needle position on FrameClock ticks."""
+        if self._strobe_mode and self._has_signal:
+            scroll = self.strobe_scroll_direction(self._cents)
+            if scroll != 0:
+                period = float(self.STROBE_STRIPE_PERIOD)
+                delta = scroll * 72.0 * max(0.001, float(dt))
+                self._strobe_shift = math.fmod(self._strobe_shift + delta, period)
+                if self._strobe_shift < 0.0:
+                    self._strobe_shift += period
+                self.update()
         diff = self._cents - self._display_cents
         if abs(diff) <= 0.05:
             if self._display_cents != self._cents:
@@ -257,6 +328,17 @@ class TuningCentsBar(QtWidgets.QWidget):
         p.setPen(QtGui.QPen(QtGui.QColor(self._track_border), 1.0))
         p.setBrush(QtGui.QColor(self._track_bg))
         p.drawRoundedRect(track, 3.0, 3.0)
+
+        if self._strobe_mode and self._has_signal:
+            stripe_w = float(self.STROBE_STRIPE_PERIOD)
+            col = QtGui.QColor(self.zone_color)
+            col.setAlpha(72)
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(col)
+            for x0 in self.stripe_origins(track.left(), track.right(), self._strobe_shift):
+                p.drawRect(
+                    QtCore.QRectF(x0, track.top() + 1.0, stripe_w * 0.45, max(2.0, track.height() - 2.0))
+                )
 
         # Center ±5 cents green zone (10% of -50..+50 range)
         band_w = track.width() * 0.10
@@ -514,8 +596,14 @@ tr_key("chroma.help.rhythm_body"),
         self.pitch_lbl.setObjectName("chromaSubtle")
         self.pitch_lbl.setSizePolicy(QtWidgets.QSizePolicy.Policy.Expanding, QtWidgets.QSizePolicy.Policy.Preferred)
         self.tuning_bar = TuningCentsBar()
+        self.strobe_mode_btn = QtWidgets.QPushButton()
+        bind_tr(self.strobe_mode_btn, "chroma.strobe_mode")
+        self.strobe_mode_btn.setCheckable(True)
+        bind_tr(self.strobe_mode_btn, "chroma.strobe_mode_tip", setter="setToolTip")
+        self.strobe_mode_btn.toggled.connect(self.tuning_bar.set_strobe_mode)
         pitch_row.addWidget(self.pitch_lbl, 3)
         pitch_row.addWidget(self.tuning_bar, 2)
+        pitch_row.addWidget(self.strobe_mode_btn, 0)
 
         met_row = QtWidgets.QHBoxLayout()
         met_row.setSpacing(6)
@@ -1230,6 +1318,7 @@ tr_key("chroma.help.progression_body"),
             self.bpm_stab_lbl,
             self.pitch_lbl,
             self.tuning_bar,
+            self.strobe_mode_btn,
             self.tap_tempo_btn,
             self.adopt_bpm_btn,
             self.metronome_bpm_spin,

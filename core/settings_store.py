@@ -40,6 +40,9 @@ class PersistedSettings:
     key_locked_label: str = ""
     show_chord_runway_fingering: bool = True
     window_geometry: str = ""
+    fft_hi_res_display: bool = False
+    pitch_strobe_mode: bool = False
+    mixer_bass_f0_overlay: bool = False
     bottom_panel_collapsed: bool = False
     follow_default_device: bool = True
     close_behavior: str = "ask"
@@ -194,6 +197,15 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
     )
     raw_geom = payload.get("window_geometry", "")
     window_geometry = str(raw_geom).strip() if isinstance(raw_geom, str) else ""
+    fft_hi_res_display = bool(payload.get("fft_hi_res_display", False)) if isinstance(
+        payload.get("fft_hi_res_display", False), bool
+    ) else False
+    pitch_strobe_mode = bool(payload.get("pitch_strobe_mode", False)) if isinstance(
+        payload.get("pitch_strobe_mode", False), bool
+    ) else False
+    mixer_bass_f0_overlay = bool(payload.get("mixer_bass_f0_overlay", False)) if isinstance(
+        payload.get("mixer_bass_f0_overlay", False), bool
+    ) else False
     bottom_collapsed = bool(payload.get("bottom_panel_collapsed", False))
     raw_follow = payload.get("follow_default_device", True)
     follow_default_device = bool(raw_follow) if isinstance(raw_follow, bool) else True
@@ -233,6 +245,9 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         key_locked_label=key_locked_label,
         show_chord_runway_fingering=show_chord_runway_fingering,
         window_geometry=window_geometry,
+        fft_hi_res_display=fft_hi_res_display,
+        pitch_strobe_mode=pitch_strobe_mode,
+        mixer_bass_f0_overlay=mixer_bass_f0_overlay,
         bottom_panel_collapsed=bottom_collapsed,
         follow_default_device=follow_default_device,
         close_behavior=close_behavior,
@@ -278,6 +293,9 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "key_locked_label": str(getattr(settings, "key_locked_label", "") or "").strip(),
         "show_chord_runway_fingering": bool(getattr(settings, "show_chord_runway_fingering", True)),
         "window_geometry": str(getattr(settings, "window_geometry", "") or "").strip(),
+        "fft_hi_res_display": bool(getattr(settings, "fft_hi_res_display", False)),
+        "pitch_strobe_mode": bool(getattr(settings, "pitch_strobe_mode", False)),
+        "mixer_bass_f0_overlay": bool(getattr(settings, "mixer_bass_f0_overlay", False)),
         "bottom_panel_collapsed": bool(getattr(settings, "bottom_panel_collapsed", False)),
         "follow_default_device": bool(getattr(settings, "follow_default_device", True)),
         "close_behavior": close_behavior,

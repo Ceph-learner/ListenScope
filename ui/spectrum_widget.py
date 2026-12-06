@@ -115,6 +115,7 @@ class _FftFrequencyAxis(pg.AxisItem):
 class SpectrumAnalysisWidget(QtWidgets.QWidget):
     """Lightweight GPU/CPU-friendly PyQtGraph display consuming precomputed AnalysisSnapshot only."""
 
+    hi_res_fft_toggled = QtCore.Signal(bool)
     fft_time_selection_requested = QtCore.Signal(float, float)
 
     def __init__(
@@ -166,6 +167,11 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         bind_tr(self._slope_combo, "spectrum.fft_spectrum_slope_tilt_db_oct", setter="setToolTip")
         self._slope_combo.currentIndexChanged.connect(self._on_slope_changed)
         self._header.add_right_widget(self._slope_combo)
+        self._hi_res_fft_btn = QtWidgets.QPushButton("8192 FFT")
+        self._hi_res_fft_btn.setCheckable(True)
+        bind_tr(self._hi_res_fft_btn, "spectrum.hi_res_fft_tip", setter="setToolTip")
+        self._hi_res_fft_btn.toggled.connect(self._on_hi_res_fft_toggled)
+        self._header.add_right_widget(self._hi_res_fft_btn)
         self._fft_scale_combo = QtWidgets.QComboBox()
         bind_tr(self._fft_scale_combo, "spectrum.fft_scale_tip", setter="setToolTip")
         self._fft_scale_combo.addItem("", "hz_log")
@@ -729,6 +735,22 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
 
     def _on_slope_changed(self) -> None:
         self._fft_slope_offset = None
+
+    def _on_hi_res_fft_toggled(self, checked: bool) -> None:
+        self._cached_fft_freqs = None
+        self._fft_x = None
+        self._fft_slope_offset = None
+        self._fft_ballistics = None
+        self.hi_res_fft_toggled.emit(bool(checked))
+
+    def set_hi_res_fft_display(self, enabled: bool) -> None:
+        enabled = bool(enabled)
+        if self._hi_res_fft_btn.isChecked() == enabled:
+            return
+        self._hi_res_fft_btn.blockSignals(True)
+        self._hi_res_fft_btn.setChecked(enabled)
+        self._hi_res_fft_btn.blockSignals(False)
+        self._on_hi_res_fft_toggled(enabled)
 
     def _clear_clip_latch(self) -> None:
         self._clip_latched = False
