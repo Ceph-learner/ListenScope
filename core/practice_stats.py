@@ -33,7 +33,7 @@ def _coerce_non_negative_float(value: object) -> float:
         if not math.isfinite(v) or v < 0.0:
             return 0.0
         return v
-    except Exception:
+    except (TypeError, ValueError):
         return 0.0
 
 
@@ -41,7 +41,7 @@ def _coerce_non_negative_int(value: object) -> int:
     try:
         v = int(value)
         return max(0, v)
-    except Exception:
+    except (TypeError, ValueError):
         return 0
 
 
@@ -87,7 +87,7 @@ def tick_practice_stats(
         d_prev = date.fromisoformat(prev)
         d_cur = date.fromisoformat(day)
         gap = (d_cur - d_prev).days
-    except Exception:
+    except ValueError:
         gap = 2
     if gap == 1:
         out.practice_streak_days = max(1, out.practice_streak_days) + 1

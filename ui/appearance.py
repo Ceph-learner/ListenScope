@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Callable, Optional
 
@@ -38,6 +39,8 @@ from ui.acid_style import (
     resolve_acid_variant,
 )
 
+logger = logging.getLogger(__name__)
+
 _CACHED_OS_FONTS: Optional[tuple[str, ...]] = None
 
 
@@ -64,7 +67,7 @@ def detect_system_is_dark(app: Optional[QtGui.QGuiApplication] = None) -> bool:
             if scheme == QtCore.Qt.ColorScheme.Dark:
                 return True
         except Exception:
-            pass
+            logger.debug("Qt colorScheme probe failed", exc_info=True)
     return True
 
 
@@ -680,7 +683,7 @@ def apply_plot_appearance(
     try:
         plot.hideButtons()
     except Exception:
-        pass
+        logger.debug("PyQtGraph hideButtons failed", exc_info=True)
     background, foreground, _ = appearance.effective_colors(system_is_dark=system_is_dark)
     plot.setBackground(background)
     axis_color = _blend(background, foreground, 0.78)

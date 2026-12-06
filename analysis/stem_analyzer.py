@@ -30,13 +30,24 @@ from core.models import (
     TempoEstimate,
 )
 
-from .chords import ChordDetector, transpose_chord_symbol, transpose_key_label, transpose_note_name
+from .chords import (
+    ChordDetector,
+    beat_synchronous_chroma,
+    transpose_chord_symbol,
+    transpose_key_label,
+    transpose_note_name,
+)
 from .chroma import ChromaExtractor, PITCH_CLASSES
 from .fft import SpectrumAnalyzer
 from .key_detection import KeyDetector
 from .pitch import PitchEstimator, freq_to_note_and_cents
 from .tempo import TempoEstimator
-from .yin import yin_frame_f0 as _yin_bass_frame_f0
+from .yin import (
+    pyin_merge_yin_fallback,
+    pyin_observation_from_frame,
+    pyin_viterbi_track,
+    yin_frame_f0 as _yin_bass_frame_f0,
+)
 
 CANONICAL_SR = 48000
 MAX_EVENTS_CAP = 2000
@@ -101,7 +112,7 @@ def _iter_aligned_mono_48k_frames(
             try:
                 h.close()  # type: ignore[attr-defined]
             except Exception:
-                pass
+                pass  # intentional cleanup: close audio reader
         raise
 
     if min_duration == float("inf"):
@@ -184,7 +195,7 @@ def _iter_aligned_mono_48k_frames(
                 try:
                     h.close()  # type: ignore[attr-defined]
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close audio reader
 
     return eff_duration, _generator()
 
@@ -330,7 +341,7 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         [(path, 1.0)], fft_size=fft_size, hop_size=hop_size, max_seconds=max_seconds
     )
 
-    frame_data: list[tuple[float, float, float, float]] = []
+    frame_rows: list[tuple[float, float, float, float, tuple[list[tuple[float, float]], float]]] = []
     signal_detected = False
     silence_rms = 10.0 ** (AnalysisConfig().silence_threshold_dbfs / 20.0)
     tail_len = min(fft_size, hop_size * 2)
@@ -341,7 +352,7 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
             frame = np.nan_to_num(frame, nan=0.0, posinf=0.0, neginf=0.0)
         rms = float(np.sqrt(np.mean(np.square(frame))))
         if rms < silence_rms:
-            frame_data.append((frame_start_sec, 0.0, 0.0, 0.0))
+            frame_rows.append((frame_start_sec, 0.0, 0.0, 0.0, ([], 1.0)))
             continue
         signal_detected = True
 
@@ -355,11 +366,20 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         t_onset = frame_start_sec + onset_offset_sec
 
         mag = np.abs(np.fft.rfft(frame * win)).astype(np.float32)
-        freq, conf = _yin_bass_frame_f0(frame, mag, sample_rate=CANONICAL_SR, bin_hz=bin_hz)
+        yin_freq, yin_conf = _yin_bass_frame_f0(frame, mag, sample_rate=CANONICAL_SR, bin_hz=bin_hz)
+        pyin_obs = pyin_observation_from_frame(frame, sample_rate=CANONICAL_SR)
+        frame_rows.append((t_onset, yin_freq, yin_conf, tail_rms, pyin_obs))
+
+    pyin_track = pyin_viterbi_track([obs for *_, obs in frame_rows])
+    frame_data: list[tuple[float, float, float, float]] = []
+    for idx, (t_onset, yin_freq, yin_conf, tail_rms, _) in enumerate(frame_rows):
+        pyin_freq = pyin_track[idx] if idx < len(pyin_track) else 0.0
+        freq = pyin_merge_yin_fallback(yin_freq, yin_conf, pyin_freq)
         if freq <= 0.0:
             frame_data.append((t_onset, 0.0, 0.0, tail_rms))
-            continue
-        frame_data.append((t_onset, freq, conf, tail_rms))
+        else:
+            conf = yin_conf if yin_freq > 0.0 else 0.65
+            frame_data.append((t_onset, freq, conf, tail_rms))
 
     # 3-frame median filter across adjacent voiced frames eliminates single-frame octave glitches
     raw_obs: list[tuple[float, int, float, float, float]] = []
@@ -400,6 +420,8 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         mod_detected = False
         mod_note = ""
 
+    f0_track = [(float(t), float(freq)) for t, freq, _conf, _tail in frame_data if float(freq) > 0.0]
+
     return BassAnalysisResult(
         stem_path=path,
         duration_sec=round(duration_sec, 3),
@@ -414,6 +436,7 @@ def analyze_bass_stem(bass_wav_path: Path | str, *, max_seconds: float = 120.0) 
         lowest_note_time_sec=lowest_time_sec,
         modulation_detected=mod_detected,
         modulation_note=mod_note,
+        f0_track=f0_track,
     )
 
 
@@ -698,6 +721,7 @@ def analyze_harmony_and_chords(
     segment_sec: float = 0.5,
     include_sevenths: bool = False,
     bass_root_prior: Optional[np.ndarray] = None,
+    beat_times_sec: Optional[np.ndarray] = None,
 ) -> tuple[str, float, KeyEstimate, TempoEstimate, list[ChordTimelineSegment]]:
     """Stream harmonic source(s) to extract Key, BPM, and merged ChordTimelineSegments."""
     cfg = AnalysisConfig(analysis_rate_hz=CANONICAL_SR / 1024.0)
@@ -735,6 +759,10 @@ def analyze_harmony_and_chords(
     hr_filled = 0
     last_c12 = np.zeros(12, dtype=np.float32)
     last_b12 = np.zeros(12, dtype=np.float32)
+    use_beat_sync = beat_times_sec is not None
+    hr_chromas: list[np.ndarray] = []
+    hr_basses: list[np.ndarray] = []
+    hr_silent_flags: list[bool] = []
 
     for idx, (center_sec, frame) in enumerate(frames_iter):
         if not np.all(np.isfinite(frame)):
@@ -757,6 +785,10 @@ def analyze_harmony_and_chords(
             last_c12, last_b12 = chroma_ext.extract_with_bass_from_pcm(
                 hr_view, record_history=True, is_silent=is_silent
             )
+            if use_beat_sync:
+                hr_chromas.append(last_c12.copy())
+                hr_basses.append(last_b12.copy())
+                hr_silent_flags.append(is_silent)
         c12 = np.zeros(12, dtype=np.float32) if is_silent else last_c12
         b12 = np.zeros(12, dtype=np.float32) if is_silent else last_b12
 
@@ -769,36 +801,65 @@ def analyze_harmony_and_chords(
             flux_vals.append(float(np.sum(np.maximum(0.0, mag_like - prev_mag_like))))
             prev_mag_like = mag_like.astype(np.float32, copy=True)
 
-        if bucket_count == 0:
-            bucket_start = max(0.0, center_sec - hop_sec * 0.5)
-        bucket_chromas.append(c12)
-        bucket_basses.append(b12)
-        if is_silent:
-            bucket_silent += 1
-        bucket_count += 1
+        if not use_beat_sync:
+            if bucket_count == 0:
+                bucket_start = max(0.0, center_sec - hop_sec * 0.5)
+            bucket_chromas.append(c12)
+            bucket_basses.append(b12)
+            if is_silent:
+                bucket_silent += 1
+            bucket_count += 1
 
-        if bucket_count >= win_frames:
-            mean_c = np.mean(np.stack(bucket_chromas, axis=0), axis=0)
-            mean_b = np.mean(np.stack(bucket_basses, axis=0), axis=0)
-            win_silent = bucket_silent > (bucket_count * 0.75)
-            est = chord_det.update(mean_c, is_silent=win_silent, bass_chroma=mean_b)
-            end_t = min(duration_sec, bucket_start + bucket_count * hop_sec)
-            raw_segments.append(
-                ChordTimelineSegment(
-                    start_sec=round(bucket_start, 2),
-                    end_sec=round(end_t, 2),
-                    chord=est.primary,
-                    secondary=est.secondary,
-                    correlation=round(est.correlation, 3),
-                    stability=est.stability,
+            if bucket_count >= win_frames:
+                mean_c = np.mean(np.stack(bucket_chromas, axis=0), axis=0)
+                mean_b = np.mean(np.stack(bucket_basses, axis=0), axis=0)
+                win_silent = bucket_silent > (bucket_count * 0.75)
+                est = chord_det.update(mean_c, is_silent=win_silent, bass_chroma=mean_b)
+                end_t = min(duration_sec, bucket_start + bucket_count * hop_sec)
+                raw_segments.append(
+                    ChordTimelineSegment(
+                        start_sec=round(bucket_start, 2),
+                        end_sec=round(end_t, 2),
+                        chord=est.primary,
+                        secondary=est.secondary,
+                        correlation=round(est.correlation, 3),
+                        stability=est.stability,
+                    )
                 )
-            )
-            bucket_chromas.clear()
-            bucket_basses.clear()
-            bucket_silent = 0
-            bucket_count = 0
+                bucket_chromas.clear()
+                bucket_basses.clear()
+                bucket_silent = 0
+                bucket_count = 0
 
-    if bucket_count > 0:
+    if use_beat_sync and hr_chromas:
+        frame_hz = (CANONICAL_SR / float(hop_size)) / float(hr_stride)
+        beats = np.asarray(beat_times_sec, dtype=np.float64)
+        mat_c = np.stack(hr_chromas, axis=0)
+        mat_b = np.stack(hr_basses, axis=0)
+        sync_c = beat_synchronous_chroma(mat_c, beats, frame_hz)
+        sync_b = beat_synchronous_chroma(mat_b, beats, frame_hz)
+        markers = np.concatenate(([0.0], np.sort(beats)))
+        chord_det.reset()
+        raw_segments = []
+        for i in range(sync_c.shape[0]):
+            i0 = max(0, min(len(hr_silent_flags), int(np.floor(float(markers[i]) * frame_hz))))
+            i1 = max(i0, min(len(hr_silent_flags), int(np.ceil(float(markers[i + 1]) * frame_hz))))
+            span = max(1, i1 - i0)
+            win_silent = sum(hr_silent_flags[i0:i1]) > (span * 0.75)
+            est = chord_det.update(sync_c[i], is_silent=win_silent, bass_chroma=sync_b[i])
+            end_t = min(duration_sec, float(markers[i + 1]))
+            if end_t - float(markers[i]) >= 0.05:
+                raw_segments.append(
+                    ChordTimelineSegment(
+                        start_sec=round(float(markers[i]), 2),
+                        end_sec=round(end_t, 2),
+                        chord=est.primary,
+                        secondary=est.secondary,
+                        correlation=round(est.correlation, 3),
+                        stability=est.stability,
+                    )
+                )
+    elif not use_beat_sync and bucket_count > 0:
         mean_c = np.mean(np.stack(bucket_chromas, axis=0), axis=0)
         mean_b = np.mean(np.stack(bucket_basses, axis=0), axis=0)
         win_silent = bucket_silent > (bucket_count * 0.75)

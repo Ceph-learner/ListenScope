@@ -237,7 +237,10 @@ class CaptureStatsTracker:
 
 
 class AudioCaptureBackend(ABC):
-    """Abstract base class for Phase 1+ audio capture backends."""
+    """Abstract base class for Phase 1+ audio capture backends.
+
+    Long-running capture loops should use per-run stop events (see ``core.worker_lifecycle``).
+    """
 
     def __init__(self, audio_config: Optional[AudioConfig] = None) -> None:
         self.audio_config = audio_config or AudioConfig()
