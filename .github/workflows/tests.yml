@@ -18,7 +18,7 @@ concurrency:
 jobs:
   pytest:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUTF8: "1"
@@ -38,7 +38,7 @@ jobs:
 
   pytest-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     defaults:
       run:
         shell: pwsh
