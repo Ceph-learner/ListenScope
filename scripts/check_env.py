@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.metadata
+import logging
 import importlib.util
 import json
 from pathlib import Path
@@ -12,6 +13,8 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+logger = logging.getLogger(__name__)
 
 from core.config import AudioConfig, ResourceLimits, TargetHardwareSpec
 from core.paths import find_ffmpeg_executable
@@ -31,7 +34,7 @@ def _probe_pkg_table(
                     ver = importlib.metadata.version(cand)
                     break
                 except Exception:
-                    pass
+                    logger.debug("Package version lookup failed for %s", cand, exc_info=True)
         entry: dict[str, str | bool | None] = {"installed": installed, "version": ver}
         if optional:
             entry["optional"] = True

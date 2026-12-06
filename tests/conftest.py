@@ -5,6 +5,33 @@ from pathlib import Path
 import pytest
 
 
+def _restore_zh_ui_language() -> None:
+    """Put the process language back to Chinese between tests.
+
+    ``tr_key`` follows the process language. A case that finishes in English
+    or Japanese would otherwise make the next case read the wrong copy.
+    """
+    try:
+        from core.i18n import set_current_language
+
+        set_current_language("zh")
+    except Exception:
+        return
+    try:
+        from ui.help_badge import set_help_language
+
+        set_help_language("zh")
+    except Exception:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def _ui_language_zh():
+    _restore_zh_ui_language()
+    yield
+    _restore_zh_ui_language()
+
+
 @pytest.fixture
 def external_python(tmp_path):
     env_dir = tmp_path / "worker venv"

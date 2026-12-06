@@ -193,6 +193,7 @@ class KeyEstimate:
     relation_note: str = ""
     key_signature_note: str = "注意：调性中心(Key)与调号(Key Signature)不同，关系大小调/调式混合可能共享调号"
     modulation_hint: bool = False
+    tuning_cents: float = 0.0
 
 
 @dataclass
@@ -360,6 +361,8 @@ class BassAnalysisResult:
     lowest_note_time_sec: Optional[float] = None
     modulation_detected: bool = False
     modulation_note: str = ""
+    # Voiced (time_sec, frequency_hz) samples for Bass YIN F0 overlay; unvoiced frames omitted.
+    f0_track: list[tuple[float, float]] = field(default_factory=list)
 
 
 @dataclass
