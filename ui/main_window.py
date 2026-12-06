@@ -69,6 +69,14 @@ from core.models import (
     SystemHardwareReport,
 )
 from core.paths import default_export_dir, get_bundle_root
+from core.shortcut_bindings import (
+    DEFAULT_SHORTCUT_BINDINGS,
+    bindings_for_shortcut_install,
+    effective_bindings,
+    resolve_binding_overrides,
+)
+
+_F1_HELP_KEY = DEFAULT_SHORTCUT_BINDINGS.get("help_f1", "F1")  # phase2e contract
 
 from .appearance import (
     AppearanceDialog,
@@ -113,6 +121,7 @@ from .acid_style import (
 from .mixer_widget import StemMixerWidget
 from .resource_widget import ResourceMonitorBar, ResourceStatusPanel
 from .settings_dialog import SettingsDialog
+from .shortcut_cheatsheet import ShortcutCheatsheetDialog
 from .spectrum_widget import SpectrumAnalysisWidget
 
 logger = logging.getLogger(__name__)
@@ -577,6 +586,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     ab_bookmark_delete_requested = QtCore.Signal(int)
     restart_requested = QtCore.Signal()
     close_behavior_changed = QtCore.Signal(str)
+    shortcut_bindings_changed = QtCore.Signal()
     check_updates_requested = QtCore.Signal()
 
     def __init__(
@@ -678,13 +688,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             except Exception:
                 logger.debug("styleHints colorSchemeChanged connect failed", exc_info=True)
 
-        self._play_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Space"), self)
-        self._play_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
-        self._play_shortcut.activated.connect(self.toggle_playback_requested.emit)
-        self._f1_help_shortcut = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_F1), self)
-        self._f1_help_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
-        self._f1_help_shortcut.activated.connect(self._show_focused_widget_help)
-        self._setup_practice_shortcuts()
+        self._shortcut_binding_overrides: dict[str, str] = {}
+        self._managed_shortcuts: list[QtGui.QShortcut] = []
+        self._pre_fullscreen_geometry: QtCore.QByteArray | None = None
+        self._install_text_input_guard()
 
         self._shell_frame = _MainShellFrame(self)
         self._shell_frame.setMouseTracking(True)
@@ -853,9 +860,6 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Fixed,
         )
         self.emergency_stop_btn.clicked.connect(self.emergency_stop_requested.emit)
-        self._estop_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Shift+E"), self)
-        self._estop_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
-        self._estop_shortcut.activated.connect(self.emergency_stop_requested.emit)
 
         self._shortcut_pill = QtWidgets.QLabel("")
         bind_tr(self._shortcut_pill, "main.space_shortcuts", setter="setText")
@@ -1263,6 +1267,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         finally:
             self._initializing_geometry = False
             self._has_explicit_layout = False
+        self.apply_shortcut_bindings(self._shortcut_binding_overrides)
 
     def center_on_screen(self) -> None:
         """Adapt initial window size to screen available geometry and center cleanly on the primary screen."""
@@ -2053,7 +2058,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if new_idx != idx:
             self.ab_speed_combo.setCurrentIndex(new_idx)
 
-    def _setup_practice_shortcuts(self) -> None:
+    def _install_text_input_guard(self) -> None:
         class _TextInputGuard(QtCore.QObject):
             def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
                 if event.type() == QtCore.QEvent.Type.ShortcutOverride:
@@ -2071,29 +2076,111 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if app is not None:
             app.installEventFilter(self._text_input_guard)
 
-        self._practice_shortcuts: list[QtGui.QShortcut] = []
-        bindings = [
-            ("Space", self.toggle_playback_requested.emit),
-            ("L", lambda: self.ab_loop_chk.toggle() if hasattr(self, "ab_loop_chk") else None),
-            ("[", lambda: self._nudge_ab("a", -0.5) if hasattr(self, "start_ago_spin") else None),
-            ("]", lambda: self._nudge_ab("b", +0.5) if hasattr(self, "end_ago_spin") else None),
-            ("Alt+Left", lambda: self._nudge_ab("a", -0.25) if hasattr(self, "start_ago_spin") else None),
-            ("Alt+Right", lambda: self._nudge_ab("a", +0.25) if hasattr(self, "start_ago_spin") else None),
-            ("Shift+Alt+Left", lambda: self._nudge_ab("b", -0.25) if hasattr(self, "end_ago_spin") else None),
-            ("Shift+Alt+Right", lambda: self._nudge_ab("b", +0.25) if hasattr(self, "end_ago_spin") else None),
-            ("-", lambda: self._step_ab_speed(-1)),
-            ("=", lambda: self._step_ab_speed(1)),
-            ("0", lambda: self.ab_speed_combo.setCurrentIndex(4) if hasattr(self, "ab_speed_combo") and self.ab_speed_combo.count() > 4 else None),
-            ("T", lambda: self.chroma_widget.tap_tempo_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "tap_tempo_btn") else None),
-            ("M", lambda: self.chroma_widget.metronome_standalone_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "metronome_standalone_btn") else None),
-            ("F", lambda: self.freeze_screen_btn.toggle() if hasattr(self, "freeze_screen_btn") else self.toggle_freeze_screen()),
-            ("Ctrl+B", lambda: self.ab_bookmark_save_requested.emit(self.bookmark_label_edit.text().strip()) if hasattr(self, "bookmark_label_edit") else None),
-        ]
-        for seq, slot in bindings:
-            sc = QtGui.QShortcut(QtGui.QKeySequence(seq), self)
+    def set_shortcut_binding_overrides(self, overrides: dict[str, str] | None) -> None:
+        self._shortcut_binding_overrides = dict(overrides or {})
+
+    def effective_shortcut_bindings(self) -> dict[str, str]:
+        return effective_bindings(self._shortcut_binding_overrides)
+
+    @property
+    def _practice_shortcuts(self) -> list[QtGui.QShortcut]:
+        """Backward-compatible alias for tests and diagnostics."""
+        return self._managed_shortcuts
+
+    def apply_shortcut_bindings(self, overrides: dict[str, str] | None) -> None:
+        self._shortcut_binding_overrides = resolve_binding_overrides(overrides or {})
+        eff = self.effective_shortcut_bindings()
+        install_map = bindings_for_shortcut_install(eff)
+        for sc in self._managed_shortcuts:
+            try:
+                sc.setEnabled(False)
+                sc.deleteLater()
+            except Exception:  # intentional cleanup
+                pass
+        self._managed_shortcuts.clear()
+        for action_id, seq_text in install_map.items():
+            slot = self._shortcut_handler_for_action(action_id)
+            if slot is None:
+                continue
+            sc = QtGui.QShortcut(QtGui.QKeySequence(seq_text), self)
             sc.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
             sc.activated.connect(slot)
-            self._practice_shortcuts.append(sc)
+            self._managed_shortcuts.append(sc)
+
+    def _shortcut_handler_for_action(self, action_id: str):
+        if action_id == "play_ctrl_space" or action_id == "play_space":
+            return self.toggle_playback_requested.emit
+        if action_id == "estop":
+            return self.emergency_stop_requested.emit
+        if action_id == "help_f1":
+            return self._show_focused_widget_help
+        if action_id == "cheatsheet":
+            return self._show_shortcut_cheatsheet
+        if action_id == "fullscreen":
+            return self._toggle_fullscreen_window
+        if action_id == "loop":
+            return lambda: self.ab_loop_chk.toggle() if hasattr(self, "ab_loop_chk") else None
+        if action_id == "ab_mark_a":
+            return lambda: self._nudge_ab("a", -0.5) if hasattr(self, "start_ago_spin") else None
+        if action_id == "ab_mark_b":
+            return lambda: self._nudge_ab("b", +0.5) if hasattr(self, "end_ago_spin") else None
+        if action_id == "nudge_a_minus":
+            return lambda: self._nudge_ab("a", -0.25) if hasattr(self, "start_ago_spin") else None
+        if action_id == "nudge_a_plus":
+            return lambda: self._nudge_ab("a", +0.25) if hasattr(self, "start_ago_spin") else None
+        if action_id == "nudge_b_minus":
+            return lambda: self._nudge_ab("b", -0.25) if hasattr(self, "end_ago_spin") else None
+        if action_id == "nudge_b_plus":
+            return lambda: self._nudge_ab("b", +0.25) if hasattr(self, "end_ago_spin") else None
+        if action_id == "speed_down":
+            return lambda: self._step_ab_speed(-1)
+        if action_id == "speed_up":
+            return lambda: self._step_ab_speed(1)
+        if action_id == "speed_reset":
+            return lambda: self.ab_speed_combo.setCurrentIndex(4) if hasattr(self, "ab_speed_combo") and self.ab_speed_combo.count() > 4 else None
+        if action_id == "tap_bpm":
+            return lambda: self.chroma_widget.tap_tempo_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "tap_tempo_btn") else None
+        if action_id == "metronome":
+            return lambda: self.chroma_widget.metronome_standalone_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "metronome_standalone_btn") else None
+        if action_id == "freeze":
+            return lambda: self.freeze_screen_btn.toggle() if hasattr(self, "freeze_screen_btn") else self.toggle_freeze_screen()
+        if action_id == "bookmark_save":
+            return lambda: self.ab_bookmark_save_requested.emit(self.bookmark_label_edit.text().strip()) if hasattr(self, "bookmark_label_edit") else None
+        if action_id.startswith("bookmark_jump_"):
+            try:
+                slot_n = int(action_id.rsplit("_", 1)[-1])
+            except ValueError:
+                return None
+            return lambda n=slot_n: self._jump_ab_bookmark_slot(n)
+        return None
+
+    def _jump_ab_bookmark_slot(self, one_based: int) -> None:
+        if not hasattr(self, "bookmark_combo"):
+            return
+        idx = one_based - 1
+        if idx < 0 or idx >= self.bookmark_combo.count():
+            return
+        if self.bookmark_combo.itemData(idx) is None:
+            return
+        self.bookmark_combo.setCurrentIndex(idx)
+        bid = self.bookmark_combo.itemData(idx)
+        if bid is not None:
+            self.ab_bookmark_select_requested.emit(int(bid))
+
+    def _show_shortcut_cheatsheet(self) -> None:
+        lang = get_current_language()
+        dlg = ShortcutCheatsheetDialog(self._shortcut_binding_overrides, language=lang, parent=self)
+        dlg.exec()
+
+    def _toggle_fullscreen_window(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+            if self._pre_fullscreen_geometry is not None and not self._pre_fullscreen_geometry.isEmpty():
+                self.restoreGeometry(self._pre_fullscreen_geometry)
+            self._pre_fullscreen_geometry = None
+        else:
+            self._pre_fullscreen_geometry = self.saveGeometry()
+            self.showFullScreen()
 
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
         if getattr(self, "_tearing_down", False) or not _is_qt_valid(self) or not _is_qt_valid(watched):
@@ -3529,6 +3616,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             auto_check_updates=self.auto_check_updates,
             include_prerelease_updates=self.include_prerelease_updates,
             update_mirror_prefix=self.update_mirror_prefix,
+            shortcut_bindings=self._shortcut_binding_overrides,
             acid_variant=self._acid_variant or "",
             parent=self,
         )
@@ -3559,6 +3647,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         try:
             accepted = dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted
             if accepted:
+                shortcuts_changed = dlg.updated_shortcut_bindings != self._shortcut_binding_overrides
+                if shortcuts_changed:
+                    self.apply_shortcut_bindings(dlg.updated_shortcut_bindings)
+                    self.shortcut_bindings_changed.emit()
                 close_behavior_changed = dlg.updated_close_behavior != self.close_behavior
                 if close_behavior_changed:
                     self.close_behavior = dlg.updated_close_behavior

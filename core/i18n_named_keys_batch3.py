@@ -467,4 +467,53 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
     'settings.present': {'zh': '存在', 'en': 'Present', 'ko': '있음', 'ja': 'あり'},
     'settings.absent': {'zh': '不存在', 'en': 'Absent', 'ko': '없음', 'ja': 'なし'},
     'settings.not_detected_short': {'zh': '未检测到', 'en': 'Not detected', 'ko': '미검출', 'ja': '未検出'},
+    'settings.shortcuts_title': {'zh': '快捷键', 'en': 'Shortcuts', 'ko': '단축키', 'ja': 'ショートカット'},
+    'settings.shortcuts_desc': {
+        'zh': '自定义全局快捷键并查看冲突提示',
+        'en': 'Customize global shortcuts and review binding conflicts.',
+        'ko': '전역 단축키를 사용자 지정하고 충돌 경고를 확인합니다.',
+        'ja': 'グローバルショートカットをカスタムし、競合警告を確認します。',
+    },
+    'settings.keyboard_shortcut_bindings': {
+        'zh': 'KEYBOARD // 快捷键绑定',
+        'en': 'KEYBOARD // SHORTCUT BINDINGS',
+        'ko': 'KEYBOARD // 단축키 바인딩',
+        'ja': 'KEYBOARD // ショートカット割り当て',
+    },
+    'settings.restore_default_shortcuts': {
+        'zh': '恢复默认快捷键',
+        'en': 'Restore Default Shortcuts',
+        'ko': '기본 단축키 복원',
+        'ja': '既定ショートカットに戻す',
+    },
+    'settings.shortcut_default_fmt': {
+        'zh': '默认: {default}',
+        'en': 'Default: {default}',
+        'ko': '기본: {default}',
+        'ja': '既定: {default}',
+    },
+    'settings.shortcut_conflict_prefix': {
+        'zh': '快捷键冲突：',
+        'en': 'Shortcut conflict: ',
+        'ko': '단축키 충돌: ',
+        'ja': 'ショートカット競合: ',
+    },
+    'settings.shortcut_conflict_item': {
+        'zh': '{a} 与 {b} 均绑定 {seq}',
+        'en': '{a} and {b} both use {seq}',
+        'ko': '{a}와(과) {b} 모두 {seq}에 할당됨',
+        'ja': '{a} と {b} が同じ {seq} に割り当て',
+    },
+    'settings.shortcut_conflict_title': {
+        'zh': '快捷键冲突',
+        'en': 'Shortcut Conflict',
+        'ko': '단축키 충돌',
+        'ja': 'ショートカット競合',
+    },
+    'settings.shortcut_conflict_save_blocked': {
+        'zh': '存在重复的按键绑定，请修正冲突后再保存。',
+        'en': 'Duplicate key bindings detected. Resolve conflicts before saving.',
+        'ko': '중복된 키 바인딩이 있습니다. 저장 전 충돌을 해결하세요.',
+        'ja': '重複するキー割り当てがあります。保存前に競合を解消してください。',
+    },
 }

@@ -1,8 +1,14 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-alg-6-phase-vocoder-8c27`（同步合并 `main` @ `b786bc8`；Issue #90 phase vocoder）
+- **当前分支与基线**：`cursor/p3-ux-1-shortcuts-8c27`（同步合并 `main` @ `8cbd673`；Issue #77 可自定义快捷键）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #77，P3-UX-1）
+
+- **目标**：设置页可编辑窗口快捷键并立即生效；新增 `1`–`9` 跳转 A/B 书签、保留 `F1` 焦点帮助、`Ctrl+/` 速查、`F11` 切换全屏。覆盖项写入 `settings.json` 的可选字段 `shortcut_bindings`，`schema_version` 仍为 2。对话框在冲突时拒绝保存；写入和加载只保留不冲突的覆盖，默认键被改走后可被其他动作占用。
+- **关键路径**：`core/shortcut_bindings.py`、`core/settings_store.py`、`ui/main_window.py`、`ui/settings_dialog.py`、`ui/shortcut_cheatsheet.py`、`main.py`、`tests/test_p3_ux1_shortcuts.py`、`docs/review/PHASE3_VERIFY.md`、`docs/review/screens/p3_ux1_shortcuts_light.png`、`docs/review/screens/p3_ux1_shortcuts_dark.png`
+- **已知限制**：F11 在 Windows 无边框窗口上未实测。
 
 ## 本轮已完成内容（Issue #90）
 

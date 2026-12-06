@@ -421,6 +421,9 @@ class ListenScopeController:
         self._update_result_q: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=4)
         if getattr(saved_settings, "window_geometry", ""):
             self.window.restore_saved_geometry(saved_settings.window_geometry)
+        if getattr(saved_settings, "shortcut_bindings", None):
+            self.window.set_shortcut_binding_overrides(saved_settings.shortcut_bindings)
+            self.window.apply_shortcut_bindings(saved_settings.shortcut_bindings)
         self.window.mixer_widget._open_audio_device = not self.use_mock_ai_for_demo
         self.metronome.set_bpm(saved_settings.metronome_bpm)
         self.metronome.set_beats_per_bar(saved_settings.metronome_beats_per_bar)
@@ -616,6 +619,7 @@ class ListenScopeController:
         w.settings_applied.connect(self._on_settings_applied)
         w.appearance_applied.connect(self._on_appearance_applied)
         w.close_behavior_changed.connect(self._on_close_behavior_changed)
+        w.shortcut_bindings_changed.connect(self._on_shortcut_bindings_changed)
         w.check_updates_requested.connect(lambda: self.check_for_updates(manual=True))
         w.ab_bookmark_save_requested.connect(self._on_ab_bookmark_save)
         w.ab_bookmark_select_requested.connect(self._on_ab_bookmark_select)
@@ -2138,6 +2142,7 @@ class ListenScopeController:
             update_mirror_prefix=str(getattr(self.window, "update_mirror_prefix", "") or "").strip(),
             skipped_update_version=str(getattr(self.window, "skipped_update_version", "") or "").strip(),
             last_update_check_ts=float(getattr(self.window, "last_update_check_ts", 0.0) or 0.0),
+            shortcut_bindings=dict(getattr(self.window, "_shortcut_binding_overrides", {}) or {}),
         )
 
     def check_for_updates(self, *, manual: bool = False) -> None:
@@ -2277,6 +2282,12 @@ class ListenScopeController:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except OSError as exc:
             logging.getLogger(__name__).warning("Failed to save close_behavior: %s", exc)
+
+    def _on_shortcut_bindings_changed(self) -> None:
+        try:
+            save_settings(self._build_persisted_settings(), self._settings_path)
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Failed to save shortcut_bindings: %s", exc)
 
     def _on_appearance_applied(self) -> None:
         try:

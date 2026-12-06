@@ -138,6 +138,20 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #77 P3-UX-1 可自定义快捷键（实现 → 复审 → 返修）
+
+- **任务范围**：只做 GitHub Issue #77。未改其他未结 Issue。开始时远程只有 `main` 与 Dependabot 分支，没有其他云端代理在改这些 Issue。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：在 `cursor/p3-ux-1-shortcuts-8c27` 实现设置页快捷键编辑、`1`–`9` 书签跳转、`F1`、`Ctrl+/` 速查、`F11` 全屏，以及可选字段 `shortcut_bindings`（`schema_version` 保持 2）。工具未回报用量或 Composer 耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。复审后退回两轮，Composer 按意见修改。证据提交 `e7bc31f53c0a3ee2149ebebedc823875d7bd431f`。
+- **建议采纳与误报**：
+  - 采纳：暗色截图实际仍是浅色；冲突文案未走 `translate_text`；冲突测试写成了“冲突会被保存”；`resolve_binding_overrides` 把所有默认键都占住，导致对调按键被静默丢掉。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux1_shortcuts.py`：`12 passed`。
+  - 截图像素：浅色 `(200,300)=(238,242,246)`，暗色 `(200,300)=(11,13,15)`。
+- **合并集成说明**：同步合并 `main` @ `8cbd673` 时，将设置页「快捷键」分类与控件/提示接入四语命名键体系，并补充清理路径注释。
+
 ## 2026-12-03｜Issue #90 Phase vocoder（许可证审查 + 实现）
 
 - **任务范围**：GitHub Issue #90 — 不变调变速的 phase vocoder 路径；明确拒绝 Rubber Band（GPL）。
