@@ -53,6 +53,10 @@ class PersistedSettings:
     update_mirror_prefix: str = ""
     skipped_update_version: str = ""
     last_update_check_ts: float = 0.0
+    practice_total_seconds: float = 0.0
+    practice_streak_days: int = 0
+    practice_last_local_day: str = ""
+    first_run_coach_dismissed: bool = False
     speed_trainer_enabled: bool = False
     speed_trainer_start_speed: float = 0.6
     speed_trainer_end_speed: float = 1.0
@@ -232,6 +236,22 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
             last_update_check_ts = 0.0
     except Exception:
         last_update_check_ts = 0.0
+    try:
+        practice_total_seconds = float(payload.get("practice_total_seconds", 0.0) or 0.0)
+        if not math.isfinite(practice_total_seconds) or practice_total_seconds < 0.0:
+            practice_total_seconds = 0.0
+    except (TypeError, ValueError):
+        practice_total_seconds = 0.0
+    try:
+        practice_streak_days = int(payload.get("practice_streak_days", 0) or 0)
+        if practice_streak_days < 0:
+            practice_streak_days = 0
+    except (TypeError, ValueError):
+        practice_streak_days = 0
+    raw_last_day = payload.get("practice_last_local_day", "")
+    practice_last_local_day = str(raw_last_day).strip() if isinstance(raw_last_day, str) else ""
+    raw_coach = payload.get("first_run_coach_dismissed", False)
+    first_run_coach_dismissed = bool(raw_coach) if isinstance(raw_coach, bool) else False
     trainer = clamp_speed_trainer_config(
         enabled=payload.get("speed_trainer_enabled", False),
         start_speed=payload.get("speed_trainer_start_speed", 0.6),
@@ -270,6 +290,10 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         update_mirror_prefix=update_mirror_prefix,
         skipped_update_version=skipped_update_version,
         last_update_check_ts=last_update_check_ts,
+        practice_total_seconds=practice_total_seconds,
+        practice_streak_days=practice_streak_days,
+        practice_last_local_day=practice_last_local_day,
+        first_run_coach_dismissed=first_run_coach_dismissed,
         speed_trainer_enabled=trainer.enabled,
         speed_trainer_start_speed=trainer.start_speed,
         speed_trainer_end_speed=trainer.end_speed,
@@ -330,6 +354,13 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "update_mirror_prefix": str(getattr(settings, "update_mirror_prefix", "") or "").strip(),
         "skipped_update_version": str(getattr(settings, "skipped_update_version", "") or "").strip(),
         "last_update_check_ts": float(getattr(settings, "last_update_check_ts", 0.0) or 0.0),
+        "practice_total_seconds": round(
+            max(0.0, float(getattr(settings, "practice_total_seconds", 0.0) or 0.0)),
+            3,
+        ),
+        "practice_streak_days": max(0, int(getattr(settings, "practice_streak_days", 0) or 0)),
+        "practice_last_local_day": str(getattr(settings, "practice_last_local_day", "") or "").strip(),
+        "first_run_coach_dismissed": bool(getattr(settings, "first_run_coach_dismissed", False)),
         "speed_trainer_enabled": trainer.enabled,
         "speed_trainer_start_speed": trainer.start_speed,
         "speed_trainer_end_speed": trainer.end_speed,

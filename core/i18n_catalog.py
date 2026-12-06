@@ -840,6 +840,59 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "RESET // TRACK // 트랙 리셋",
         "ja": "RESET // TRACK // 曲変更リセット",
     },
+    "首次练习引导": {
+        "en": "First-Run Practice Guide",
+        "ko": "첫 연습 안내",
+        "ja": "初回練習ガイド",
+    },
+    "① 选择音源　② 开始捕获　③ 框选最近 10 秒循环": {
+        "en": "① Choose audio source  ② Start capture  ③ Loop the last 10 seconds",
+        "ko": "① 오디오 소스 선택  ② 캡처 시작  ③ 최근 10초 구간 루프",
+        "ja": "① 音源を選択  ② キャプチャ開始  ③ 直近10秒をループ",
+    },
+    "知道了，不再显示": {
+        "en": "Got it — don’t show again",
+        "ko": "알겠습니다. 다시 표시 안 함",
+        "ja": "了解しました（再表示しない）",
+    },
+    "跟弹节拍: —": {
+        "en": "Chord follow beat: —",
+        "ko": "코드 따라치기 박: —",
+        "ja": "コード追従拍: —",
+    },
+    "当前拍跟弹反馈色：绿=高相关，琥珀=中等，红=偏低": {
+        "en": "Per-beat follow color: green = strong chroma match, amber = medium, red = weak",
+        "ko": "박별 따라치기 색: 초록=높은 일치, 호박=보통, 빨강=낮음",
+        "ja": "各拍の追従色: 緑=高相関、琥珀=中、赤=低",
+    },
+    "练习统计: 0 s · 连续 0 天": {
+        "en": "Practice stats: 0 s · streak 0 days",
+        "ko": "연습 통계: 0초 · 연속 0일",
+        "ja": "練習統計: 0秒 · 連続0日",
+    },
+    "本地累计练习时长与连续练习天数（不上传任何遥测）": {
+        "en": "Local practice time and consecutive-day streak only (no network telemetry)",
+        "ko": "로컬 누적 연습 시간·연속 일수 (외부 전송 없음)",
+        "ja": "ローカルの練習時間と連続日数（外部送信なし）",
+    },
+    "音准评分: —": {
+        "en": "Intonation score: —",
+        "ko": "음정 점수: —",
+        "ja": "音準スコア: —",
+    },
+    "音准练习评分 0–100（±10 音分以内满分；无有效音高时不显示假分数）": {
+        "en": "Practice intonation 0–100 (full score within ±10 cents; no fake score without pitch)",
+        "ko": "음정 연습 0–100 (±10센트 만점, 유효 음높이 없으면 점수 미표시)",
+        "ja": "音準練習 0–100（±10セントで満点・音高なしでは表示しない）",
+    },
+    "绿": {"en": "Green", "ko": "초록", "ja": "緑"},
+    "琥珀": {"en": "Amber", "ko": "호박", "ja": "琥珀"},
+    "红": {"en": "Red", "ko": "빨강", "ja": "赤"},
+    "跟弹节拍": {"en": "Chord follow beat", "ko": "코드 따라치기 박", "ja": "コード追従拍"},
+    "练习统计": {"en": "Practice stats", "ko": "연습 통계", "ja": "練習統計"},
+    "连续": {"en": "streak", "ko": "연속", "ja": "連続"},
+    "天": {"en": "days", "ko": "일", "ja": "日"},
+    "音准评分": {"en": "Intonation score", "ko": "음정 점수", "ja": "音準スコア"},
     "拍灯：与节拍器同步显示当前小节拍位；强拍为强调色，弱拍为次要色。节拍器停止时全部熄灭。": {
         "en": "Beat lamps mirror the metronome's position in the bar; the downbeat uses the accent color. All lamps stay dim when the metronome is idle.",
         "ko": "박등은 메트로놈의 마디 내 위치를 표시하며 강박은 강조색입니다. 메트로놈이 정지하면 모두 어둡게 표시됩니다.",
@@ -1452,6 +1505,30 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
             "en": r"| Alt: \1",
             "ko": r"| 대안: \1",
             "ja": r"| 候補: \1",
+        },
+    ),
+    (
+        re.compile(r"^跟弹节拍:\s*(.+)$"),
+        {
+            "en": r"Chord follow beat: \1",
+            "ko": r"코드 따라치기 박: \1",
+            "ja": r"コード追従拍: \1",
+        },
+    ),
+    (
+        re.compile(r"^练习统计:\s*(\d+)\s*s\s*·\s*连续\s*(\d+)\s*天$"),
+        {
+            "en": r"Practice stats: \1 s · streak \2 days",
+            "ko": r"연습 통계: \1초 · 연속 \2일",
+            "ja": r"練習統計: \1秒 · 連続\2日",
+        },
+    ),
+    (
+        re.compile(r"^音准评分:\s*(.+)$"),
+        {
+            "en": r"Intonation score: \1",
+            "ko": r"음정 점수: \1",
+            "ja": r"音準スコア: \1",
         },
     ),
     (

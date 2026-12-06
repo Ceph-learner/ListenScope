@@ -213,6 +213,55 @@ def spell_chord_tones(chord_name: str) -> str:
     return " · ".join(spelled)
 
 
+_PRACTICE_MAJ = np.array([1.0, 0, 0, 0, 0.85, 0, 0, 0.90, 0, 0, 0, 0], dtype=np.float32)
+_PRACTICE_MIN = np.array([1.0, 0, 0, 0.85, 0, 0, 0, 0.90, 0, 0, 0, 0], dtype=np.float32)
+_PRACTICE_MAJ /= np.linalg.norm(_PRACTICE_MAJ)
+_PRACTICE_MIN /= np.linalg.norm(_PRACTICE_MIN)
+
+
+def chord_follow_target_template(chord_symbol: str) -> np.ndarray | None:
+    """Return a unit 12-bin template for chord-follow scoring (does not invoke ChordDetector)."""
+    sym = str(chord_symbol or "").strip()
+    if not sym or sym in ("Unknown", "N (静音)", "-", "N"):
+        return None
+    root_idx, suffix = _split_chord_root_quality(sym)
+    if root_idx is None:
+        return None
+    norm_suffix = _normalize_chord_quality(suffix) if suffix else ""
+    if norm_suffix in ("m", "min"):
+        base = _PRACTICE_MIN
+    elif norm_suffix in ("", "maj"):
+        base = _PRACTICE_MAJ
+    else:
+        # Triad-style fallback for extended qualities during follow practice.
+        base = _PRACTICE_MAJ if "m" not in norm_suffix[:2] else _PRACTICE_MIN
+    return np.roll(base, int(root_idx)).astype(np.float32)
+
+
+def chroma_template_correlation(live_chroma_12: np.ndarray, template_12: np.ndarray) -> float:
+    live = np.asarray(live_chroma_12, dtype=np.float32)
+    tgt = np.asarray(template_12, dtype=np.float32)
+    if live.shape != (12,) or tgt.shape != (12,) or not np.all(np.isfinite(live)) or not np.all(np.isfinite(tgt)):
+        return 0.0
+    ln = float(np.linalg.norm(live))
+    tn = float(np.linalg.norm(tgt))
+    if ln < 1e-9 or tn < 1e-9:
+        return 0.0
+    return float(np.dot(live / ln, tgt / tn))
+
+
+def chord_follow_feedback_color(correlation: float) -> str:
+    """Map chroma–template correlation to green / amber / red beat feedback."""
+    c = float(correlation)
+    if not np.isfinite(c):
+        return "red"
+    if c >= 0.75:
+        return "green"
+    if c >= 0.55:
+        return "amber"
+    return "red"
+
+
 def _build_chord_templates(*, include_sevenths: bool = False) -> tuple[list[str], np.ndarray]:
     names: list[str] = []
     templates: list[np.ndarray] = []

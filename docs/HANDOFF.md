@@ -1,8 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-3-speed-steps-8c27`（同步合并 `main` @ `adbbfd0`；Issue #79 渐进提速循环训练与书签段落/颜色标记）
+- **当前分支与基线**：`cursor/p3-ux-7-practice-coach-8c27`（同步合并 `main` @ `8137d36`；Issue #83 和弦跟弹反馈、音准评分、本地练习统计与首次三步引导）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #83，P3-UX-7）
+
+- **功能**：和弦跟弹按实时 12 维色度与目标模板相关度输出绿/琥珀/红拍点反馈；频谱页增加 0–100 音准练习分（无有效音高时不显示假分数）；本地 `settings.json`（保持 `schema_version` 2）记录累计练习秒数与连续练习天数；主窗口上方增加可关闭且记忆状态的首次三步练习引导条。全部新增文案接入四语命名键并收敛异常分支。
 
 ## 本轮已完成内容（Issue #79，P3-UX-3）
 

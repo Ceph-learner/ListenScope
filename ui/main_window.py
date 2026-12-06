@@ -125,6 +125,7 @@ from .appearance import (
     set_widget_tone,
 )
 from .chroma_widget import ChromaAndHarmonyWidget
+from .first_run_coach import FirstRunCoachBanner
 from .help_badge import (
     HelpBadge,
     install_focus_animations,
@@ -627,6 +628,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     close_behavior_changed = QtCore.Signal(str)
     shortcut_bindings_changed = QtCore.Signal()
     check_updates_requested = QtCore.Signal()
+    first_run_coach_dismissed = QtCore.Signal()
 
     def __init__(
         self,
@@ -953,6 +955,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         set_widget_tone(self._notice_bar, "warn")
         set_widget_tone(self.notice_banner, "warn")
         main_layout.addWidget(self._notice_bar)
+
+        self._first_run_coach = FirstRunCoachBanner(self._shell_frame)
+        self._first_run_coach.setVisible(False)
+        self._first_run_coach_desired = False
+        self._first_run_coach.dismissed.connect(self._on_first_run_coach_dismissed)
+        main_layout.addWidget(self._first_run_coach)
 
         # 2. CENTER TABS (Slash-indexed Telemetry navigation with animated signal-lock rail)
         self.tabs = QtWidgets.QTabWidget()
@@ -2102,6 +2110,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             )
         if self._ab_more_panel.isVisible():
             self._apply_ab_more_splitter_fit()
+
+        self._sync_first_run_coach_visibility()
 
     def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:  # type: ignore[override]
         if (
@@ -3692,6 +3702,28 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self._dismissed_capture_banner = None
             self._last_capture_stats = None
             self._render_capture_status_label()
+
+    def configure_first_run_coach(self, *, visible: bool) -> None:
+        self._first_run_coach_desired = bool(visible)
+        self._sync_first_run_coach_visibility()
+
+    def _should_show_first_run_coach(self) -> bool:
+        if not getattr(self, "_first_run_coach_desired", False):
+            return False
+        h = max(1, self.height())
+        if h <= 640 or getattr(self, "_compact_window_mode", False):
+            return False
+        return True
+
+    def _sync_first_run_coach_visibility(self) -> None:
+        show = self._should_show_first_run_coach()
+        self._first_run_coach.setVisible(show)
+        if show:
+            self._first_run_coach.refresh_i18n()
+
+    def _on_first_run_coach_dismissed(self) -> None:
+        self._first_run_coach_desired = False
+        self.first_run_coach_dismissed.emit()
 
     def dismiss_banner(self) -> None:
         if hasattr(self, "_banner_auto_timer"):
