@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 import sys
 from typing import Any, Optional
+import weakref
 
 import numpy as np
 import pyqtgraph as pg
@@ -78,6 +79,42 @@ from core.shortcut_bindings import (
 )
 
 _F1_HELP_KEY = DEFAULT_SHORTCUT_BINDINGS.get("help_f1", "F1")  # phase2e contract
+
+_SHORTCUT_OVERRIDE_EVENT_TYPE = QtCore.QEvent.Type.ShortcutOverride
+_TEXT_INPUT_PASS_MODS = (
+    QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier
+)
+_TEXT_INPUT_WIDGET_TYPES = (
+    QtWidgets.QLineEdit,
+    QtWidgets.QAbstractSpinBox,
+    QtWidgets.QPlainTextEdit,
+)
+
+
+class _TextInputGuard(QtCore.QObject):
+    """Process-wide QApplication eventFilter suppressing bare shortcuts while editing text."""
+
+    def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
+        if event.type() == _SHORTCUT_OVERRIDE_EVENT_TYPE:
+            fw = QtWidgets.QApplication.focusWidget()
+            if isinstance(fw, _TEXT_INPUT_WIDGET_TYPES):
+                kev = event  # type: ignore[assignment]
+                if not (kev.modifiers() & _TEXT_INPUT_PASS_MODS):
+                    event.accept()
+                    return True
+        return False
+
+
+_TEXT_INPUT_GUARD_OWNERS: dict[int, weakref.ref[Any]] = {}
+_TEXT_INPUT_GUARD_INSTANCE: _TextInputGuard | None = None
+_TEXT_INPUT_GUARD_APP_REF: weakref.ref[QtCore.QCoreApplication] | None = None
+
+
+def _prune_text_input_guard_owners() -> None:
+    for owner_id, ref in list(_TEXT_INPUT_GUARD_OWNERS.items()):
+        owner = ref()
+        if owner is None or not _is_qt_valid(owner) or getattr(owner, "_tearing_down", False):
+            _TEXT_INPUT_GUARD_OWNERS.pop(owner_id, None)
 
 from .appearance import (
     AppearanceDialog,
@@ -2198,22 +2235,54 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._snap_sample_rate = max(1, int(sample_rate))
 
     def _install_text_input_guard(self) -> None:
-        class _TextInputGuard(QtCore.QObject):
-            def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
-                if event.type() == QtCore.QEvent.Type.ShortcutOverride:
-                    fw = QtWidgets.QApplication.focusWidget()
-                    if isinstance(fw, (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QPlainTextEdit)):
-                        kev = event  # type: ignore[assignment]
-                        mods = kev.modifiers()
-                        if not (mods & (QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier)):
-                            event.accept()
-                            return True
-                return super().eventFilter(watched, event)
-
-        self._text_input_guard = _TextInputGuard(self)
+        global _TEXT_INPUT_GUARD_INSTANCE, _TEXT_INPUT_GUARD_APP_REF
         app = QtWidgets.QApplication.instance()
-        if app is not None:
-            app.installEventFilter(self._text_input_guard)
+        if app is None or not _is_qt_valid(app):
+            self._text_input_guard = None
+            return
+        _prune_text_input_guard_owners()
+        _TEXT_INPUT_GUARD_OWNERS[id(self)] = weakref.ref(self)
+        cur_app = _TEXT_INPUT_GUARD_APP_REF() if _TEXT_INPUT_GUARD_APP_REF is not None else None
+        if (
+            _TEXT_INPUT_GUARD_INSTANCE is None
+            or not _is_qt_valid(_TEXT_INPUT_GUARD_INSTANCE)
+            or cur_app is not app
+        ):
+            if _is_qt_valid(_TEXT_INPUT_GUARD_INSTANCE) and _is_qt_valid(cur_app):
+                try:
+                    cur_app.removeEventFilter(_TEXT_INPUT_GUARD_INSTANCE)
+                except RuntimeError:
+                    pass
+                try:
+                    _TEXT_INPUT_GUARD_INSTANCE.deleteLater()
+                except RuntimeError:
+                    pass
+            _TEXT_INPUT_GUARD_INSTANCE = _TextInputGuard(app)
+            _TEXT_INPUT_GUARD_APP_REF = weakref.ref(app)
+            app.installEventFilter(_TEXT_INPUT_GUARD_INSTANCE)
+        self._text_input_guard = _TEXT_INPUT_GUARD_INSTANCE
+
+    def _uninstall_text_input_guard(self) -> None:
+        global _TEXT_INPUT_GUARD_INSTANCE, _TEXT_INPUT_GUARD_APP_REF
+        _TEXT_INPUT_GUARD_OWNERS.pop(id(self), None)
+        self._text_input_guard = None
+        _prune_text_input_guard_owners()
+        if _TEXT_INPUT_GUARD_OWNERS:
+            return
+        guard = _TEXT_INPUT_GUARD_INSTANCE
+        app = _TEXT_INPUT_GUARD_APP_REF() if _TEXT_INPUT_GUARD_APP_REF is not None else QtWidgets.QApplication.instance()
+        _TEXT_INPUT_GUARD_INSTANCE = None
+        _TEXT_INPUT_GUARD_APP_REF = None
+        if _is_qt_valid(guard):
+            if _is_qt_valid(app):
+                try:
+                    app.removeEventFilter(guard)
+                except RuntimeError:
+                    pass
+            try:
+                guard.deleteLater()
+            except RuntimeError:
+                pass
 
     def set_shortcut_binding_overrides(self, overrides: dict[str, str] | None) -> None:
         self._shortcut_binding_overrides = dict(overrides or {})
@@ -2946,6 +3015,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     w.removeEventFilter(self)
                 except RuntimeError:
                     pass
+
+        self._uninstall_text_input_guard()
 
         for anim in list(getattr(self, "__dict__", {}).values()):
             if hasattr(anim, "teardown") and callable(getattr(anim, "teardown")):
