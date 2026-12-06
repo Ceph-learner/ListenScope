@@ -53,6 +53,19 @@ class TapTempoTracker:
             return None
         return round(max(30.0, min(240.0, bpm)), 1)
 
+    def last_four_interval_spread_ms(self) -> Optional[float]:
+        """Max-min spread in ms across the last four tap intervals; None if fewer than four intervals."""
+        with self._lock:
+            if len(self._taps) < 5:
+                return None
+            pts = np.asarray(self._taps, dtype=np.float64)
+        ibis = np.diff(pts)
+        ibis = ibis[ibis > 0.05]
+        if ibis.size < 4:
+            return None
+        last4 = ibis[-4:]
+        return float((float(np.max(last4)) - float(np.min(last4))) * 1000.0)
+
 
 def _synthesize_click(
     *,
@@ -115,6 +128,7 @@ class PracticeMetronome:
         # Beat grid & active tail cursors
         self._sample_in_beat: float = 0.0
         self._beat_idx: int = 0
+        self._beat_tick: int = 0
         self._first_beat_pending: bool = True
         self._active_click: Optional[np.ndarray] = None
         self._active_pos: int = 0
@@ -158,6 +172,12 @@ class PracticeMetronome:
     def standalone_playing(self) -> bool:
         with self._lock:
             return self._standalone_playing
+
+    @property
+    def beat_tick(self) -> int:
+        """Monotonic beat counter for UI practice feedback (increments on each click)."""
+        with self._lock:
+            return int(self._beat_tick)
 
     def set_bpm(self, bpm: float) -> float:
         f = float(bpm)
@@ -233,9 +253,41 @@ class PracticeMetronome:
         with self._lock:
             self._reset_phase_locked()
 
+    def is_beat_lights_active(self) -> bool:
+        with self._lock:
+            return bool(self._standalone_playing or self._overlay_enabled)
+
+    def current_beat_index(self) -> Optional[int]:
+        """0-based beat index within the bar while standalone or overlay metronome is active."""
+        with self._lock:
+            if not (self._standalone_playing or self._overlay_enabled):
+                return None
+            beats_bar = max(1, self._beats_per_bar)
+            if self._first_beat_pending:
+                return 0
+            return int((self._beat_idx - 1) % beats_bar)
+
+    def align_downbeat(self, offset_sec: float) -> None:
+        """Schedule the next downbeat (beat 0) after ``offset_sec`` at the current BPM."""
+        with self._lock:
+            if not math.isfinite(offset_sec):
+                return
+            period_sec = 60.0 / max(1e-9, float(self._bpm))
+            off = float(offset_sec) % period_sec
+            if off < 0.0:
+                off += period_sec
+            period_samples = period_sec * float(self.sample_rate)
+            off_samples = off * float(self.sample_rate)
+            self._sample_in_beat = max(0.0, period_samples - off_samples)
+            self._beat_idx = 0
+            self._first_beat_pending = False
+            self._active_click = None
+            self._active_pos = 0
+
     def _reset_phase_locked(self) -> None:
         self._sample_in_beat = 0.0
         self._beat_idx = 0
+        self._beat_tick = 0
         self._first_beat_pending = True
         self._active_click = None
         self._active_pos = 0
@@ -269,6 +321,7 @@ class PracticeMetronome:
                     self._active_click = self._accent_click if (self._beat_idx % beats_bar == 0) else self._beat_click
                     self._active_pos = 0
                     self._beat_idx = (self._beat_idx + 1) % beats_bar
+                    self._beat_tick += 1
                     self._count_in_beats_started += 1
                 self._sample_in_beat = 0.0
                 self._first_beat_pending = False
@@ -298,6 +351,7 @@ class PracticeMetronome:
                     self._active_click = self._accent_click if (self._beat_idx % beats_bar == 0) else self._beat_click
                     self._active_pos = 0
                     self._beat_idx = (self._beat_idx + 1) % beats_bar
+                    self._beat_tick += 1
                     self._count_in_beats_started += 1
 
         np.clip(out, -1.0, 1.0, out=out)

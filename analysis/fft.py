@@ -10,6 +10,19 @@ import numpy as np
 
 from core.config import AnalysisConfig
 
+DISPLAY_HI_RES_FFT_SIZE = 8192
+
+
+def rfft_bin_width_hz(fft_size: int, sample_rate: int) -> float:
+    if fft_size < 1:
+        return float(sample_rate)
+    return float(sample_rate) / float(fft_size)
+
+
+def count_rfft_bins_below(max_hz: float, fft_size: int, sample_rate: int) -> int:
+    freqs = np.fft.rfftfreq(int(fft_size), d=1.0 / float(sample_rate))
+    return int(np.count_nonzero(freqs < float(max_hz)))
+
 
 class SpectrumAnalyzer:
     """Computes real-time FFT / log-frequency spectrum with fixed bounded history."""
@@ -36,6 +49,40 @@ class SpectrumAnalyzer:
         self._log_buf = np.zeros((self._log_cap, self.config.log_freq_bins), dtype=np.float32)
         self._log_pos = 0
         self._log_len = 0
+        self._display_hi_res = False
+        self._hi_fft_size = int(DISPLAY_HI_RES_FFT_SIZE)
+        self._hi_window = np.hanning(self._hi_fft_size).astype(np.float32)
+        self._hi_window_norm = float(np.sum(self._hi_window)) or 1.0
+        self._hi_freqs = np.fft.rfftfreq(self._hi_fft_size, d=1.0 / self.sample_rate).astype(np.float32)
+
+    @property
+    def display_hi_res(self) -> bool:
+        return bool(self._display_hi_res)
+
+    def set_display_hi_res(self, enabled: bool) -> None:
+        self._display_hi_res = bool(enabled)
+
+    @property
+    def active_display_fft_size(self) -> int:
+        return self._hi_fft_size if self._display_hi_res else int(self.fft_size)
+
+    def _compute_rfft_mag_db(self, mono: np.ndarray, fft_size: int, window: np.ndarray, window_norm: float) -> tuple[np.ndarray, np.ndarray]:
+        if mono.shape[0] < fft_size:
+            frame = np.zeros(fft_size, dtype=np.float32)
+            if mono.shape[0] > 0:
+                frame[-mono.shape[0] :] = mono
+        else:
+            frame = mono[-fft_size:]
+
+        if not np.all(np.isfinite(frame)):
+            frame = np.nan_to_num(frame, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
+
+        windowed = frame * window
+        spec = np.fft.rfft(windowed)
+        mag = (np.abs(spec) * 2.0 / window_norm).astype(np.float32)
+        power = np.square(mag)
+        fft_db = (10.0 * np.log10(np.maximum(power, 1e-12))).astype(np.float32)
+        return mag, fft_db
 
     def _build_log_filterbank(self) -> np.ndarray:
         n_bins = self._freqs.shape[0]
@@ -87,22 +134,8 @@ class SpectrumAnalyzer:
 
     def analyze_frame(self, mono: np.ndarray, *, record: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Return (fft_mag_linear, fft_db, log_spectrum_db) for the latest mono slice."""
-        if mono.shape[0] < self.fft_size:
-            frame = np.zeros(self.fft_size, dtype=np.float32)
-            if mono.shape[0] > 0:
-                frame[-mono.shape[0] :] = mono
-        else:
-            frame = mono[-self.fft_size :]
-
-        if not np.all(np.isfinite(frame)):
-            frame = np.nan_to_num(frame, nan=0.0, posinf=0.0, neginf=0.0).astype(np.float32, copy=False)
-
-        windowed = frame * self._window
-        spec = np.fft.rfft(windowed)
-        mag = (np.abs(spec) * 2.0 / self._window_norm).astype(np.float32)
+        mag, fft_db = self._compute_rfft_mag_db(mono, self.fft_size, self._window, self._window_norm)
         power = np.square(mag)
-        fft_db = (10.0 * np.log10(np.maximum(power, 1e-12))).astype(np.float32)
-
         log_power = self._log_fb @ power
         log_db = (10.0 * np.log10(np.maximum(log_power, 1e-12))).astype(np.float32)
 
@@ -113,7 +146,16 @@ class SpectrumAnalyzer:
                 if self._log_len < self._log_cap:
                     self._log_len += 1
 
+        if self._display_hi_res:
+            mag, fft_db = self._compute_rfft_mag_db(
+                mono, self._hi_fft_size, self._hi_window, self._hi_window_norm
+            )
+            # Display path only; default-size analysis above still feeds log spectrogram history.
         return mag, fft_db, log_db
+
+    @property
+    def display_fft_freqs(self) -> np.ndarray:
+        return self._hi_freqs if self._display_hi_res else self._freqs
 
     def log_spectrum_only(self, mono: np.ndarray) -> np.ndarray:
         """Compute only log-frequency spectrum dB without recording UI spectrogram history."""

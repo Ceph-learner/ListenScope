@@ -16,7 +16,8 @@ from core.models import AnalysisSnapshot
 from core.worker_lifecycle import BackgroundThreadLifecycle
 
 from .chords import ChordDetector
-from .chroma import ChromaExtractor
+from .chroma import ChromaExtractor, estimate_global_tuning_cents
+from analysis.midi_spectrum import average_fft_db_from_mono
 from .fft import SpectrumAnalyzer
 from .key_detection import KeyDetector
 from .pitch import PitchEstimator
@@ -97,6 +98,9 @@ class AnalysisWorker:
                 self._disp_interp_idx.append(i)
         self._disp_interp_idx_arr = np.asarray(self._disp_interp_idx, dtype=np.intp)
         self._disp_interp_f_arr = self._disp_f[self._disp_interp_idx_arr] if self._disp_interp_idx else np.empty(0, dtype=np.float32)
+
+    def set_fft_hi_res_display(self, enabled: bool) -> None:
+        self.spectrum.set_display_hi_res(bool(enabled))
 
     @property
     def is_running(self) -> bool:
@@ -296,6 +300,45 @@ class AnalysisWorker:
         with self._analysis_lock:
             return self._analyze_latest_locked()
 
+    def average_display_fft_for_ago(self, start_ago_sec: float, end_ago_sec: float) -> tuple[list[float], list[float]] | None:
+        """Mean FFT display curve for A/B ago interval (``start_ago`` older than ``end_ago``)."""
+        start_ago_sec = max(0.0, float(start_ago_sec))
+        end_ago_sec = max(0.0, float(end_ago_sec))
+        if start_ago_sec - end_ago_sec < 0.08:
+            return None
+        sr = self.audio_config.sample_rate
+        newest = self.ring_buffer.total_written_frames
+        oldest = self.ring_buffer.oldest_abs_frame
+        raw_a = newest - int(round(start_ago_sec * sr))
+        raw_b = newest - int(round(end_ago_sec * sr))
+        a = max(oldest, min(raw_a, raw_b))
+        b = min(newest, max(raw_a, raw_b))
+        if b - a < int(0.08 * sr):
+            return None
+        pcm = self.ring_buffer.read_range(a, b)
+        if pcm.shape[0] < self.config.fft_size:
+            return None
+        if pcm.shape[1] == 2:
+            mono = (0.5 * (pcm[:, 0] + pcm[:, 1])).astype(np.float32, copy=False)
+        else:
+            mono = np.mean(pcm, axis=1, dtype=np.float32)
+        spec = self.spectrum
+        fft_db = average_fft_db_from_mono(
+            mono,
+            fft_size=spec.fft_size,
+            window=spec._window,
+            window_norm=spec._window_norm,
+        )
+        fft_freqs = spec.fft_freqs
+        disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
+        if self._disp_interp_idx_arr.size > 0:
+            disp_db[self._disp_interp_idx_arr] = np.interp(
+                self._disp_interp_f_arr, fft_freqs, fft_db
+            ).astype(np.float32)
+        for out_i, lo_i, hi_i in self._disp_max_ranges:
+            disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+        return self._disp_f_list, disp_db.tolist()
+
     def _analyze_latest_locked(self) -> AnalysisSnapshot:
         t0 = time.perf_counter()
         sr = self.audio_config.sample_rate
@@ -355,6 +398,18 @@ class AnalysisWorker:
 
         self._last_analyzed_frame = end_abs
         record_hist = not (pcm.shape[0] == 0 and self._reset_boundary is not None)
+
+        with self._lock:
+            prev_snap = self._latest_snapshot
+        will_key_update = prev_snap is None or (self._frame_count + 1) % 8 == 1
+        tuning_cents_key = 0.0
+        if will_key_update:
+            if is_silent:
+                self.chroma.set_tuning_cents(0.0)
+            else:
+                tuning_cents_key = estimate_global_tuning_cents(self.spectrum.fft_freqs, fft_mag)
+                self.chroma.set_tuning_cents(tuning_cents_key)
+
         chroma_12, bass_12 = self.chroma.extract_with_bass_from_pcm(
             mono_recent, record_history=record_hist, is_silent=is_silent
         )
@@ -362,14 +417,15 @@ class AnalysisWorker:
 
         self._frame_count += 1
         # Update key every ~8 cycles (~0.5s) to keep CPU overhead negligible
-        with self._lock:
-            prev_snap = self._latest_snapshot
         if self._frame_count % 8 == 1 or prev_snap is None:
             chroma_win, weight_win, bass_win = self.chroma.recent_chroma_bundle(
                 seconds=float(self.config.key_window_seconds)
             )
             key_est = self.key_detector.estimate(
-                chroma_win, frame_weights=weight_win, bass_window=bass_win
+                chroma_win,
+                frame_weights=weight_win,
+                bass_window=bass_win,
+                tuning_cents=tuning_cents_key,
             )
         else:
             key_est = prev_snap.key
@@ -415,22 +471,28 @@ class AnalysisWorker:
 
         tempo_est = self.tempo.maybe_estimate()
 
-        # Log-frequency 1/24-octave display resampling (dense bass bins + high-freq max-pooling)
-        fft_freqs = self.spectrum.fft_freqs
-        disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
-        if self._disp_interp_idx_arr.size > 0:
-            disp_db[self._disp_interp_idx_arr] = np.interp(
-                self._disp_interp_f_arr, fft_freqs, fft_db
-            ).astype(np.float32)
-        for out_i, lo_i, hi_i in self._disp_max_ranges:
-            disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+        if self.spectrum.display_hi_res:
+            snap_fft_freqs = self.spectrum.display_fft_freqs.tolist()
+            snap_fft_db = fft_db.tolist()
+        else:
+            # Log-frequency 1/24-octave display resampling (dense bass bins + high-freq max-pooling)
+            fft_freqs = self.spectrum.fft_freqs
+            disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
+            if self._disp_interp_idx_arr.size > 0:
+                disp_db[self._disp_interp_idx_arr] = np.interp(
+                    self._disp_interp_f_arr, fft_freqs, fft_db
+                ).astype(np.float32)
+            for out_i, lo_i, hi_i in self._disp_max_ranges:
+                disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+            snap_fft_freqs = self._disp_f_list
+            snap_fft_db = disp_db.tolist()
 
         snap = AnalysisSnapshot(
             timestamp=time.time(),
             waveform_min=wf_min.tolist(),
             waveform_max=wf_max.tolist(),
-            fft_freqs_hz=self._disp_f_list,
-            fft_db=disp_db.tolist(),
+            fft_freqs_hz=snap_fft_freqs,
+            fft_db=snap_fft_db,
             log_freqs_hz=self.spectrum.log_freqs.tolist(),
             log_spectrum_db=log_db.tolist(),
             chroma_12=chroma_12.tolist(),

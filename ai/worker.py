@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ai.backend import build_separation_backend
+from ai.optional_deep_backends import refuse_if_optional_deep_model
 from ai.models import MODEL_REGISTRY
 from ai.resource_guard import (
     cleanup_temp_outputs,
@@ -214,6 +215,12 @@ def execute_worker_job(
         release_torch_and_memory()
 
     try:
+        refusal_reason = refuse_if_optional_deep_model(request.model_id)
+        if refusal_reason:
+            cleanup_temp_outputs(staging_dir)
+            _emit(AIJobState.FAILED, 0.0, refusal_reason)
+            return _build_abort_result(AIJobState.FAILED, error=refusal_reason)
+
         if model_spec is None:
             raise ValueError(f"未知 AI 模型 ID: {request.model_id}")
 

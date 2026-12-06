@@ -196,3 +196,26 @@ class PitchEstimator:
             cents_offset=round(cents, 1),
             confidence=round(prominence, 3),
         )
+
+
+def pitch_practice_score(
+    cents_offset: float | None,
+    frequency_hz: float | None,
+    *,
+    is_polyphonic: bool = False,
+) -> int | None:
+    """Score intonation practice 0–100; returns None when no usable monophonic pitch."""
+    if is_polyphonic:
+        return None
+    freq = frequency_hz
+    if freq is None or not np.isfinite(freq) or float(freq) <= 0.0:
+        return None
+    cents = cents_offset
+    if cents is None or not np.isfinite(cents):
+        return None
+    ac = abs(float(cents))
+    if ac <= 10.0:
+        return 100
+    # Linear falloff: 10 cents -> 100, 50 cents -> ~20, cap at 0.
+    score = int(round(max(0.0, min(100.0, 100.0 - (ac - 10.0) * (80.0 / 40.0)))))
+    return score

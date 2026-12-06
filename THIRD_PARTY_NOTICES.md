@@ -85,3 +85,11 @@ This document lists the third-party software, libraries, icons, and optional com
 - **Spectrogram Colormaps**: Dark-theme `inferno` colormap via PyQtGraph (derived from Matplotlib's `inferno` by Nathaniel J. Smith, Stefan van der Walt, and Eric Firing, **CC0 1.0** public domain). Light-theme colormap is generated locally in OKLab space (`ui/acid_style.py:_oklab_light_colormap_lut`) with monotonically decreasing lightness.
 - **FFmpeg (Optional External Tool)**: The official Core release ZIP and installer do **not** bundle FFmpeg. Users who wish to decode additional formats (e.g., MP3/FLAC/M4A via external tools) may install FFmpeg separately; any FFmpeg binary placed in `tools/ffmpeg/` is governed by its own build license (LGPL or GPL depending on the distribution).
 - **AI / MIDI Optional Runtimes**: PyTorch, ONNX Runtime, `audio-separator`, `demucs`, and `basic-pitch` are **not** bundled in the Core release; they are installed into isolated user environments on demand and remain subject to their respective upstream licenses and model weight terms.
+
+---
+
+## 5. Deliberately Excluded Components (License Policy)
+
+| Component | Upstream license | ListenScope decision |
+|---|---|---|
+| **Rubber Band Library (R3)** | GPL-2.0-or-later **or** paid commercial | **Not used.** ListenScope is MIT-licensed; vendoring or depending on Rubber Band would impose GPL copyleft on distribution. Issue #90 implements an original NumPy identity phase-locked phase vocoder in [`audio/phase_vocoder.py`](audio/phase_vocoder.py) instead. Default playback time-stretch remains WSOLA in [`audio/time_stretch.py`](audio/time_stretch.py). No `rubberband` import or bundled binary. |

@@ -2524,65 +2524,27 @@ def _mix_hex(hex_a: str, hex_b: str, t: float) -> str:
     return f"#{r:02X}{g:02X}{b:02X}"
 
 
-def _acid_controls_qss(
+def _qss_buttons(
     p: AcidPalette,
     *,
-    variant: str,
+    is_light: bool,
     base_px: int,
+    btn_px: int,
     mono_family: str,
-    cjk_family: str = _FONT_UI_CJK,
-    surface_style: str = "tactile",
+    cjk_family: str,
+    btn_border: str,
+    btn_pressed_border: str,
+    primary_border: str,
+    tab_sel_bg: str,
+    tab_sel_fg: str,
+    table_sel_fg: str,
+    chev_down: str,
+    chev_up: str,
+    chk_svg: str,
+    dock_chev_down: str,
+    dock_chev_up: str,
+    dock_chk_svg: str,
 ) -> str:
-    """Dedicated Acid Telemetry control QSS supporting tactile/beveled/flat edge finishes and balanced CJK fonts."""
-    is_light = variant == "light"
-    btn_px = max(10, base_px - 1)
-    chev_down = _acid_asset_url("acid_chevron_down_light.svg" if is_light else "acid_chevron_down_dark.svg")
-    chev_up = _acid_asset_url("acid_chevron_up_light.svg" if is_light else "acid_chevron_up_dark.svg")
-    chk_svg = _acid_asset_url("acid_check_light.svg" if is_light else "acid_check_dark.svg")
-
-    dock_chev_down = _acid_asset_url("acid_chevron_down_light.svg")
-    dock_chev_up = _acid_asset_url("acid_chevron_up_light.svg")
-    dock_chk_svg = _acid_asset_url("acid_check_light.svg" if is_light else "acid_check_dark.svg")
-
-    tab_sel_bg = "#090D14" if is_light else p.accent
-    tab_sel_fg = "#FFFFFF" if is_light else p.text_inverse
-    table_sel_fg = "#065F46" if is_light else p.accent
-
-    surf = surface_style if surface_style in ("tactile", "flat", "beveled") else "tactile"
-    if surf == "tactile":
-        rim_hi = "#FFFFFF" if is_light else _mix_hex(p.border_strong, "#FFFFFF", 0.34)
-        rim_lo = _mix_hex(p.border_strong, "#000000", 0.28)
-        btn_border = (
-            f"border-top: 1px solid {rim_hi};"
-            f" border-left: 1px solid {rim_hi};"
-            f" border-right: 1px solid {rim_lo};"
-            f" border-bottom: 2px solid {rim_lo};"
-        )
-        btn_pressed_border = (
-            f"border-top: 2px solid {rim_lo};"
-            f" border-left: 1px solid {rim_lo};"
-            f" border-right: 1px solid {rim_hi};"
-            f" border-bottom: 1px solid {rim_hi};"
-            f" padding: 5px 9px 3px 11px;"
-        )
-        primary_hi = _mix_hex(p.accent, "#FFFFFF", 0.42)
-        primary_lo = _mix_hex(p.accent, "#090D10", 0.38)
-        primary_border = (
-            f"border-top: 1px solid {primary_hi};"
-            f" border-left: 1px solid {primary_hi};"
-            f" border-right: 1px solid {primary_lo};"
-            f" border-bottom: 2px solid {primary_lo};"
-        )
-    elif surf == "beveled":
-        btn_border = f"border: 1px solid {p.border_strong}; border-bottom: 2px solid {p.border_strong};"
-        btn_pressed_border = f"border: 1px solid {p.accent}; padding: 5px 9px 3px 11px;"
-        primary_lo = _mix_hex(p.accent, "#090D10", 0.35)
-        primary_border = f"border: 1px solid {p.accent}; border-bottom: 2px solid {primary_lo};"
-    else:
-        btn_border = f"border: 1px solid {p.border_strong};"
-        btn_pressed_border = f"border: 1px solid {p.accent};"
-        primary_border = f"border: 1px solid {p.accent};"
-
     return f"""
 /* Acid Segmented Pill Track (Topbar Skin Switcher) */
 QWidget#acidModeGroup {{
@@ -2789,7 +2751,30 @@ QToolButton#helpBadge:hover {{
     border-color: {p.accent};
 }}
 
-/* Flat Checkboxes, Radios & Caliper Sliders */
+"""
+
+def _qss_inputs(
+    p: AcidPalette,
+    *,
+    is_light: bool,
+    base_px: int,
+    btn_px: int,
+    mono_family: str,
+    cjk_family: str,
+    btn_border: str,
+    btn_pressed_border: str,
+    primary_border: str,
+    tab_sel_bg: str,
+    tab_sel_fg: str,
+    table_sel_fg: str,
+    chev_down: str,
+    chev_up: str,
+    chk_svg: str,
+    dock_chev_down: str,
+    dock_chev_up: str,
+    dock_chk_svg: str,
+) -> str:
+    return f"""/* Flat Checkboxes, Radios & Caliper Sliders */
 QCheckBox, QRadioButton {{
     spacing: 8px;
     padding: 2px 8px 2px 2px;
@@ -3087,7 +3072,30 @@ QGroupBox#historyPaperDock QCheckBox::indicator:checked {{
     image: url("{dock_chk_svg}");
 }}
 
-/* Slash-Indexed Navigation Tabs */
+"""
+
+def _qss_tables(
+    p: AcidPalette,
+    *,
+    is_light: bool,
+    base_px: int,
+    btn_px: int,
+    mono_family: str,
+    cjk_family: str,
+    btn_border: str,
+    btn_pressed_border: str,
+    primary_border: str,
+    tab_sel_bg: str,
+    tab_sel_fg: str,
+    table_sel_fg: str,
+    chev_down: str,
+    chev_up: str,
+    chk_svg: str,
+    dock_chev_down: str,
+    dock_chev_up: str,
+    dock_chk_svg: str,
+) -> str:
+    return f"""/* Slash-Indexed Navigation Tabs */
 QTabWidget::pane {{
     border: 1px solid {p.border_strong};
     border-radius: 0px;
@@ -3253,6 +3261,130 @@ QFrame#emptyStemBay {{
     border-radius: 0px;
 }}
 """
+
+
+def _acid_controls_qss(
+    p: AcidPalette,
+    *,
+    variant: str,
+    base_px: int,
+    mono_family: str,
+    cjk_family: str = _FONT_UI_CJK,
+    surface_style: str = "tactile",
+) -> str:
+    """Dedicated Acid Telemetry control QSS supporting tactile/beveled/flat edge finishes and balanced CJK fonts."""
+    is_light = variant == "light"
+    btn_px = max(10, base_px - 1)
+    chev_down = _acid_asset_url("acid_chevron_down_light.svg" if is_light else "acid_chevron_down_dark.svg")
+    chev_up = _acid_asset_url("acid_chevron_up_light.svg" if is_light else "acid_chevron_up_dark.svg")
+    chk_svg = _acid_asset_url("acid_check_light.svg" if is_light else "acid_check_dark.svg")
+
+    dock_chev_down = _acid_asset_url("acid_chevron_down_light.svg")
+    dock_chev_up = _acid_asset_url("acid_chevron_up_light.svg")
+    dock_chk_svg = _acid_asset_url("acid_check_light.svg" if is_light else "acid_check_dark.svg")
+
+    tab_sel_bg = "#090D14" if is_light else p.accent
+    tab_sel_fg = "#FFFFFF" if is_light else p.text_inverse
+    table_sel_fg = "#065F46" if is_light else p.accent
+
+    surf = surface_style if surface_style in ("tactile", "flat", "beveled") else "tactile"
+    if surf == "tactile":
+        rim_hi = "#FFFFFF" if is_light else _mix_hex(p.border_strong, "#FFFFFF", 0.34)
+        rim_lo = _mix_hex(p.border_strong, "#000000", 0.28)
+        btn_border = (
+            f"border-top: 1px solid {rim_hi};"
+            f" border-left: 1px solid {rim_hi};"
+            f" border-right: 1px solid {rim_lo};"
+            f" border-bottom: 2px solid {rim_lo};"
+        )
+        btn_pressed_border = (
+            f"border-top: 2px solid {rim_lo};"
+            f" border-left: 1px solid {rim_lo};"
+            f" border-right: 1px solid {rim_hi};"
+            f" border-bottom: 1px solid {rim_hi};"
+            f" padding: 5px 9px 3px 11px;"
+        )
+        primary_hi = _mix_hex(p.accent, "#FFFFFF", 0.42)
+        primary_lo = _mix_hex(p.accent, "#090D10", 0.38)
+        primary_border = (
+            f"border-top: 1px solid {primary_hi};"
+            f" border-left: 1px solid {primary_hi};"
+            f" border-right: 1px solid {primary_lo};"
+            f" border-bottom: 2px solid {primary_lo};"
+        )
+    elif surf == "beveled":
+        btn_border = f"border: 1px solid {p.border_strong}; border-bottom: 2px solid {p.border_strong};"
+        btn_pressed_border = f"border: 1px solid {p.accent}; padding: 5px 9px 3px 11px;"
+        primary_lo = _mix_hex(p.accent, "#090D10", 0.35)
+        primary_border = f"border: 1px solid {p.accent}; border-bottom: 2px solid {primary_lo};"
+    else:
+        btn_border = f"border: 1px solid {p.border_strong};"
+        btn_pressed_border = f"border: 1px solid {p.accent};"
+        primary_border = f"border: 1px solid {p.accent};"
+
+    return (
+        _qss_buttons(
+            p,
+            is_light=is_light,
+            base_px=base_px,
+            btn_px=btn_px,
+            mono_family=mono_family,
+            cjk_family=cjk_family,
+            btn_border=btn_border,
+            btn_pressed_border=btn_pressed_border,
+            primary_border=primary_border,
+            tab_sel_bg=tab_sel_bg,
+            tab_sel_fg=tab_sel_fg,
+            table_sel_fg=table_sel_fg,
+            chev_down=chev_down,
+            chev_up=chev_up,
+            chk_svg=chk_svg,
+            dock_chev_down=dock_chev_down,
+            dock_chev_up=dock_chev_up,
+            dock_chk_svg=dock_chk_svg,
+        )
+        + _qss_inputs(
+            p,
+            is_light=is_light,
+            base_px=base_px,
+            btn_px=btn_px,
+            mono_family=mono_family,
+            cjk_family=cjk_family,
+            btn_border=btn_border,
+            btn_pressed_border=btn_pressed_border,
+            primary_border=primary_border,
+            tab_sel_bg=tab_sel_bg,
+            tab_sel_fg=tab_sel_fg,
+            table_sel_fg=table_sel_fg,
+            chev_down=chev_down,
+            chev_up=chev_up,
+            chk_svg=chk_svg,
+            dock_chev_down=dock_chev_down,
+            dock_chev_up=dock_chev_up,
+            dock_chk_svg=dock_chk_svg,
+        )
+        + _qss_tables(
+            p,
+            is_light=is_light,
+            base_px=base_px,
+            btn_px=btn_px,
+            mono_family=mono_family,
+            cjk_family=cjk_family,
+            btn_border=btn_border,
+            btn_pressed_border=btn_pressed_border,
+            primary_border=primary_border,
+            tab_sel_bg=tab_sel_bg,
+            tab_sel_fg=tab_sel_fg,
+            table_sel_fg=table_sel_fg,
+            chev_down=chev_down,
+            chev_up=chev_up,
+            chk_svg=chk_svg,
+            dock_chev_down=dock_chev_down,
+            dock_chev_up=dock_chev_up,
+            dock_chk_svg=dock_chk_svg,
+        )
+    )
+
 
 
 def acid_stylesheet(appearance: Appearance, variant: str = "dark") -> str:
