@@ -138,6 +138,18 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #78 P3-UX-2 A/B 微调与连续变速（实现 → 复审 → 与 #121 语义集成）
+
+- **任务范围**：GitHub Issue #78；合并 `main` @ `9fea5ff` 后将 `#124` 的播放头设点（`[`/`]`）、按步长微调（`Alt+方向键`/`Shift+Alt+方向键`）、连续变速（`-`/`=`、`Ctrl+-`/`Ctrl+=`、`0`）完整接入 `#121` 的 `core/shortcut_bindings.py` 与设置页自定义快捷键体系。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：0.25x–1.5x 滑块、三档微调、`[`/`]` 播放中设点、Shift 吸附。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `9c369a8656630cceefe35fa3399abdf8acd81fcf`。
+- **建议采纳与误报**：
+  - 采纳：Shift 拖动 A 边界用了未定义的 `start_ago`；有起音时忽略更近的拍点；截图只有状态栏。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux2_ab_speed.py`、`tests/test_p3_5_ab_absolute_frame_lock.py`、`tests/test_p3_ux1_shortcuts.py` 均通过（含设置页重绑定 `[`/`]`、`Alt+Right`、`Ctrl+-`/`Ctrl+=` 验收用例）。未做 Windows 声卡验证。
+
 ## 2026-12-03｜Issue #77 P3-UX-1 可自定义快捷键（实现 → 复审 → 返修）
 
 - **任务范围**：只做 GitHub Issue #77。未改其他未结 Issue。开始时远程只有 `main` 与 Dependabot 分支，没有其他云端代理在改这些 Issue。

@@ -585,6 +585,7 @@ class ListenScopeController:
         w.ab_select_recent_requested.connect(self._on_ab_select_recent)
         w.ab_set_range_sec_requested.connect(self._on_ab_set_range)
         w.ab_nudge_requested.connect(self._on_ab_nudge)
+        w.ab_mark_playhead_requested.connect(self._on_ab_mark_playhead)
         w._ab_nudge_handled_by_controller = True
         w.ab_snap_requested.connect(self._on_ab_snap)
         w.ab_play_requested.connect(self._on_ab_play)
@@ -874,6 +875,7 @@ class ListenScopeController:
 
     def _sync_ab_ui_from_locked_frames(self, *, clear_dirty: bool = False) -> None:
         oldest, newest, generation = self.ring_buffer.frame_state()
+        self.window.set_ab_snap_frame_context(oldest, newest, self.ring_buffer.sample_rate)
         if self.ab_player.range_generation != generation:
             return
         a, b = self.ab_player.loop_range
@@ -895,9 +897,43 @@ class ListenScopeController:
         end_ago = (newest - b_eff) / sr
         self.window.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=clear_dirty)
 
+    def _on_ab_mark_playhead(self, which: str) -> None:
+        if not self.ab_player.is_playing:
+            return
+        oldest, newest, generation = self.ring_buffer.frame_state()
+        sr = self.ring_buffer.sample_rate
+        self.window.set_ab_snap_frame_context(oldest, newest, sr)
+        if newest - oldest < int(0.2 * sr):
+            self.window.show_banner_message(tr_key("main.L885"))
+            return
+        pos = int(self.ab_player.position_frame)
+        cur_a, cur_b = self.ab_player.loop_range
+        min_span = int(round(0.5 * sr))
+        w = str(which).lower()
+        if w == "a":
+            new_a = max(oldest, min(pos, cur_b - min_span))
+            new_b = cur_b
+        else:
+            new_a = cur_a
+            new_b = max(cur_a + min_span, min(pos, newest))
+        if new_b <= new_a:
+            new_b = min(newest, new_a + min_span)
+        self.ab_player.set_ab_range(new_a, new_b)
+        actual_start_ago = (newest - new_a) / float(sr)
+        actual_end_ago = (newest - new_b) / float(sr)
+        self.window.sync_ab_display_from_ago(actual_start_ago, actual_end_ago, clear_dirty=True)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (new_b - new_a) / float(sr)),
+            has_audio=True,
+        )
+        edge = "A" if w == "a" else "B"
+        self.window.show_banner_message(tr_key("main.ab_marked_at_playhead", edge=edge))
+
     def _on_ab_nudge(self, which: str, delta_song_sec: float) -> None:
         oldest, newest, generation = self.ring_buffer.frame_state()
         sr = self.ring_buffer.sample_rate
+        self.window.set_ab_snap_frame_context(oldest, newest, sr)
         if newest - oldest < int(0.2 * sr):
             self.window.show_banner_message(tr_key('main.L885'))
             return

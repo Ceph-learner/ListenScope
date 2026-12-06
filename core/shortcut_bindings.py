@@ -23,6 +23,8 @@ DEFAULT_SHORTCUT_BINDINGS: dict[str, str] = {
     "nudge_b_plus": "Shift+Alt+Right",
     "speed_down": "-",
     "speed_up": "=",
+    "speed_down_fine": "Ctrl+-",
+    "speed_up_fine": "Ctrl+=",
     "speed_reset": "0",
     "tap_bpm": "T",
     "metronome": "M",
@@ -50,14 +52,16 @@ SHORTCUT_ACTION_LABELS: dict[str, str] = {
     "cheatsheet": "快捷键速查",
     "fullscreen": "切换全屏",
     "loop": "A/B 循环",
-    "ab_mark_a": "设置 A 点",
-    "ab_mark_b": "设置 B 点",
-    "nudge_a_minus": "A 点后退",
-    "nudge_a_plus": "A 点前进",
-    "nudge_b_minus": "B 点后退",
-    "nudge_b_plus": "B 点前进",
-    "speed_down": "减速",
-    "speed_up": "加速",
+    "ab_mark_a": "播放位置标记 A 点",
+    "ab_mark_b": "播放位置标记 B 点",
+    "nudge_a_minus": "A 点后退 (按步长)",
+    "nudge_a_plus": "A 点前进 (按步长)",
+    "nudge_b_minus": "B 点后退 (按步长)",
+    "nudge_b_plus": "B 点前进 (按步长)",
+    "speed_down": "减速 (-5%)",
+    "speed_up": "加速 (+5%)",
+    "speed_down_fine": "精细减速 (-1%)",
+    "speed_up_fine": "精细加速 (+1%)",
     "speed_reset": "恢复正常速度",
     "tap_bpm": "Tap BPM",
     "metronome": "节拍器",
@@ -122,7 +126,8 @@ def resolve_binding_overrides(overrides: dict[str, str] | None) -> dict[str, str
         if raw is None:
             continue
         norm = normalize_key_sequence_string(raw)
-        if not norm or norm == DEFAULT_SHORTCUT_BINDINGS[action_id]:
+        default_norm = normalize_key_sequence_string(DEFAULT_SHORTCUT_BINDINGS[action_id])
+        if not norm or norm == default_norm:
             continue
         candidates[action_id] = norm
 

@@ -2,6 +2,7 @@
 
 | ID | Scope | Verification | Notes |
 | --- | --- | --- | --- |
+| P3-UX-2 | A/B 三档微调、播放中 `[`/`]` 设点、0.25x–1.5x 连续滑块、`Ctrl+-`/`Ctrl+=` 细调、Shift 拍点吸附与 #121 快捷键体系集成（`#78`） | `tests/test_p3_ux2_ab_speed.py`（含 `#121 + #124` 设置页重绑定验收） | 截图 `docs/review/screens/p3_ux2_ab_speed_light.png` / `_dark.png`；Linux/offscreen only |
 | P3-UX-1 | Shortcuts & cheatsheet (`#77`) | `tests/test_p3_ux1_shortcuts.py` (12 tests) | Settings page edits window shortcuts. Optional `settings.json` field `shortcut_bindings`; `schema_version` stays 2. Screenshots `docs/review/screens/p3_ux1_shortcuts_light.png` and `p3_ux1_shortcuts_dark.png`. Not validated on Windows/GPU/exe. F11 on a frameless window is unverified on Windows 11. |
 | P3-ARCH-1-AI | `ai/job_manager.py`, `ai/worker.py`, `ai/resource_guard.py` (#71 AI slice) | Linux/offscreen: AST test `tests/test_p3_arch1_ai_exceptions.py` + source audit of `except Exception: pass` | Not Windows/GPU runtime validation; remaining #71 modules (streaming, UI, audio, `main.py`, etc.) are out of this slice |
 | P3-ARCH-1-AUDIO | `streaming/live_separator.py`, `streaming/benchmark.py`, `audio/playback.py`, `audio/system_loopback.py`, `audio/process_loopback.py`, `core/logging.py` (#71 audio/streaming slice) | Linux source audit only: AST test `tests/test_p3_arch1_audio_exceptions.py` | `ui/main_window.py` and `main.py` still remain for #71 |

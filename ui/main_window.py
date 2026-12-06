@@ -36,6 +36,7 @@ def _is_qt_valid(obj: object) -> bool:
 
 from ai.models import MODEL_REGISTRY, list_models
 from audio.playback import StemMixerEngine
+from ui.ab_nudge_utils import nudge_step_seconds, snap_ago_to_grid
 from core.appearance import Appearance
 from core.config import AIConfig, ResourceLimits
 from core.i18n import (
@@ -568,6 +569,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     ab_select_recent_requested = QtCore.Signal(float)
     ab_set_range_sec_requested = QtCore.Signal(float, float)
     ab_nudge_requested = QtCore.Signal(str, float)
+    ab_mark_playhead_requested = QtCore.Signal(str)
     ab_snap_requested = QtCore.Signal()
     ab_play_requested = QtCore.Signal()
     ab_stop_requested = QtCore.Signal()
@@ -626,6 +628,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._syncing_ab_region = False
         self._ab_spins_dirty: bool = False
         self._dragging_ab_region: bool = False
+        self._ab_region_drag_anchor: tuple[float, float] | None = None
+        self._history_onset_ago_secs: list[float] | None = None
+        self._snap_oldest_frame: int = 0
+        self._snap_newest_frame: int = 0
+        self._snap_sample_rate: int = 48000
         self._ab_nudge_handled_by_controller: bool = False
         self._has_manual_ab_selection: bool = False
         self._ab_selection_duration_sec: float = 0.0
@@ -1010,14 +1017,32 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         bind_tr(self.apply_ab_btn, "main.set_a_b_range", setter="setText")
         self.apply_ab_btn.clicked.connect(self._on_apply_ab_clicked)
 
-        self.ab_a_back_btn = QtWidgets.QPushButton("A-1s")
-        self.ab_a_back_btn.clicked.connect(lambda: self._nudge_ab("a", -1.0))
-        self.ab_a_fwd_btn = QtWidgets.QPushButton("A+1s")
-        self.ab_a_fwd_btn.clicked.connect(lambda: self._nudge_ab("a", +1.0))
-        self.ab_b_back_btn = QtWidgets.QPushButton("B-1s")
-        self.ab_b_back_btn.clicked.connect(lambda: self._nudge_ab("b", -1.0))
-        self.ab_b_fwd_btn = QtWidgets.QPushButton("B+1s")
-        self.ab_b_fwd_btn.clicked.connect(lambda: self._nudge_ab("b", +1.0))
+        self.ab_a_back_btn = QtWidgets.QPushButton("A−")
+        self.ab_a_back_btn.setToolTip("")
+        bind_tr(self.ab_a_back_btn, "main.ab_nudge_a_back_tip", setter="setToolTip")
+        self.ab_a_back_btn.clicked.connect(lambda: self._nudge_ab_button("a", -1))
+        self.ab_a_fwd_btn = QtWidgets.QPushButton("A+")
+        self.ab_a_fwd_btn.setToolTip("")
+        bind_tr(self.ab_a_fwd_btn, "main.ab_nudge_a_fwd_tip", setter="setToolTip")
+        self.ab_a_fwd_btn.clicked.connect(lambda: self._nudge_ab_button("a", +1))
+        self.ab_b_back_btn = QtWidgets.QPushButton("B−")
+        self.ab_b_back_btn.setToolTip("")
+        bind_tr(self.ab_b_back_btn, "main.ab_nudge_b_back_tip", setter="setToolTip")
+        self.ab_b_back_btn.clicked.connect(lambda: self._nudge_ab_button("b", -1))
+        self.ab_b_fwd_btn = QtWidgets.QPushButton("B+")
+        self.ab_b_fwd_btn.setToolTip("")
+        bind_tr(self.ab_b_fwd_btn, "main.ab_nudge_b_fwd_tip", setter="setToolTip")
+        self.ab_b_fwd_btn.clicked.connect(lambda: self._nudge_ab_button("b", +1))
+
+        self.ab_nudge_step_combo = QtWidgets.QComboBox()
+        self.ab_nudge_step_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
+        for lbl, key in (("±10 ms", "10ms"), ("±50 ms", "50ms")):
+            self.ab_nudge_step_combo.addItem(lbl, key)
+        self.ab_nudge_step_combo.addItem("", "1beat")
+        bind_combo_item(self.ab_nudge_step_combo, 2, "main.ab_nudge_step_1beat")
+        self.ab_nudge_step_combo.setCurrentIndex(1)
+        self.ab_nudge_step_combo.setToolTip("")
+        bind_tr(self.ab_nudge_step_combo, "main.ab_nudge_step_tip", setter="setToolTip")
 
         self.ab_play_btn = QtWidgets.QPushButton("")
         bind_tr(self.ab_play_btn, "main.a_b_play", setter="setText")
@@ -1029,12 +1054,17 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.ab_loop_chk.setChecked(True)
         self.ab_loop_chk.toggled.connect(self.ab_loop_toggled.emit)
 
-        self.ab_speed_combo = QtWidgets.QComboBox()
-        self.ab_speed_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
-        for lbl, spd in [("0.5x", 0.5), ("0.65x", 0.65), ("0.75x", 0.75), ("0.85x", 0.85), ("1.0x", 1.0), ("1.25x", 1.25)]:
-            self.ab_speed_combo.addItem(lbl, spd)
-        self.ab_speed_combo.setCurrentIndex(4)
-        self.ab_speed_combo.currentIndexChanged.connect(self._on_ab_speed_changed)
+        self.ab_speed_slider = QtWidgets.QSlider(QtCore.Qt.Orientation.Horizontal)
+        self.ab_speed_slider.setRange(250, 1500)
+        self.ab_speed_slider.setValue(1000)
+        self.ab_speed_slider.setFixedWidth(120)
+        self.ab_speed_slider.setToolTip("")
+        bind_tr(self.ab_speed_slider, "main.ab_speed_slider_tip", setter="setToolTip")
+        self.ab_speed_slider.valueChanged.connect(self._on_ab_speed_slider_changed)
+        self.ab_speed_value_lbl = QtWidgets.QLabel("1.00x")
+        self.ab_speed_value_lbl.setMinimumWidth(44)
+        self.ab_speed_value_lbl.setToolTip("")
+        bind_tr(self.ab_speed_value_lbl, "main.ab_speed_value_tip", setter="setToolTip")
 
         self.ab_export_wav_btn = QtWidgets.QPushButton("")
         bind_tr(self.ab_export_wav_btn, "main.export_a_b_wav", setter="setText")
@@ -1060,7 +1090,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         row_a.addWidget(self.ab_play_btn)
         row_a.addWidget(self.ab_stop_btn)
         row_a.addWidget(self.ab_loop_chk)
-        row_a.addWidget(self.ab_speed_combo)
+        self._ab_speed_cap_lbl = QtWidgets.QLabel("")
+        bind_tr(self._ab_speed_cap_lbl, "main.ab_speed_lbl", setter="setText")
+        row_a.addWidget(self._ab_speed_cap_lbl)
+        row_a.addWidget(self.ab_speed_slider)
+        row_a.addWidget(self.ab_speed_value_lbl)
         row_a.addStretch(1)
         row_a.addWidget(self.ab_more_btn)
         bottom_l.addLayout(row_a)
@@ -1078,6 +1112,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         na_l = QtWidgets.QHBoxLayout(nudge_a)
         na_l.setContentsMargins(1, 1, 1, 1)
         na_l.setSpacing(1)
+        na_l.addWidget(self.ab_nudge_step_combo)
         na_l.addWidget(self.ab_a_back_btn)
         na_l.addWidget(self.ab_a_fwd_btn)
         nudge_b = QtWidgets.QFrame()
@@ -1156,6 +1191,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.history_overview_plot.addItem(self._ab_playhead_line)
         self.ab_region.sigRegionChanged.connect(self._on_ab_region_dragged)
         self.ab_region.sigRegionChangeFinished.connect(self._on_ab_region_finished)
+        try:
+            self.ab_region.sigRegionChangeStarted.connect(self._on_ab_region_drag_started)
+        except AttributeError:
+            pass
         bottom_l.addWidget(self.history_overview_plot)
         bookmark_row = FlowLayout(margin=0, h_spacing=6, v_spacing=3)
         for text, label, factor in (("−", tr_key("main.zoom_out_x"), 1.6), ("+", tr_key("main.zoom_in_x"), 0.625)):
@@ -2050,13 +2089,59 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             logger.debug("restore saved geometry failed", exc_info=True)
         self.center_on_screen()
 
-    def _step_ab_speed(self, delta: int) -> None:
-        if not hasattr(self, "ab_speed_combo"):
+    def _ab_speed_value(self) -> float:
+        if not hasattr(self, "ab_speed_slider"):
+            return 1.0
+        return max(0.25, min(1.5, float(self.ab_speed_slider.value()) / 1000.0))
+
+    def _set_ab_speed_value(self, speed: float, *, emit: bool = True) -> None:
+        if not hasattr(self, "ab_speed_slider"):
             return
-        idx = self.ab_speed_combo.currentIndex()
-        new_idx = max(0, min(self.ab_speed_combo.count() - 1, idx + delta))
-        if new_idx != idx:
-            self.ab_speed_combo.setCurrentIndex(new_idx)
+        clamped = max(0.25, min(1.5, float(speed)))
+        milli = int(round(clamped * 1000.0))
+        self.ab_speed_slider.blockSignals(True)
+        self.ab_speed_slider.setValue(milli)
+        self.ab_speed_slider.blockSignals(False)
+        set_i18n_text(self.ab_speed_value_lbl, f"{clamped:.2f}x")
+        if emit:
+            self.ab_speed_changed.emit(clamped)
+
+    def _bump_ab_speed(self, factor: float) -> None:
+        self._set_ab_speed_value(self._ab_speed_value() * float(factor))
+
+    def _reset_ab_speed(self) -> None:
+        self._set_ab_speed_value(1.0)
+
+    def _current_metronome_bpm(self) -> float:
+        try:
+            bpm = float(self.chroma_widget.metronome_bpm_spin.value())
+            if bpm > 0 and np.isfinite(bpm):
+                return bpm
+        except Exception:
+            logger.debug("read metronome bpm failed", exc_info=True)
+        return 120.0
+
+    def _current_ab_nudge_step_sec(self) -> float:
+        key = "50ms"
+        if hasattr(self, "ab_nudge_step_combo"):
+            key = str(self.ab_nudge_step_combo.currentData() or "50ms")
+        return nudge_step_seconds(key, self._current_metronome_bpm())
+
+    def _nudge_ab_button(self, which: str, direction: int) -> None:
+        delta = float(direction) * self._current_ab_nudge_step_sec()
+        self._nudge_ab(which, delta)
+
+    def _nudge_ab_alt_arrow(self, which: str, direction: int) -> None:
+        delta = float(direction) * self._current_ab_nudge_step_sec()
+        self._nudge_ab(which, delta)
+
+    def set_history_onset_ago_secs(self, onsets: list[float] | None) -> None:
+        self._history_onset_ago_secs = list(onsets) if onsets else None
+
+    def set_ab_snap_frame_context(self, oldest_frame: int, newest_frame: int, sample_rate: int) -> None:
+        self._snap_oldest_frame = int(oldest_frame)
+        self._snap_newest_frame = int(newest_frame)
+        self._snap_sample_rate = max(1, int(sample_rate))
 
     def _install_text_input_guard(self) -> None:
         class _TextInputGuard(QtCore.QObject):
@@ -2121,23 +2206,27 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if action_id == "loop":
             return lambda: self.ab_loop_chk.toggle() if hasattr(self, "ab_loop_chk") else None
         if action_id == "ab_mark_a":
-            return lambda: self._nudge_ab("a", -0.5) if hasattr(self, "start_ago_spin") else None
+            return lambda: self.ab_mark_playhead_requested.emit("a")
         if action_id == "ab_mark_b":
-            return lambda: self._nudge_ab("b", +0.5) if hasattr(self, "end_ago_spin") else None
+            return lambda: self.ab_mark_playhead_requested.emit("b")
         if action_id == "nudge_a_minus":
-            return lambda: self._nudge_ab("a", -0.25) if hasattr(self, "start_ago_spin") else None
+            return lambda: self._nudge_ab_alt_arrow("a", -1) if hasattr(self, "start_ago_spin") else None
         if action_id == "nudge_a_plus":
-            return lambda: self._nudge_ab("a", +0.25) if hasattr(self, "start_ago_spin") else None
+            return lambda: self._nudge_ab_alt_arrow("a", +1) if hasattr(self, "start_ago_spin") else None
         if action_id == "nudge_b_minus":
-            return lambda: self._nudge_ab("b", -0.25) if hasattr(self, "end_ago_spin") else None
+            return lambda: self._nudge_ab_alt_arrow("b", -1) if hasattr(self, "end_ago_spin") else None
         if action_id == "nudge_b_plus":
-            return lambda: self._nudge_ab("b", +0.25) if hasattr(self, "end_ago_spin") else None
+            return lambda: self._nudge_ab_alt_arrow("b", +1) if hasattr(self, "end_ago_spin") else None
         if action_id == "speed_down":
-            return lambda: self._step_ab_speed(-1)
+            return lambda: self._bump_ab_speed(0.95)
         if action_id == "speed_up":
-            return lambda: self._step_ab_speed(1)
+            return lambda: self._bump_ab_speed(1.05)
+        if action_id == "speed_down_fine":
+            return lambda: self._bump_ab_speed(0.99)
+        if action_id == "speed_up_fine":
+            return lambda: self._bump_ab_speed(1.01)
         if action_id == "speed_reset":
-            return lambda: self.ab_speed_combo.setCurrentIndex(4) if hasattr(self, "ab_speed_combo") and self.ab_speed_combo.count() > 4 else None
+            return lambda: self._reset_ab_speed()
         if action_id == "tap_bpm":
             return lambda: self.chroma_widget.tap_tempo_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "tap_tempo_btn") else None
         if action_id == "metronome":
@@ -3057,11 +3146,58 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         finally:
             self._syncing_ab_region = False
 
+    def _on_ab_region_drag_started(self) -> None:
+        self._ab_region_drag_anchor = tuple(self.ab_region.getRegion())
+
+    def _maybe_snap_ab_region(self, lo: float, hi: float) -> tuple[float, float]:
+        mods = QtWidgets.QApplication.keyboardModifiers()
+        if not (mods & QtCore.Qt.KeyboardModifier.ShiftModifier):
+            return lo, hi
+        anchor = self._ab_region_drag_anchor
+        if anchor is None:
+            return lo, hi
+        bpm = self._current_metronome_bpm()
+        onsets = self._history_onset_ago_secs
+        sr = max(1, int(self._snap_sample_rate))
+        newest_frame_guess = max(sr, int(self._snap_newest_frame))
+        oldest_guess = max(0, int(self._snap_oldest_frame))
+        if abs(lo - anchor[0]) > 1e-5:
+            start_ago = max(0.5, min(120.0, -float(lo)))
+            snapped_ago = snap_ago_to_grid(
+                start_ago,
+                oldest_frame=oldest_guess,
+                newest_frame=newest_frame_guess,
+                sample_rate=sr,
+                bpm=bpm,
+                onset_ago_secs=onsets,
+            )
+            lo = -snapped_ago
+        elif abs(hi - anchor[1]) > 1e-5:
+            s_ago = max(0.5, min(120.0, -float(lo)))
+            end_ago_raw = max(0.0, min(s_ago - 0.5, -float(hi)))
+            snapped_end = snap_ago_to_grid(
+                end_ago_raw,
+                oldest_frame=oldest_guess,
+                newest_frame=newest_frame_guess,
+                sample_rate=sr,
+                bpm=bpm,
+                onset_ago_secs=onsets,
+            )
+            hi = -snapped_end
+        return lo, hi
+
     def _on_ab_region_dragged(self) -> None:
         if self._syncing_ab_region:
             return
         self._dragging_ab_region = True
         lo, hi = self.ab_region.getRegion()
+        lo, hi = self._maybe_snap_ab_region(lo, hi)
+        if (lo, hi) != self.ab_region.getRegion():
+            self._syncing_ab_region = True
+            try:
+                self.ab_region.setRegion((lo, hi))
+            finally:
+                self._syncing_ab_region = False
         start_ago = max(0.5, min(120.0, -float(lo)))
         end_ago = max(0.0, min(start_ago - 0.5, -float(hi)))
         self._syncing_ab_region = True
@@ -3080,6 +3216,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             return
         self._on_ab_region_dragged()
         self._dragging_ab_region = False
+        self._ab_region_drag_anchor = None
         self._ab_spins_dirty = False
         start_ago = float(self.start_ago_spin.value())
         end_ago = float(self.end_ago_spin.value())
@@ -3162,8 +3299,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._hist_max_curve.setData(self._hist_x_buf, np.asarray(maxs, dtype=np.float32))
         self._hist_min_curve.setData(self._hist_x_buf, np.asarray(mins, dtype=np.float32))
 
-    def _on_ab_speed_changed(self) -> None:
-        self.ab_speed_changed.emit(float(self.ab_speed_combo.currentData() or 1.0))
+    def _on_ab_speed_slider_changed(self) -> None:
+        self._set_ab_speed_value(float(self.ab_speed_slider.value()) / 1000.0)
 
     def update_ab_playhead(self, *, active: bool, ago_sec: float = 0.0) -> None:
         if not active:

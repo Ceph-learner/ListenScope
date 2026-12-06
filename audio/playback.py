@@ -215,7 +215,7 @@ class HistoryABPlayer:
             self._loop_enabled = bool(enabled)
 
     def set_speed(self, speed: float) -> float:
-        clamped = max(0.5, min(1.5, float(speed)))
+        clamped = max(0.25, min(1.5, float(speed)))
         with self._lock:
             if abs(clamped - self._speed) > 1e-4:
                 self._speed = clamped
@@ -305,7 +305,7 @@ class HistoryABPlayer:
         if chunk_frames <= 0:
             raise ValueError("chunk_frames must be positive")
         chunk_frames = min(chunk_frames, self.ring_buffer.sample_rate)
-        eff_speed = max(0.5, min(1.5, float(speed)))
+        eff_speed = max(0.25, min(1.5, float(speed)))
         if abs(eff_speed - 1.0) < 1e-3 and not include_metronome:
             return self.ring_buffer.export_wav_streaming(
                 out_path, start_abs_frame, end_abs_frame, chunk_frames=chunk_frames
@@ -639,7 +639,7 @@ class StemMixerEngine:
             self._loop_enabled = bool(enabled)
 
     def set_speed(self, speed: float) -> float:
-        clamped = max(0.5, min(1.5, float(speed)))
+        clamped = max(0.25, min(1.5, float(speed)))
         with self._lock:
             if abs(clamped - self._speed) > 1e-4:
                 self._speed = clamped
@@ -1077,7 +1077,7 @@ class StemMixerEngine:
         apply_bass_boost: Optional[bool] = None,
     ) -> Path:
         """Export current mute/solo/volume mix cleanly in chunks without blocking concurrent playback."""
-        eff_speed = max(0.5, min(1.5, float(speed)))
+        eff_speed = max(0.25, min(1.5, float(speed)))
         path = Path(out_path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with self._lock:

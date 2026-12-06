@@ -980,7 +980,8 @@ class SettingsDialog(QtWidgets.QDialog):
         draft: dict[str, str] = {}
         for action_id, editor in self._shortcut_key_edits.items():
             portable = normalize_key_sequence_string(editor.keySequence().toString(QtGui.QKeySequence.SequenceFormat.PortableText))
-            if portable and portable != DEFAULT_SHORTCUT_BINDINGS[action_id]:
+            default_norm = normalize_key_sequence_string(DEFAULT_SHORTCUT_BINDINGS[action_id])
+            if portable and portable != default_norm:
                 draft[action_id] = portable
         eff = effective_bindings(draft)
         return overrides_for_persist(draft), find_binding_conflicts(eff)

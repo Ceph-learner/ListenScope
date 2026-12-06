@@ -208,7 +208,7 @@ def test_resource_guard_and_stem_mixer_float32_24bit_and_resample(tmp_path) -> N
 def test_live_separator_nonblocking_benchmark_and_cancel_during_start(monkeypatch) -> None:
     rb = FixedRingBuffer(AudioConfig(sample_rate=48000, channels=2, ring_buffer_seconds=10))
     rm = ResourceManager(ResourceLimits())
-    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0))
     live = ExperimentalLiveSeparator(rb, rm)
 
     entered_bench = threading.Event()

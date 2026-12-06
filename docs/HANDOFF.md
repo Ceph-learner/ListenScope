@@ -1,8 +1,13 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-1-shortcuts-8c27`（同步合并 `main` @ `8cbd673`；Issue #77 可自定义快捷键）
+- **当前分支与基线**：`cursor/p3-ux-2-ab-speed-8c27`（同步合并 `main` @ `9fea5ff`；Issue #78 A/B 连续变速与步长微调，语义接入 #77 快捷键体系）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #78，P3-UX-2）
+
+- **功能**：连续变速滑块（`0.25x–1.5x`）；三档微调步长（`10 ms` / `50 ms` / `1 拍`）；播放中 `[`/`]` 在播放头标记 A/B；`Shift` 拖动边界吸附到更近的起音或拍点；WSOLA 下限扩展至 `0.25x`。
+- **与 #121 快捷键体系集成**：将 `ab_mark_a`（`[`）、`ab_mark_b`（`]`）、`nudge_*`（`Alt+←/→`、`Shift+Alt+←/→` 按当前步长）、`speed_down` / `speed_up`（`-`/`=` ±5%）、新增 `speed_down_fine` / `speed_up_fine`（`Ctrl+-`/`Ctrl+=` ±1%）和 `speed_reset`（`0`）全部接入 `core/shortcut_bindings.py`、`apply_shortcut_bindings()` 与设置页快捷键面板，支持查看、修改、冲突检测与持久化。
 
 ## 本轮已完成内容（Issue #77，P3-UX-1）
 

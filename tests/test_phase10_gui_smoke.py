@@ -32,7 +32,7 @@ def test_desktop_gui_headless_smoke_capture_settings_and_emergency_stop(tmp_path
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "ws")
     ctrl.resource_manager.set_simulation_overrides(
-        SimulationOverrides(system_ram_available_mb=12000.0)
+        SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0)
     )
 
     try:
