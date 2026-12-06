@@ -247,7 +247,7 @@ def test_ux4_and_ux5_chroma_layout_non_overlapping_and_key_lock(qapp: QtWidgets.
         assert scroll is not None
         vp = scroll.viewport()
         content = scroll.widget()
-        assert content is not None and content.height() <= vp.height() + 100
+        assert content is not None and content.height() <= vp.height() + 130
         for w in (cw.key_lock_chk, cw.chord_runway_panel, cw._prog_history_scroll, cw.chroma_bar_plot, cw._chroma_piano):
             br = w.mapTo(vp, QtCore.QPoint(w.width(), w.height()))
             assert br.y() <= vp.height() + 2, f"{w!r} clipped at y={br.y()} > vp={vp.height()}"

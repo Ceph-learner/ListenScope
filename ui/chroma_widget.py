@@ -787,6 +787,7 @@ tr_key("chroma.help.progression_body"),
         note_font = QtGui.QFont(self.font())
         note_font.setPixelSize(10)
         ay.setStyle(tickFont=note_font, tickTextOffset=3)
+        self.chroma_hist_plot.setMinimumHeight(self.chroma_hist_full_min_height())
         ay.geometryChanged.connect(self.refresh_chroma_note_ticks)
         self.chroma_hist_plot.setLabel("bottom", tr_key("spectrum.axis.time_s"), **{"font-size": "9pt"})
         self.chroma_hist_plot.setYRange(0, len(PITCH_CLASSES), padding=0)
@@ -1169,6 +1170,13 @@ tr_key("chroma.help.progression_body"),
         # Bottom 12 pitch-class tick labels + readable bar height >= 3.5x font height
         return max(76, 4 * tick_h + 20)
 
+    def chroma_hist_full_min_height(self) -> int:
+        ax = self.chroma_hist_plot.getAxis("left")
+        tick_font = ax.style.get("tickFont") or self.font()
+        tick_h = max(11, QtGui.QFontMetrics(tick_font).height())
+        # Title + bottom time axis (~76px) + room for >=4 left-axis pitch-class ticks
+        return max(148, 4 * (tick_h + 2) + 80)
+
     def full_mode_min_height(self) -> int:
         cards_h = max(
             self._chord_box.sizeHint().height(),
@@ -1289,7 +1297,7 @@ tr_key("chroma.help.progression_body"),
             self.chroma_bar_plot.setTitle(tr_key("chroma.12_bin_chroma"))
             self.chroma_bar_plot.setMinimumHeight(max(76, self.chroma_bar_min_height()))
             self.chroma_hist_plot.setTitle(tr_key("chroma.chroma_heatmap_30s"))
-            self.chroma_hist_plot.setMinimumHeight(96)
+            self.chroma_hist_plot.setMinimumHeight(self.chroma_hist_full_min_height())
             self._chroma_tick_stride = None
             self.refresh_chroma_note_ticks()
             self._apply_chroma_splitter_sizes()
