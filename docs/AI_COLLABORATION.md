@@ -138,6 +138,17 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #79 P3-UX-3 渐进提速与段落标记（实现 → 复审）
+
+- **任务范围**：GitHub Issue #79 — `GradualSpeedTrainer`、书签颜色与段落名；合入 `main` 后适配至 `#124` 的 `0.25x–1.5x` 连续变速滑块与 `_set_ab_speed_value`，补全 `audio/speed_trainer.py` 与 `ui/main_window.py` `arch1` 异常处理并将全部新增界面文案接入四语命名键。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：`GradualSpeedTrainer`、书签颜色与段落名。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `4c55ad49259a87ded2ce1686d6d571867fb53237`。
+- **建议采纳与误报**：
+  - 采纳：截图用子控件 `geometry()` 去 `win.grab`，坐标不在窗口上，浅色图没对准训练控件。已改为 `mapTo`。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_ux3_speed_steps.py`、`test_p3_ux2_ab_speed.py`、`test_p3_ux1_shortcuts.py`、布局/i18n/arch1 及 `A-BENCH` 均通过（Windows 声卡/GPU/exe 未实测）。
+
 ## 2026-12-03｜Issue #82 P3-UX-6 节拍器拍灯与下拍相位（实现 → 复审）
 
 - **任务范围**：GitHub Issue #82 — 节拍器拍灯、Tap 四间隔离散度、下拍偏移对齐；合入 `main` 后保留 `#133` DP 节拍追踪与 `TempoEstimate.downbeat_offset_sec` 优先使用（以 `_estimate_downbeat_offset_sec` 作兜底），并将拍灯/Tap 离散度文案接入四语命名键。

@@ -1,8 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-6-beat-lights-8c27`（同步合并 `main` @ `3bf3028`；Issue #82 节拍器拍灯、Tap 离散度与下拍相位对齐）
+- **当前分支与基线**：`cursor/p3-ux-3-speed-steps-8c27`（同步合并 `main` @ `adbbfd0`；Issue #79 渐进提速循环训练与书签段落/颜色标记）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #79，P3-UX-3）
+
+- **功能**：A/B 循环每完成 M 圈按 N 步从起始倍率线性提升至目标倍率，联动更新 `#124` 的 `0.25x–1.5x` 连续变速滑块与数值读数，并在旁显示训练步骤与循环计数；A/B 书签支持可选段落名与十六进制颜色着色，可选字段写入 `schema_version` 2 且全部新增文案接入 `main.*` 四语命名键。
 
 ## 本轮已完成内容（Issue #82，P3-UX-6）
 
