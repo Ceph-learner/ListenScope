@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import time
 from typing import Optional
@@ -10,9 +11,16 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from analysis.midi_spectrum import (
+    hz_array_to_midi,
+    midi_axis_ticks,
+    midi_to_hz,
+    semitone_energies_from_fft_db,
+)
 from core.appearance import ANALYSIS_LAYOUTS, Appearance
-from core.i18n import get_current_language, translate_text
+from core.i18n import bind_combo_item, bind_tr, get_current_language, tr, tr_key, tr_key_lang
 from core.models import AnalysisSnapshot
+from ui.piano_keyboard import PianoSpectrumKeyboard
 from ui.appearance import apply_plot_appearance
 from ui.frame_clock import Ballistics
 from ui.help_badge import HelpBadge
@@ -25,11 +33,42 @@ from ui.acid_style import (
     get_acid_palette,
 )
 
+logger = logging.getLogger(__name__)
+
 ANALYSIS_VIEWS = {
     "monitor": (((0, 0, 1, 1), (0, 1, 1, 1), (1, 0, 1, 1), (1, 1, 1, 1)), (1, 1, 0), (1, 1, 0)),
     "frequency": (((0, 1, 1, 1), (0, 0, 2, 1), (1, 1, 1, 1), (2, 0, 1, 2)), (2, 3, 2), (3, 2, 0)),
     "history": (((1, 0, 1, 1), (1, 1, 1, 1), (1, 2, 1, 1), (0, 0, 1, 3)), (5, 3, 0), (1, 1, 1)),
 }
+
+
+class _MidiLogFrequencyAxis(pg.AxisItem):
+    """Equal spacing per MIDI semitone; labels show Hz and note name."""
+
+    def tickValues(self, minVal, maxVal, size):
+        if maxVal <= minVal or size <= 0:
+            return []
+        span = maxVal - minVal
+        min_px = max(44.0, span / 8.0)
+        lo = int(math.floor(minVal))
+        hi = int(math.ceil(maxVal))
+        step = 1
+        while (hi - lo) / max(1, step) * min_px > size * 0.92:
+            step += 1
+        ticks = [float(m) for m in range(lo, hi + 1, step)]
+        if not ticks:
+            ticks = [(minVal + maxVal) / 2.0]
+        return [(float(step), ticks)]
+
+    def tickStrings(self, values, scale, spacing):
+        from analysis.pitch import freq_to_note_and_cents
+
+        out: list[str] = []
+        for v in values:
+            hz = midi_to_hz(float(v))
+            note, _ = freq_to_note_and_cents(hz)
+            out.append(f"{hz:.0f} Hz {note}")
+        return out
 
 
 class _FftFrequencyAxis(pg.AxisItem):
@@ -76,6 +115,8 @@ class _FftFrequencyAxis(pg.AxisItem):
 class SpectrumAnalysisWidget(QtWidgets.QWidget):
     """Lightweight GPU/CPU-friendly PyQtGraph display consuming precomputed AnalysisSnapshot only."""
 
+    fft_time_selection_requested = QtCore.Signal(float, float)
+
     def __init__(
         self,
         parent: QtWidgets.QWidget | None = None,
@@ -104,40 +145,51 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._compact_mode: bool = False
         self._eyebrow_labels: list[QtWidgets.QLabel] = []
         self._metric_cards: list[QtWidgets.QFrame] = []
+        self._fft_scale_mode: str = "hz_log"
+        self._fft_selection_active: bool = False
+        self._avg_fft_db: Optional[np.ndarray] = None
+        self._avg_fft_freqs: Optional[list[float]] = None
+        self._piano_midi_lo = 48
+        self._piano_midi_hi = 83
 
         root = QtWidgets.QVBoxLayout(self)
         self._root_layout = root
         root.setContentsMargins(10, 6, 10, 8)
         root.setSpacing(6)
-        self._header = TelemetryHeader("AUDIO SPECTRUM // REALTIME", "实时频谱与波形分析")
+        self._header = TelemetryHeader("AUDIO SPECTRUM // REALTIME", "")
+        bind_tr(self._header.title_lbl, "spectrum.realtime_spectrum_waveform_analysis")
         self._pulse_strip = TelemetryPulseStrip(bar_count=10)
         self._header.add_right_widget(self._pulse_strip)
         self._slope_combo = QtWidgets.QComboBox()
-        self._slope_combo.setToolTip("FFT 频谱倾斜补偿 (dB/oct)")
         for lbl, slp in (("0 dB/oct", 0.0), ("3 dB/oct", 3.0), ("4.5 dB/oct", 4.5)):
             self._slope_combo.addItem(lbl, slp)
+        bind_tr(self._slope_combo, "spectrum.fft_spectrum_slope_tilt_db_oct", setter="setToolTip")
         self._slope_combo.currentIndexChanged.connect(self._on_slope_changed)
         self._header.add_right_widget(self._slope_combo)
+        self._fft_scale_combo = QtWidgets.QComboBox()
+        bind_tr(self._fft_scale_combo, "spectrum.fft_scale_tip", setter="setToolTip")
+        self._fft_scale_combo.addItem("", "hz_log")
+        self._fft_scale_combo.addItem("", "midi_log")
+        bind_combo_item(self._fft_scale_combo, 0, "spectrum.fft_scale.hz_log")
+        bind_combo_item(self._fft_scale_combo, 1, "spectrum.fft_scale.midi_log")
+        self._fft_scale_combo.currentIndexChanged.connect(self._on_fft_scale_changed)
+        self._header.add_right_widget(self._fft_scale_combo)
         self._clip_latch_btn = QtWidgets.QPushButton("CLIP")
         self._clip_latch_btn.setCheckable(True)
         self._clip_latch_btn.setEnabled(False)
-        self._clip_latch_btn.setToolTip("峰值 > -0.3 dBFS 削波锁存灯（点击清除）")
+        bind_tr(self._clip_latch_btn, "spectrum.peak_0_3_dbfs_clip_latch_indicator_click_to_clear", setter="setToolTip")
         self._clip_latch_btn.clicked.connect(self._clear_clip_latch)
         self._header.add_right_widget(self._clip_latch_btn)
         self.view_combo = QtWidgets.QComboBox()
         self.view_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
-        self.view_combo.setAccessibleName("实时分析布局")
+        bind_tr(self.view_combo, "spectrum.live_analysis_layout", setter="setAccessibleName")
         for key, name in ANALYSIS_LAYOUTS.items():
             self.view_combo.addItem(name, key)
         self._header.add_right_widget(self.view_combo)
         self._header.add_right_widget(
             HelpBadge(
-                "实时分析布局与四大图表说明",
-                "• <b>布局切换</b>：可随时在「实时监听 / 频率诊断 / 时频追踪」三种画布排布间切换；切换时保留全部波形曲线与已缩放的坐标范围。<br/>"
-                "• <b>CH-01 实时波形</b>：展示最新音频块的最大/最小包络振幅，用于观察动态与过载。<br/>"
-                "• <b>CH-02 FFT 频谱</b>：高分辨率对数频率轴频谱，便于定位基频与高次谐波峰值。<br/>"
-                "• <b>CH-03 频带能量</b>：按人耳听感划分的对数频带能量分布（低频贝斯底鼓在左侧，高频齿音擦片在右侧）。<br/>"
-                "• <b>CH-04 最近时频图</b>：滚动声谱瀑布图，直观追踪随时间变化的旋律线与共振峰轨迹。",
+                tr_key("spectrum.help.live_analysis_layouts_4_acoustic_plots"),
+                tr_key("spectrum.help.layout_body"),
             )
         )
         root.addWidget(self._header)
@@ -146,56 +198,56 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         metrics.setSpacing(8)
         self.pitch_label = QtWidgets.QLabel("—")
         self.pitch_label.setObjectName("analysisPitch")
-        self.pitch_detail = QtWidgets.QLabel("等待有效音高")
+        self.pitch_detail = QtWidgets.QLabel()
         self.rms_label = QtWidgets.QLabel("−120.0 dBFS")
         self.peak_label = QtWidgets.QLabel("−120.0 dBFS")
         self.window_label = QtWidgets.QLabel("0.0 / 120 s")
         self.level_meter = QtWidgets.QProgressBar()
         self.level_meter.setObjectName("analysisLevel")
-        self.level_meter.setAccessibleName("RMS 信号电平，−60 到 0 dBFS")
         self.level_meter.setRange(0, 60)
         self.level_meter.setValue(0)
         self.level_meter.setTextVisible(False)
+        bind_tr(self.level_meter, "spectrum.rms_level_60_to_0_dbfs", setter="setAccessibleName")
         self.level_meter.setFixedHeight(4)
-        for eyebrow, caption, value, detail, stretch, rail, help_tip in (
+        for eyebrow, caption_key, value, detail, stretch, rail, help_key in (
             (
                 "PITCH // F0",
-                "主音高",
+                "spectrum.metric.fundamental_pitch",
                 self.pitch_label,
                 self.pitch_detail,
                 5,
                 "primary",
-                "采用 YIN / 自相关基频算法实时追踪当前最显著音高（显示音名、Hz 频率与音分偏差 cents）。",
+                "spectrum.help.pitch_body",
             ),
             (
                 "LEVEL // RMS",
-                "平均电平 · RMS",
+                "spectrum.metric.rms_caption",
                 self.rms_label,
                 self.level_meter,
                 4,
                 "secondary",
-                "RMS (均方根) 反映人耳主观感知的平均响度（单位 dBFS，0 dBFS 为满刻度）。",
+                "spectrum.help.rms_body",
             ),
             (
                 "PEAK // dBFS",
-                "峰值电平",
+                "spectrum.metric.peak_caption",
                 self.peak_label,
                 None,
                 3,
                 "secondary",
-                "当前分析帧的瞬时最大采样振幅；若接近 0.0 dBFS 说明信号逼近数字削波。",
+                "spectrum.help.peak_body",
             ),
             (
                 "RING // BUFFER",
-                "历史缓冲",
+                "spectrum.metric.ring_buffer",
                 self.window_label,
                 None,
                 3,
                 "primary",
-                "固定 120 秒内存环形缓冲区已写入的有效音频时长（上限约 43.95 MiB 原始 PCM，绝不无限增长）。",
+                "spectrum.help.ring_body",
             ),
         ):
-            card = self._metric_card(eyebrow, caption, value, detail, accent_rail=rail, help_tip=help_tip)
+            card = self._metric_card(eyebrow, caption_key, value, detail, accent_rail=rail, help_key=help_key)
             self._metric_cards.append(card)
             ov = AcidGraphicOverlay(card, stencil="")
             ov.setVisible(False)
@@ -218,8 +270,8 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._compact_tab2_l = QtWidgets.QHBoxLayout(self._compact_tab2)
         self._compact_tab2_l.setContentsMargins(0, 2, 0, 0)
         self._compact_tab2_l.setSpacing(6)
-        self._compact_tabs.addTab(self._compact_tab1, "波形与 FFT 频谱")
-        self._compact_tabs.addTab(self._compact_tab2, "频带能量与声谱图")
+        self._compact_tabs.addTab(self._compact_tab1, tr_key("spectrum.tab.waveform_and_fft"))
+        self._compact_tabs.addTab(self._compact_tab2, tr_key("spectrum.tab.bands_and_spectrogram"))
         self._plot_stack.addWidget(self._compact_tabs)
         root.addWidget(self._plot_stack, 1)
 
@@ -227,7 +279,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._wave_auto_gain: bool = True
         self._wave_gain_scale: float = 1.0
         self.wave_plot = pg.PlotWidget()
-        self.wave_plot.setLabel("bottom", "时间 (秒)", **{"font-size": "9pt"})
+        self.wave_plot.setLabel("bottom", tr_key("spectrum.axis.time_sec"), **{"font-size": "9pt"})
         self.wave_plot.setBackground("#F8FAFC")
         self.wave_plot.setYRange(-1.05, 1.05)
         self.wave_plot.showGrid(x=True, y=True, alpha=0.22)
@@ -245,7 +297,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         frequency_axis = _FftFrequencyAxis(orientation="bottom")
         self.fft_plot = pg.PlotWidget(axisItems={"bottom": frequency_axis})
         self.fft_plot.setBackground("#F8FAFC")
-        self.fft_plot.setLabel("bottom", "频率 (Hz)", **{"font-size": "9pt"})
+        self.fft_plot.setLabel("bottom", tr_key("spectrum.axis.freq_hz"), **{"font-size": "9pt"})
         self.fft_plot.setYRange(-95, 5)
         self.fft_plot.setLogMode(x=False, y=False)
         self.fft_plot.showGrid(x=True, y=True, alpha=0.22)
@@ -256,7 +308,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         log_axis = _FftFrequencyAxis(orientation="bottom")
         self.log_plot = pg.PlotWidget(axisItems={"bottom": log_axis})
         self.log_plot.setBackground("#F8FAFC")
-        self.log_plot.setLabel("bottom", "频率 (Hz)", **{"font-size": "9pt"})
+        self.log_plot.setLabel("bottom", tr_key("spectrum.axis.freq_hz"), **{"font-size": "9pt"})
         self.log_plot.setLogMode(x=True, y=False)
         self.log_plot.setYRange(-95, 5)
         self.log_plot.showGrid(x=True, y=True, alpha=0.22)
@@ -270,8 +322,8 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         n_bins = int(AnalysisConfig().log_freq_bins)
         self.spec_plot = pg.PlotWidget()
         self.spec_plot.setBackground("#F8FAFC")
-        self.spec_plot.setLabel("bottom", "时间 (s)", **{"font-size": "9pt"})
-        self.spec_plot.setLabel("left", "频率 (Hz)", **{"font-size": "9pt"})
+        self.spec_plot.setLabel("bottom", tr_key("spectrum.axis.time_s"), **{"font-size": "9pt"})
+        self.spec_plot.setLabel("left", tr_key("spectrum.axis.freq_hz"), **{"font-size": "9pt"})
         self.spec_plot.setYRange(0, n_bins, padding=0)
         self.spec_plot.setXRange(-30.0, 0.0, padding=0)
         self.spec_plot.enableAutoRange(axis="x", enable=False)
@@ -283,19 +335,30 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         self._spec_img.setLookupTable(acid_colormap_lut("spectrogram", "light"))
         self.spec_plot.addItem(self._spec_img)
         self._spec_empty_item = pg.TextItem(
-            text="开始捕获后显示",
+            text=tr_key("spectrum.spec.await_capture"),
             color=(120, 130, 145, 190),
             anchor=(0.5, 0.5),
         )
         self._spec_empty_item.setPos(-15.0, float(n_bins) * 0.5)
         self.spec_plot.addItem(self._spec_empty_item)
+        self._spec_sel_region = pg.LinearRegionItem(
+            values=(-8.0, -2.0),
+            brush=pg.mkBrush(0, 168, 120, 42),
+            movable=True,
+            pen=pg.mkPen("#00A878", width=1.2),
+        )
+        self._spec_sel_region.setZValue(8)
+        self._spec_sel_region.sigRegionChangeFinished.connect(self._on_spec_selection_finished)
+        self.spec_plot.addItem(self._spec_sel_region)
+        self._syncing_spec_region = False
         self._has_spec_data: bool = False
+        self._piano_keyboard = PianoSpectrumKeyboard(midi_lo=self._piano_midi_lo, midi_hi=self._piano_midi_hi)
         self._plots = (self.wave_plot, self.fft_plot, self.log_plot, self.spec_plot)
         for p in self._plots:
             try:
                 p.hideButtons()
             except Exception:
-                pass
+                logger.debug("PyQtGraph hideButtons failed", exc_info=True)
             p.getAxis("left").setWidth(46)
         self._FFT_HOLD_SEC = 1.5
         self._FFT_PEAK_FALL_RATE = 12.0
@@ -303,27 +366,34 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         from core.config import AnalysisConfig
 
         spec_hist_sec = int(AnalysisConfig().spectrum_history_seconds)
-        self._wave_gain_btn = QtWidgets.QPushButton("自动增益")
+        self._wave_gain_btn = QtWidgets.QPushButton()
+        bind_tr(self._wave_gain_btn, "spectrum.wave.auto_gain")
         self._wave_gain_btn.setObjectName("miniToolbarBtn")
         self._wave_gain_btn.setCheckable(True)
         self._wave_gain_btn.setChecked(True)
         self._wave_gain_btn.setAutoDefault(False)
         self._wave_gain_btn.setMaximumHeight(18)
         self._wave_gain_btn.setStyleSheet("QPushButton { padding: 0px 6px; min-height: 16px; max-height: 18px; font-size: 9px; }")
-        self._wave_gain_btn.setToolTip("切换波形自动增益与固定 ±1 振幅范围")
+        bind_tr(self._wave_gain_btn, "spectrum.toggle_waveform_auto_gain_vs_fixed_1_range", setter="setToolTip")
         self._wave_gain_btn.toggled.connect(self.set_wave_auto_gain)
 
         self._chart_cards = tuple(
             self._chart_card(
                 tag,
-                name,
+                key,
                 unit,
                 plot,
                 extra_widget=(self._wave_gain_btn if tag == "CH-01" else None),
+                footer_widget=(self._piano_keyboard if tag == "CH-02" else None),
             )
-            for tag, name, unit, plot in zip(
+            for tag, key, unit, plot in zip(
                 ("CH-01", "CH-02", "CH-03", "CH-04"),
-                ("实时波形", "FFT 频谱", "频带能量", "最近时频图"),
+                (
+                    "spectrum.chart.live_waveform",
+                    "spectrum.chart.fft_spectrum",
+                    "spectrum.chart.log_band_energy",
+                    "spectrum.chart.recent_spectrogram",
+                ),
                 ("AMP", "dBFS", "LOG BANDS", f"{spec_hist_sec}S HISTORY"),
                 self._plots,
             )
@@ -359,9 +429,11 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         acid_variant: Optional[str] = None,
     ) -> None:
         if hasattr(self, "_spec_empty_item"):
-            self._spec_empty_item.setText(translate_text("开始捕获后显示", appearance.language))
+            self._spec_empty_item.setText(tr_key("spectrum.spec.await_capture"))
             self._spec_empty_item.setVisible(not self._has_spec_data)
         self._refresh_plot_tooltips(getattr(appearance, "language", get_current_language()))
+        if hasattr(self, "_fft_scale_combo"):
+            self._apply_fft_axis_mode()
         if acid_variant in ("light", "dark"):
             p = get_acid_palette(acid_variant)
             self._pulse_strip.set_theme_color(p.accent)
@@ -410,12 +482,12 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
     def _metric_card(
         self,
         eyebrow: str,
-        caption: str,
+        caption_key: str,
         value,
         detail,
         *,
         accent_rail: str = "primary",
-        help_tip: str = "",
+        help_key: str = "",
     ):
         card = QtWidgets.QFrame()
         card.setObjectName("analysisMetric")
@@ -429,12 +501,19 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         eb = QtWidgets.QLabel(eyebrow)
         eb.setObjectName("telemetryEyebrow")
         self._eyebrow_labels.append(eb)
-        title = QtWidgets.QLabel(caption)
+        title = QtWidgets.QLabel()
+        bind_tr(title, caption_key)
         title.setObjectName("analysisCaption")
         top_row.addWidget(eb)
         top_row.addWidget(title, 1)
-        if help_tip:
-            top_row.addWidget(HelpBadge(f"{eyebrow} · {caption}", help_tip))
+        if help_key:
+            # Store the Chinese source so a later language switch can use the catalog.
+            top_row.addWidget(
+                HelpBadge(
+                    f"{eyebrow} · {tr_key_lang(caption_key, 'zh')}",
+                    tr_key_lang(help_key, "zh"),
+                )
+            )
         layout.addLayout(top_row)
         if not value.objectName():
             value.setObjectName("analysisValue")
@@ -543,7 +622,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
                 last_px = px_y
         lang = get_current_language()
         self.spec_plot.getAxis("left").setTicks([kept_spec])
-        self.spec_plot.setLabel("left", "" if spec_h < 90.0 else translate_text("频率 (Hz)", lang), **{"font-size": "9pt"})
+        self.spec_plot.setLabel("left", "" if spec_h < 90.0 else tr_key("spectrum.axis.freq_hz"), **{"font-size": "9pt"})
 
         # 2. FFT & Log-band Y-axis (-95..5 dBFS) fixed ticks: 0 / -30 / -60 / -90 dB
         db_candidates = (-90.0, -60.0, -30.0, 0.0)
@@ -557,13 +636,14 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
                     kept_db.append((db, f"{int(db)}"))
                     prev_db_px = px_y
             plot.getAxis("left").setTicks([kept_db])
-        for plot, orig_bottom in (
-            (self.wave_plot, "时间 (秒)"),
-            (self.fft_plot, "频率 (Hz)"),
-            (self.log_plot, "频率 (Hz)"),
-            (self.spec_plot, "时间 (s)"),
+        fft_axis_key = "spectrum.axis.freq_midi_equal" if self._fft_scale_mode == "midi_log" else "spectrum.axis.freq_hz"
+        for plot, axis_key in (
+            (self.wave_plot, "spectrum.axis.time_sec"),
+            (self.fft_plot, fft_axis_key),
+            (self.log_plot, "spectrum.axis.freq_hz"),
+            (self.spec_plot, "spectrum.axis.time_s"),
         ):
-            plot.setLabel("bottom", "" if plot.height() < 150 else translate_text(orig_bottom, lang), **{"font-size": "9pt"})
+            plot.setLabel("bottom", "" if plot.height() < 150 else tr_key(axis_key), **{"font-size": "9pt"})
 
     def resizeEvent(self, event: QtGui.QResizeEvent) -> None:  # type: ignore[override]
         super().resizeEvent(event)
@@ -601,14 +681,15 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         for index, weight in enumerate(columns):
             self._plot_grid.setColumnStretch(index, weight)
 
-    @staticmethod
     def _chart_card(
+        self,
         tag: str,
-        name: str,
+        name_key: str,
         unit: str,
         plot: pg.PlotWidget,
         *,
         extra_widget: Optional[QtWidgets.QWidget] = None,
+        footer_widget: Optional[QtWidgets.QWidget] = None,
     ) -> QtWidgets.QFrame:
         card = QtWidgets.QFrame()
         card.setObjectName("analysisChart")
@@ -620,7 +701,8 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         header.setSpacing(6)
         tag_lbl = QtWidgets.QLabel(tag)
         tag_lbl.setObjectName("telemetryEyebrow")
-        title = QtWidgets.QLabel(name)
+        title = QtWidgets.QLabel()
+        bind_tr(title, name_key)
         title.setObjectName("analysisChartHeading")
         caption = QtWidgets.QLabel(unit)
         caption.setObjectName("telemetryPill")
@@ -632,11 +714,13 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         layout.addLayout(header)
         plot.setMinimumHeight(54)
         layout.addWidget(plot, 1)
+        if footer_widget is not None:
+            layout.addWidget(footer_widget)
         return card
 
     def _set_text_cached(self, key: str, lbl: QtWidgets.QLabel, text: str) -> None:
         lang = get_current_language()
-        rendered = translate_text(text, lang) if text else text
+        rendered = text
         cache_val = f"{lang}:{rendered}"
         if self._cached_texts.get(key) != cache_val:
             self._cached_texts[key] = cache_val
@@ -662,7 +746,7 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
         if hasattr(self, "_wave_gain_btn"):
             self._wave_gain_btn.blockSignals(True)
             self._wave_gain_btn.setChecked(self._wave_auto_gain)
-            set_i18n_text(self._wave_gain_btn, "自动增益" if self._wave_auto_gain else "固定 ±1")
+            self._wave_gain_btn.setText(tr_key("spectrum.wave.auto_gain") if self._wave_auto_gain else tr_key("spectrum.wave.fixed_range"))
             self._wave_gain_btn.blockSignals(False)
         if not self._wave_auto_gain:
             self._wave_gain_scale = 1.05
@@ -703,26 +787,26 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
                 self._set_text_cached(
                     "pitch",
                     self.pitch_label,
-                    f"低音 {snap.pitch.note_name} {snap.pitch.cents_offset:+.0f}c",
+                    tr_key("spectrum.pitch.bass_line", v0=snap.pitch.note_name, v1=snap.pitch.cents_offset),
                 )
                 self._set_text_cached(
                     "pitch_det",
                     self.pitch_detail,
-                    f"多声部 · 显示低音 ({snap.pitch.frequency_hz:.1f} Hz)",
+                    tr_key("spectrum.pitch.bass_detail", v0=snap.pitch.frequency_hz),
                 )
             else:
                 self._set_text_cached("pitch", self.pitch_label, snap.pitch.note_name or "—")
                 self._set_text_cached(
                     "pitch_det",
                     self.pitch_detail,
-                    f"{snap.pitch.frequency_hz:.1f} Hz  ·  {snap.pitch.cents_offset:+.1f} cents",
+                    tr_key("spectrum.pitch.hz_cents", v0=snap.pitch.frequency_hz, v1=snap.pitch.cents_offset),
                 )
         elif getattr(snap.pitch, "is_polyphonic", False):
-            self._set_text_cached("pitch", self.pitch_label, "多声部")
-            self._set_text_cached("pitch_det", self.pitch_detail, "多声部音频，无单一主音")
+            self._set_text_cached("pitch", self.pitch_label, tr_key("spectrum.pitch.polyphonic"))
+            self._set_text_cached("pitch_det", self.pitch_detail, tr_key("spectrum.pitch.polyphonic_none"))
         else:
             self._set_text_cached("pitch", self.pitch_label, "—")
-            self._set_text_cached("pitch_det", self.pitch_detail, "等待有效音高")
+            self._set_text_cached("pitch_det", self.pitch_detail, tr_key("spectrum.pitch.waiting"))
         self._set_text_cached("window", self.window_label, f"{snap.window_seconds:.1f} / 120 s")
 
         if snap.waveform_min and snap.waveform_max:
@@ -735,29 +819,39 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._wave_max_curve.setData(self._cached_wave_x, w_max, skipFiniteCheck=True)
             self._wave_min_curve.setData(self._cached_wave_x, w_min, skipFiniteCheck=True)
 
-        if snap.fft_freqs_hz and snap.fft_db:
+        if self._fft_selection_active and self._avg_fft_db is not None and self._avg_fft_freqs:
+            self._push_fft_curve(self._avg_fft_freqs, self._avg_fft_db)
+        elif snap.fft_freqs_hz and snap.fft_db:
             if self._cached_fft_freqs is not snap.fft_freqs_hz and self._cached_fft_freqs != snap.fft_freqs_hz:
                 freqs = np.asarray(snap.fft_freqs_hz, dtype=np.float32)
                 valid = freqs > 0
                 self._cached_fft_freqs = snap.fft_freqs_hz
                 self._fft_valid_mask = valid
-                self._fft_x = np.log10(freqs[valid]).astype(np.float32)
+                self._fft_x = self._fft_x_from_freqs(freqs, valid)
                 self._fft_slope_offset = None
-                self._fft_ballistics = Ballistics(
-                    int(self._fft_x.shape[0]),
-                    floor_val=-120.0,
-                    release_rate=20.0,
-                    hold_sec=self._FFT_HOLD_SEC,
-                    peak_fall_rate=self._FFT_PEAK_FALL_RATE,
-                    mode="db",
-                )
+                if self._fft_x is not None and self._fft_x.size > 0:
+                    self._fft_ballistics = Ballistics(
+                        int(self._fft_x.shape[0]),
+                        floor_val=-120.0,
+                        release_rate=20.0,
+                        hold_sec=self._FFT_HOLD_SEC,
+                        peak_fall_rate=self._FFT_PEAK_FALL_RATE,
+                        mode="db",
+                    )
+                if self._fft_scale_mode == "midi_log" and self._fft_x is not None and self._fft_x.size > 1:
+                    self.fft_plot.setXRange(float(np.min(self._fft_x)), float(np.max(self._fft_x)), padding=0.02)
             fft_y = np.asarray(snap.fft_db, dtype=np.float32)
             if self._fft_x is not None and fft_y.shape[0] == self._fft_valid_mask.shape[0]:
                 y_sel = fft_y[self._fft_valid_mask] if not np.all(self._fft_valid_mask) else fft_y
                 slope = float(self._slope_combo.currentData() or 0.0)
                 if slope > 0.0:
                     if self._fft_slope_offset is None:
-                        octaves = (self._fft_x - float(np.log10(1000.0))) / math.log10(2.0)
+                        if self._fft_scale_mode == "midi_log":
+                            hz_v = np.asarray(snap.fft_freqs_hz, dtype=np.float32)
+                            hz_v = hz_v[self._fft_valid_mask] if not np.all(self._fft_valid_mask) else hz_v
+                            octaves = np.log2(np.maximum(hz_v, 1e-6) / 1000.0)
+                        else:
+                            octaves = (self._fft_x - float(np.log10(1000.0))) / math.log10(2.0)
                         self._fft_slope_offset = (octaves * slope).astype(np.float32)
                     y_sel = y_sel + self._fft_slope_offset
                 if self._fft_ballistics is not None:
@@ -777,3 +871,107 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._spec_img.setRect(QtCore.QRectF(-dur_s, 0.0, dur_s, float(bins)))
         elif not self._has_spec_data:
             self._spec_empty_item.setVisible(True)
+
+        fft_for_piano = (
+            np.asarray(self._avg_fft_db, dtype=np.float32)
+            if self._fft_selection_active and self._avg_fft_db is not None
+            else (np.asarray(snap.fft_db, dtype=np.float32) if snap.fft_db else None)
+        )
+        freqs_for_piano = (
+            self._avg_fft_freqs
+            if self._fft_selection_active and self._avg_fft_freqs
+            else snap.fft_freqs_hz
+        )
+        if fft_for_piano is not None and freqs_for_piano:
+            energies = semitone_energies_from_fft_db(
+                fft_for_piano,
+                np.asarray(freqs_for_piano, dtype=np.float32),
+                self._piano_midi_lo,
+                self._piano_midi_hi,
+            )
+            self._piano_keyboard.set_energies(energies)
+
+    def set_fft_scale_mode(self, mode: str) -> None:
+        mode_key = "midi_log" if str(mode).strip().lower() == "midi_log" else "hz_log"
+        self._fft_scale_mode = mode_key
+        if hasattr(self, "_fft_scale_combo"):
+            idx = max(0, self._fft_scale_combo.findData(mode_key))
+            self._fft_scale_combo.blockSignals(True)
+            self._fft_scale_combo.setCurrentIndex(idx)
+            self._fft_scale_combo.blockSignals(False)
+        self._apply_fft_axis_mode()
+        self._cached_fft_freqs = None
+
+    def _on_fft_scale_changed(self, _idx: int = 0) -> None:
+        self.set_fft_scale_mode(str(self._fft_scale_combo.currentData() or "hz_log"))
+
+    def _apply_fft_axis_mode(self) -> None:
+        if self._fft_scale_mode == "midi_log":
+            axis = _MidiLogFrequencyAxis(orientation="bottom")
+        else:
+            axis = _FftFrequencyAxis(orientation="bottom")
+        self.fft_plot.setAxisItems({"bottom": axis})
+        axis_key = "spectrum.axis.freq_midi_equal" if self._fft_scale_mode == "midi_log" else "spectrum.axis.freq_hz"
+        self.fft_plot.setLabel("bottom", tr_key(axis_key), **{"font-size": "9pt"})
+
+    def _fft_x_from_freqs(self, freqs: np.ndarray, valid: np.ndarray) -> np.ndarray:
+        f = np.asarray(freqs, dtype=np.float32)
+        mask = np.asarray(valid, dtype=bool) if valid is not None else np.ones(f.shape, dtype=bool)
+        sel = f[mask]
+        if self._fft_scale_mode == "midi_log":
+            return hz_array_to_midi(sel)
+        return np.log10(np.maximum(sel, 1e-9)).astype(np.float32)
+
+    def set_fft_selection_average(self, freqs_hz: list[float], fft_db: list[float]) -> None:
+        self._fft_selection_active = True
+        self._avg_fft_freqs = list(freqs_hz)
+        self._avg_fft_db = np.asarray(fft_db, dtype=np.float32)
+        self._push_fft_curve(self._avg_fft_freqs, self._avg_fft_db)
+
+    def clear_fft_selection_average(self) -> None:
+        self._fft_selection_active = False
+        self._avg_fft_db = None
+        self._avg_fft_freqs = None
+
+    def sync_spec_region_from_ago(self, start_ago: float, end_ago: float) -> None:
+        self._syncing_spec_region = True
+        try:
+            self._spec_sel_region.setRegion((-max(0.05, float(start_ago)), -max(0.0, float(end_ago))))
+        finally:
+            self._syncing_spec_region = False
+
+    def _on_spec_selection_finished(self) -> None:
+        if self._syncing_spec_region:
+            return
+        lo, hi = self._spec_sel_region.getRegion()
+        start_ago = max(0.0, -float(lo))
+        end_ago = max(0.0, -float(hi))
+        if start_ago - end_ago < 0.08:
+            self.clear_fft_selection_average()
+            return
+        self.fft_time_selection_requested.emit(start_ago, end_ago)
+
+    def _push_fft_curve(self, freqs_hz: list[float], fft_db: np.ndarray) -> None:
+        freqs = np.asarray(freqs_hz, dtype=np.float32)
+        valid = freqs > 0
+        self._fft_x = self._fft_x_from_freqs(freqs, valid)
+        y_sel = np.asarray(fft_db, dtype=np.float32)
+        if y_sel.shape[0] == valid.shape[0] and not np.all(valid):
+            y_sel = y_sel[valid]
+        if self._fft_scale_mode == "midi_log" and self._fft_x is not None and self._fft_x.size > 1:
+            self.fft_plot.setXRange(float(np.min(self._fft_x)), float(np.max(self._fft_x)), padding=0.02)
+        slope = float(self._slope_combo.currentData() or 0.0)
+        if slope > 0.0 and self._fft_x is not None:
+            if self._fft_scale_mode == "midi_log":
+                hz_v = freqs[valid] if not np.all(valid) else freqs
+                octaves = (np.log2(np.maximum(hz_v, 1e-6) / 1000.0))
+            else:
+                octaves = (self._fft_x - float(np.log10(1000.0))) / math.log10(2.0)
+            self._fft_slope_offset = (octaves * slope).astype(np.float32)
+            y_sel = y_sel + self._fft_slope_offset
+        if self._fft_ballistics is not None:
+            self._fft_ballistics.set_target(y_sel)
+        self._fft_curve.setData(self._fft_x, y_sel, skipFiniteCheck=True)
+
+    def connect_piano_preview(self, callback) -> None:
+        self._piano_keyboard._on_preview = callback

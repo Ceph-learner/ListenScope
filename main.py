@@ -19,6 +19,9 @@ import time
 from typing import Any, Literal, Optional
 import uuid
 import wave
+import weakref
+
+logger = logging.getLogger(__name__)
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -28,6 +31,7 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from core.paths import (
+    default_export_dir,
     default_work_dir,
     ensure_current_process_in_kill_job,
     get_bundle_root,
@@ -51,7 +55,9 @@ from analysis.stem_analyzer import analyze_stems_offline, export_transcription_s
 from analysis.worker import AnalysisWorker
 from audio.bookmarks import ABBookmarkManager
 from audio.capture_base import AudioCaptureBackend
+from analysis.midi_spectrum import midi_to_hz
 from audio.drum_preview import DrumPreviewPlayer, render_drum_preview
+from audio.reference_tone import render_reference_sine
 from audio.metronome import PracticeMetronome
 from audio.pcm_utils import decode_wave_bytes, normalize_to_canonical_pcm
 from audio.playback import AB_PAUSE_PLAYER_HINT, HistoryABPlayer, StemMixerEngine
@@ -64,7 +70,10 @@ from audio.system_loopback import (
     WasapiSystemLoopbackBackend,
     get_portaudio_runtime_info,
 )
+from core.ai_job_orchestrator import decide_ai_launch
 from core.bootstrap_manager import get_bootstrap_manager
+from core.export_service import plan_ab_export
+from core.i18n import tr_key
 from core.config import AIConfig, AnalysisConfig, AudioConfig, ResourceLimits
 from core.diagnostics import export_diagnostic_bundle
 from core.logging import (
@@ -81,6 +90,7 @@ from core.media_session import (
     WindowsMediaSessionReader,
     is_python_winrt_smtc_available,
 )
+from core.track_monitor_service import TrackMonitorService
 from core.models import (
     AIJobProgress,
     AIJobRequest,
@@ -132,7 +142,7 @@ def _discover_ai_python_executable(*, allow_broad_scan: bool = True) -> Optional
                 if cur_resolved is not None and cand.resolve() == cur_resolved:
                     continue
             except Exception:
-                pass
+                logger.debug("skip current python in AI discovery resolve", exc_info=True)
             return str(cand)
     if allow_broad_scan:
         scanned = scan_local_pytorch_installations(tuple(roots), timeout_per_env_sec=2.5)
@@ -174,7 +184,7 @@ def _discover_midi_python_executable() -> Optional[str]:
                 if cur_resolved is not None and cand.resolve() == cur_resolved:
                     continue
             except Exception:
-                pass
+                logger.debug("skip current python in MIDI discovery resolve", exc_info=True)
             return str(cand)
     return None
 
@@ -320,6 +330,7 @@ class ListenScopeController:
         )
         self.drum_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
         self.chord_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
+        self.tone_preview = DrumPreviewPlayer(self.audio_config.sample_rate, self.audio_config.channels)
         self.bookmark_manager = ABBookmarkManager(max_bookmarks=12)
         self.ab_player = HistoryABPlayer(
             self.ring_buffer,
@@ -381,8 +392,7 @@ class ListenScopeController:
         self._auto_reset_on_track_change = bool(saved_settings.auto_reset_on_track_change)
         self._auto_track_reset_count = 0
         self._track_tracker = TrackChangeTracker(confirm_polls=2)
-        self._track_monitor_stop = threading.Event()
-        self._track_monitor_thread: Optional[threading.Thread] = None
+        self._track_monitor_svc = TrackMonitorService(self._track_tracker)
         self._track_target_process: Optional[str] = None
         self._last_ai_request: Optional[AIJobRequest] = None
         self._latest_deep_report: Optional[StemDeepAnalysisReport] = None
@@ -414,6 +424,9 @@ class ListenScopeController:
         self._update_result_q: queue.Queue[tuple[bool, Any]] = queue.Queue(maxsize=4)
         if getattr(saved_settings, "window_geometry", ""):
             self.window.restore_saved_geometry(saved_settings.window_geometry)
+        if getattr(saved_settings, "shortcut_bindings", None):
+            self.window.set_shortcut_binding_overrides(saved_settings.shortcut_bindings)
+            self.window.apply_shortcut_bindings(saved_settings.shortcut_bindings)
         self.window.mixer_widget._open_audio_device = not self.use_mock_ai_for_demo
         self.metronome.set_bpm(saved_settings.metronome_bpm)
         self.metronome.set_beats_per_bar(saved_settings.metronome_beats_per_bar)
@@ -440,6 +453,11 @@ class ListenScopeController:
             preview_player=self.chord_preview,
             before_play=self._on_before_chord_preview,
         )
+        self.window.spectrum_widget.set_fft_scale_mode(getattr(saved_settings, "fft_freq_scale_mode", "hz_log"))
+        preview_cb = self._on_piano_reference_tone
+        self.window.spectrum_widget.connect_piano_preview(preview_cb)
+        self.window.chroma_widget.connect_piano_preview(preview_cb)
+        self.window.spectrum_widget._fft_scale_combo.currentIndexChanged.connect(self._on_fft_scale_persist)
 
         self.window.set_closing_handler(self.shutdown)
         self._connect_signals()
@@ -465,7 +483,7 @@ class ListenScopeController:
                 try:
                     self._latest_rsnap = self.resource_manager.sample()
                 except Exception:
-                    pass
+                    logger.debug("background resource sample failed", exc_info=True)
                 self._res_stop_event.wait(1.2)
 
         threading.Thread(
@@ -473,6 +491,16 @@ class ListenScopeController:
             name="ListenScope-ResourceSampler",
             daemon=True,
         ).start()
+
+        self._janitor_started = False
+        _ctrl_ref = weakref.ref(self)
+
+        def _deferred_startup_storage_janitor() -> None:
+            ctrl_obj = _ctrl_ref()
+            if ctrl_obj is not None:
+                ctrl_obj._start_startup_storage_janitor()
+
+        QtCore.QTimer.singleShot(0, self.window, _deferred_startup_storage_janitor)
 
         if ai_python_executable:
             self._schedule_external_ai_probe(ai_python_executable)
@@ -487,6 +515,30 @@ class ListenScopeController:
                 name="ListenScope-StartupPyTorchScan",
                 daemon=True,
             ).start()
+
+    def _start_startup_storage_janitor(self) -> None:
+        if getattr(self, "_shutdown_done", False) or getattr(self, "_janitor_started", False):
+            return
+        self._janitor_started = True
+        work_dir = self.work_dir
+
+        def _startup_storage_janitor() -> None:
+            try:
+                from core.storage_janitor import StorageJanitor
+
+                StorageJanitor.sweep(
+                    work_dir=work_dir,
+                    export_dir=default_export_dir(),
+                    performance_log_dir=work_dir / "logs" / "performance",
+                )
+            except Exception:
+                logging.getLogger(__name__).debug("Startup storage janitor failed", exc_info=True)
+
+        threading.Thread(
+            target=_startup_storage_janitor,
+            name="ListenScope-StorageJanitor",
+            daemon=True,
+        ).start()
 
     @staticmethod
     def _is_external_python(ai_python: Optional[str]) -> bool:
@@ -506,7 +558,7 @@ class ListenScopeController:
             self._probe_seq += 1
             self.hardware_report = apply_external_ai_probe_to_report(
                 self.hardware_report,
-                {"ok": False, "error": f"找不到 AI Worker Python 解释器: {ai_python}"},
+                {"ok": False, "error": tr_key('main.L502_j', v0=ai_python)},
             )
             self.window.update_hardware_report(self.hardware_report, auto_sync_gpu_chk=True)
             return
@@ -547,7 +599,9 @@ class ListenScopeController:
         w.capture_toggle_requested.connect(self._on_capture_toggle)
         w.ab_select_recent_requested.connect(self._on_ab_select_recent)
         w.ab_set_range_sec_requested.connect(self._on_ab_set_range)
+        w.spectrum_widget.fft_time_selection_requested.connect(self._on_fft_time_selection)
         w.ab_nudge_requested.connect(self._on_ab_nudge)
+        w.ab_mark_playhead_requested.connect(self._on_ab_mark_playhead)
         w._ab_nudge_handled_by_controller = True
         w.ab_snap_requested.connect(self._on_ab_snap)
         w.ab_play_requested.connect(self._on_ab_play)
@@ -582,6 +636,7 @@ class ListenScopeController:
         w.settings_applied.connect(self._on_settings_applied)
         w.appearance_applied.connect(self._on_appearance_applied)
         w.close_behavior_changed.connect(self._on_close_behavior_changed)
+        w.shortcut_bindings_changed.connect(self._on_shortcut_bindings_changed)
         w.check_updates_requested.connect(lambda: self.check_for_updates(manual=True))
         w.ab_bookmark_save_requested.connect(self._on_ab_bookmark_save)
         w.ab_bookmark_select_requested.connect(self._on_ab_bookmark_select)
@@ -615,7 +670,7 @@ class ListenScopeController:
                 pattern=str(source_desc.get("pattern", "switching")),
                 audio_config=self.audio_config,
             )
-            self.window.show_banner_message("🧪 当前运行合成测试信号源（非 Windows 真机 WASAPI 捕获）。")
+            self.window.show_banner_message(tr_key('main.L608'))
         elif kind == "system_loopback":
             self._stop_drum_preview()
             self._stop_chord_preview()
@@ -632,7 +687,7 @@ class ListenScopeController:
             backend.start()
         except Exception as exc:
             self.window.set_capture_active_ui(False)
-            self.window.show_banner_message(f"启动音频捕获失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L625_j', v0=exc))
             return
 
         if backend.get_stats().mode == CaptureMode.SYSTEM_LOOPBACK:
@@ -652,18 +707,19 @@ class ListenScopeController:
         if kind == "synthetic":
             self._track_tracker.reset(target_process_name=None)
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text="曲目会话监测 (SMTC): 当前为合成测试信号源（可手动点「换歌重置」或注入 SMTC 模拟测试）"
+                track_status_text=tr_key('main.L645')
             )
         else:
             self._start_track_monitor(target_proc_name)
 
-    def stop_capture(self, *, live_stop_reason: str = "捕获已停止，实时分轨已关闭") -> None:
+    def stop_capture(self, *, live_stop_reason: str | None = None) -> None:
         backend = self._capture_backend
         # Invalidate queued live starts before checking whether the separator has started.
         self._capture_backend = None
         self._drain_stop.set()
+        stop_msg = live_stop_reason or tr_key("main.smtc.capture_stopped")
         if self.live_separator.is_active or self.live_separator.is_starting:
-            self.live_separator.stop(status_message=live_stop_reason)
+            self.live_separator.stop(status_message=stop_msg)
             self._put_latest(self._ui_live_pending_q, False)
         else:
             self.live_separator.close_output_stream()
@@ -672,13 +728,13 @@ class ListenScopeController:
             try:
                 backend.stop()
             except Exception:
-                pass
+                pass  # intentional cleanup: stop capture backend
         if self._drain_thread is not None and self._drain_thread.is_alive():
             self._drain_thread.join(timeout=2.0)
         self._drain_thread = None
         self.window.set_capture_active_ui(False)
         self.window.chroma_widget.sync_auto_reset_ui(
-            track_status_text="曲目会话监测 (SMTC): 已停止捕获（待重新开始后监测）"
+            track_status_text=tr_key("main.smtc.stopped_wait_restart")
         )
 
     def _on_auto_reset_toggled(self, enabled: bool) -> None:
@@ -687,19 +743,27 @@ class ListenScopeController:
         active_track = self._track_tracker.active_track
         if active_track is not None:
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=(
-                    f"曲目监测 (SMTC): {active_track.display_label} "
-                    f"(自动切歌重置={'开' if self._auto_reset_on_track_change else '关'})"
+                track_status_text=tr_key(
+                    "main.smtc.active_track_auto",
+                    v0=active_track.display_label,
+                    v1=tr_key("main.toggle.on")
+                    if self._auto_reset_on_track_change
+                    else tr_key("main.toggle.off"),
                 )
             )
         else:
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=(
-                    f"曲目会话监测 (SMTC): 自动切歌重置已{'开启' if self._auto_reset_on_track_change else '关闭'}（保留手动重置）"
+                track_status_text=tr_key(
+                    "main.smtc.auto_toggle_status",
+                    v0=tr_key("main.toggle.on_word")
+                    if self._auto_reset_on_track_change
+                    else tr_key("main.toggle.off_word"),
                 )
             )
         self.window.show_banner_message(
-            f"{'✅ 已开启自动切歌重置：仅在 SMTC 确认换歌后清空历史，暂停/恢复/拖动进度条不会触发' if self._auto_reset_on_track_change else '已关闭自动切歌重置（可随时手动点击「换歌重置」）'}"
+            tr_key("main.smtc.auto_on_banner")
+            if self._auto_reset_on_track_change
+            else tr_key("main.smtc.auto_off_banner")
         )
 
     def _start_track_monitor(self, target_process_name: Optional[str]) -> None:
@@ -709,33 +773,25 @@ class ListenScopeController:
         winrt_ok, backend_name = is_python_winrt_smtc_available()
         if not winrt_ok:
             if sys.platform != "win32":
-                msg = "曲目会话监测 (SMTC): 非 Windows 环境未启用 WinRT（可手动「换歌重置」）"
+                msg = tr_key('main.L702')
             else:
-                msg = (
-                    "曲目会话监测 (SMTC): 未检测到 winrt-Windows.Media.Control，"
-                    "仅保留手动「换歌重置」（可用 scripts\\setup_windows.ps1 重装 .venv-core）"
-                )
+                msg = tr_key("main.smtc.winrt_missing_line1") + tr_key("main.smtc.winrt_missing_line2")
             self.window.chroma_widget.sync_auto_reset_ui(track_status_text=msg)
             return
 
-        stop_event = threading.Event()
-        self._track_monitor_stop = stop_event
         self.window.chroma_widget.sync_auto_reset_ui(
-            track_status_text=f"曲目监测 (SMTC/{backend_name}): 正在等待 {target_process_name or '播放会话'} 元数据..."
+            track_status_text=tr_key(
+                "main.smtc.wait_metadata",
+                v0=backend_name,
+                v1=target_process_name or tr_key("main.smtc.wait_target_default"),
+            )
         )
-        self._track_monitor_thread = threading.Thread(
-            target=self._track_monitor_loop,
-            args=(target_process_name, stop_event),
-            name="ListenScope-SmtcTrackWatch",
-            daemon=True,
-        )
-        self._track_monitor_thread.start()
+        reader = WindowsMediaSessionReader()
+        self._track_monitor_svc.start(target_process_name, reader, self._enqueue_track_decision)
 
     def _stop_track_monitor(self) -> None:
-        self._track_monitor_stop.set()
-        if self._track_monitor_thread is not None and self._track_monitor_thread.is_alive():
-            self._track_monitor_thread.join(timeout=1.5)
-        self._track_monitor_thread = None
+        self._track_monitor_svc.request_stop()
+        self._track_monitor_svc.join(timeout=1.5)
         self._track_target_process = None
         while True:
             try:
@@ -753,36 +809,7 @@ class ListenScopeController:
                 self._ui_track_decision_q.get_nowait()
                 self._ui_track_decision_q.put_nowait(decision)
             except Exception:
-                pass
-
-    def _track_monitor_loop(
-        self,
-        _target_process_name: Optional[str],
-        stop_event: Optional[threading.Event] = None,
-    ) -> None:
-        ev = stop_event if stop_event is not None else self._track_monitor_stop
-        reader = WindowsMediaSessionReader()
-        last_status_key: Optional[tuple[Any, ...]] = None
-        try:
-            while not ev.is_set() and not getattr(self, "_shutdown_done", False):
-                snaps, _backend = reader.query_sessions()
-                decision = self._track_tracker.update(snaps)
-                cur_sess = decision.selected_session
-                key = (
-                    decision.triggered_reset,
-                    decision.reason,
-                    decision.active_track.title_norm if decision.active_track else "",
-                    decision.active_track.artist_norm if decision.active_track else "",
-                    cur_sess.playback_status if cur_sess else "",
-                    decision.pending_count,
-                )
-                if decision.triggered_reset or key != last_status_key:
-                    last_status_key = key
-                    self._enqueue_track_decision(decision)
-                if ev.wait(1.0):
-                    break
-        finally:
-            reader.close()
+                logger.debug("track decision queue resize failed", exc_info=True)
 
     def process_media_session_snapshots(
         self,
@@ -796,53 +823,53 @@ class ListenScopeController:
     def _apply_track_decision(self, decision: TrackTrackerDecision) -> None:
         track_label = decision.active_track.display_label if decision.active_track else "-"
         sess_st = decision.selected_session.playback_status if decision.selected_session else "unknown"
-        auto_tag = "开" if self._auto_reset_on_track_change else "关"
+        auto_tag = tr_key('main.toggle.on') if self._auto_reset_on_track_change else tr_key('main.toggle.off')
 
         if decision.triggered_reset:
-            prev_label = decision.previous_track.display_label if decision.previous_track else "上一首"
+            prev_label = decision.previous_track.display_label if decision.previous_track else tr_key('main.smtc.prev_track')
             if self._auto_reset_on_track_change:
                 self.analysis_worker.reset_harmony()
                 self.window.chroma_widget.clear_progression()
                 self._auto_track_reset_count += 1
                 logging.getLogger(__name__).info("SMTC automatic harmony resets: %d", self._auto_track_reset_count)
                 self.window.chroma_widget.sync_auto_reset_ui(
-                    track_status_text=f"曲目监测 (SMTC): {track_label} [已自动重置旧曲 {prev_label}]"
+                    track_status_text=tr_key('main.L799_j', v0=track_label, v1=prev_label)
                 )
                 self.window.show_banner_message(
-                    f"🎵 检测到切歌（{prev_label} -> {track_label}），已自动重置和弦/调性/BPM 分析历史，实时捕获继续运行。"
+                    tr_key('main.L802_j', v0=prev_label, v1=track_label)
                 )
             else:
                 self.window.chroma_widget.sync_auto_reset_ui(
-                    track_status_text=f"曲目监测 (SMTC): {track_label} [自动重置已关闭，可点右侧手动重置]"
+                    track_status_text=tr_key('main.L806_j', v0=track_label)
                 )
             return
 
         if decision.reason == "no_matching_session":
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text="曲目监测 (SMTC): 未检测到匹配会话，可继续使用右侧「换歌重置」"
+                track_status_text=tr_key('main.L812')
             )
         elif decision.reason == "transient_empty_or_changing":
-            base_msg = f"曲目监测 (SMTC): {track_label} (切歌/缓冲过渡中，保留当前历史)" if decision.active_track else "曲目监测 (SMTC): 元数据过渡中，保留当前历史"
+            base_msg = tr_key('main.L815_j', v0=track_label) if decision.active_track else tr_key('main.L815')
             self.window.chroma_widget.sync_auto_reset_ui(track_status_text=base_msg)
         elif decision.reason == "same_track_paused":
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=f"曲目监测 (SMTC): {track_label} (paused · 同曲暂停不清空历史)"
+                track_status_text=tr_key('main.L819_j', v0=track_label)
             )
         elif decision.reason == "same_track_resumed":
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=f"曲目监测 (SMTC): {track_label} (playing · 恢复播放保留历史)"
+                track_status_text=tr_key('main.L823_j', v0=track_label)
             )
         elif decision.reason == "same_track_seek":
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=f"曲目监测 (SMTC): {track_label} (拖动进度条 · 保留和弦历史)"
+                track_status_text=tr_key('main.L827_j', v0=track_label)
             )
         elif decision.reason == "pending_confirmation":
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=f"曲目监测 (SMTC): 检测到新曲切换，二次确认中 ({decision.pending_count}/{decision.confirm_polls})..."
+                track_status_text=tr_key('main.L831_j', v0=decision.pending_count, v1=decision.confirm_polls)
             )
         else:
             self.window.chroma_widget.sync_auto_reset_ui(
-                track_status_text=f"曲目监测 (SMTC): {track_label} ({sess_st} · 自动重置={auto_tag})"
+                track_status_text=tr_key('main.L835_j', v0=track_label, v1=sess_st, v2=auto_tag)
             )
 
     def _capture_drain_loop(self, backend: AudioCaptureBackend) -> None:
@@ -861,12 +888,13 @@ class ListenScopeController:
         try:
             self.ab_player.select_recent_seconds(seconds)
             self._sync_ab_ui_from_locked_frames(clear_dirty=True)
-            self.window.show_banner_message(f"已选定最近 {seconds:.1f}s 历史片段。播放前{AB_PAUSE_PLAYER_HINT}")
+            self.window.show_banner_message(tr_key('main.RJ864', v0=seconds, v1=AB_PAUSE_PLAYER_HINT))
         except Exception as exc:
-            self.window.show_banner_message(f"选择片段提示: {exc}")
+            self.window.show_banner_message(tr_key('main.L856_j', v0=exc))
 
     def _sync_ab_ui_from_locked_frames(self, *, clear_dirty: bool = False) -> None:
         oldest, newest, generation = self.ring_buffer.frame_state()
+        self.window.set_ab_snap_frame_context(oldest, newest, self.ring_buffer.sample_rate)
         if self.ab_player.range_generation != generation:
             return
         a, b = self.ab_player.loop_range
@@ -888,11 +916,45 @@ class ListenScopeController:
         end_ago = (newest - b_eff) / sr
         self.window.sync_ab_display_from_ago(start_ago, end_ago, clear_dirty=clear_dirty)
 
+    def _on_ab_mark_playhead(self, which: str) -> None:
+        if not self.ab_player.is_playing:
+            return
+        oldest, newest, generation = self.ring_buffer.frame_state()
+        sr = self.ring_buffer.sample_rate
+        self.window.set_ab_snap_frame_context(oldest, newest, sr)
+        if newest - oldest < int(0.2 * sr):
+            self.window.show_banner_message(tr_key("main.L885"))
+            return
+        pos = int(self.ab_player.position_frame)
+        cur_a, cur_b = self.ab_player.loop_range
+        min_span = int(round(0.5 * sr))
+        w = str(which).lower()
+        if w == "a":
+            new_a = max(oldest, min(pos, cur_b - min_span))
+            new_b = cur_b
+        else:
+            new_a = cur_a
+            new_b = max(cur_a + min_span, min(pos, newest))
+        if new_b <= new_a:
+            new_b = min(newest, new_a + min_span)
+        self.ab_player.set_ab_range(new_a, new_b)
+        actual_start_ago = (newest - new_a) / float(sr)
+        actual_end_ago = (newest - new_b) / float(sr)
+        self.window.sync_ab_display_from_ago(actual_start_ago, actual_end_ago, clear_dirty=True)
+        self.window.set_ab_selection_state(
+            has_selection=True,
+            duration_sec=max(0.0, (new_b - new_a) / float(sr)),
+            has_audio=True,
+        )
+        edge = "A" if w == "a" else "B"
+        self.window.show_banner_message(tr_key("main.ab_marked_at_playhead", edge=edge))
+
     def _on_ab_nudge(self, which: str, delta_song_sec: float) -> None:
         oldest, newest, generation = self.ring_buffer.frame_state()
         sr = self.ring_buffer.sample_rate
+        self.window.set_ab_snap_frame_context(oldest, newest, sr)
         if newest - oldest < int(0.2 * sr):
-            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足 0.2s，请先捕获或导入音频。")
+            self.window.show_banner_message(tr_key('main.L885'))
             return
 
         cur_a, cur_b = self.ab_player.loop_range
@@ -903,7 +965,7 @@ class ListenScopeController:
         ):
             if cur_b <= oldest:
                 self.window.set_ab_selection_state(has_selection=False, duration_sec=0.0, has_audio=True)
-                self.window.show_banner_message("⚠️ 当前 A/B 选区已滚出最近 120s 环形缓冲，请重新调整 A/B 区间。")
+                self.window.show_banner_message(tr_key('main.L896'))
                 return
             a = max(oldest, min(cur_a, newest))
             b = max(a, min(cur_b, newest))
@@ -937,7 +999,7 @@ class ListenScopeController:
             has_audio=True,
         )
         self.window.show_banner_message(
-            f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(new_b - new_a) / float(sr):.1f}s）。"
+            tr_key('main.RJ940', v0=actual_start_ago, v1=actual_end_ago, v2=(new_b - new_a) / float(sr))
         )
 
     def _on_ab_set_range(self, start_ago_sec: float, end_ago_sec: float) -> None:
@@ -945,7 +1007,7 @@ class ListenScopeController:
         newest = self.ring_buffer.total_written_frames
         oldest = self.ring_buffer.oldest_abs_frame
         if newest - oldest < int(0.2 * sr):
-            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足 0.2s，请先捕获或导入音频。")
+            self.window.show_banner_message(tr_key('main.L938'))
             return
 
         req_start_ago = max(float(start_ago_sec), float(end_ago_sec) + 0.5)
@@ -955,7 +1017,7 @@ class ListenScopeController:
         if raw_b <= oldest + int(0.2 * sr):
             avail = self.ring_buffer.available_seconds
             self.window.show_banner_message(
-                f"⚠️ 所选倒退区间 ({req_start_ago:.1f}s ~ {req_end_ago:.1f}s) 已超出当前已缓冲范围 (仅最近 {avail:.1f}s)，请重新调整 A/B 区间。"
+                tr_key('main.RJ958', v0=req_start_ago, v1=req_end_ago, v2=avail)
             )
             return
 
@@ -968,8 +1030,40 @@ class ListenScopeController:
         self.ab_player.set_ab_range(a, b)
         self._sync_ab_ui_from_locked_frames(clear_dirty=True)
         self.window.show_banner_message(
-            f"已设定 A/B 区间（倒退 {actual_start_ago:.1f}s ~ {actual_end_ago:.1f}s，共 {(b - a) / float(sr):.1f}s）。"
+            tr_key('main.RJ971', v0=actual_start_ago, v1=actual_end_ago, v2=(b - a) / float(sr))
         )
+        self._refresh_spectrum_fft_average(actual_start_ago, actual_end_ago)
+
+    def _on_fft_time_selection(self, start_ago_sec: float, end_ago_sec: float) -> None:
+        self._refresh_spectrum_fft_average(float(start_ago_sec), float(end_ago_sec))
+
+    def _refresh_spectrum_fft_average(self, start_ago_sec: float, end_ago_sec: float) -> None:
+        if start_ago_sec - end_ago_sec < 0.08:
+            self.window.spectrum_widget.clear_fft_selection_average()
+            return
+        avg = self.analysis_worker.average_display_fft_for_ago(start_ago_sec, end_ago_sec)
+        if avg is None:
+            self.window.spectrum_widget.clear_fft_selection_average()
+            return
+        freqs, db = avg
+        self.window.spectrum_widget.set_fft_selection_average(freqs, db)
+
+    def _on_piano_reference_tone(self, midi: int) -> None:
+        freq = midi_to_hz(int(midi))
+        pcm = render_reference_sine(
+            freq,
+            self.audio_config.sample_rate,
+            self.audio_config.channels,
+        )
+        if pcm.size == 0:
+            return
+        self.tone_preview.play(pcm)
+
+    def _on_fft_scale_persist(self, _idx: int = 0) -> None:
+        try:
+            save_settings(self._build_persisted_settings(), self._settings_path)
+        except Exception:
+            logger.exception("Failed to persist fft_freq_scale_mode")
 
     def _on_ab_snap(self) -> None:
         try:
@@ -981,10 +1075,10 @@ class ListenScopeController:
         self.window.show_snapped_ab((newest - a) / sr, (newest - b) / sr)
         if delta_a or delta_b:
             self.window.show_banner_message(
-                f"已微调 A/B 边界（A {delta_a * 1000 / sr:+.2f} ms，B {delta_b * 1000 / sr:+.2f} ms）。"
+                tr_key('main.RJ984', v0=delta_a * 1000 / sr, v1=delta_b * 1000 / sr)
             )
         else:
-            self.window.show_banner_message("附近没有更安静的过零点，A/B 边界保持原样。")
+            self.window.show_banner_message(tr_key('main.L977'))
 
     def _refresh_history_overview(self) -> None:
         older, newer = self.window.history_ago_range
@@ -999,14 +1093,14 @@ class ListenScopeController:
             return
         backend = self._capture_backend
         if backend is not None and backend.is_running and backend.get_stats().mode == CaptureMode.SYSTEM_LOOPBACK:
-            self.window.show_banner_message("请先停止系统环回捕获，再试听鼓点，避免把试听声录入历史。")
+            self.window.show_banner_message(tr_key('main.L992'))
             return
         if self.live_separator.is_active or self.live_separator.is_starting or self.window.live_widget.pending_start:
-            self.window.show_banner_message("请先停止近实时分轨监听，再试听鼓点。")
+            self.window.show_banner_message(tr_key('main.L995'))
             return
         pcm = render_drum_preview(report.drums, self.drum_preview.sample_rate)
         if not pcm.size:
-            self.window.show_banner_message("当前分析没有可试听的鼓点。")
+            self.window.show_banner_message(tr_key('main.L999'))
             return
         self._stop_chord_preview()
         self.ab_player.pause()
@@ -1016,7 +1110,7 @@ class ListenScopeController:
         try:
             self.drum_preview.play(pcm)
         except Exception as exc:
-            self.window.show_banner_message(f"无法打开鼓点试听设备：{exc}")
+            self.window.show_banner_message(tr_key('main.L1009_j', v0=exc))
             return
         self.window.mixer_widget.set_drum_preview_playing(True)
 
@@ -1034,11 +1128,11 @@ class ListenScopeController:
     def _on_before_chord_preview(self) -> Optional[str]:
         backend = self._capture_backend
         if backend is not None and backend.is_running and backend.get_stats().mode == CaptureMode.SYSTEM_LOOPBACK:
-            msg = "请先停止系统环回捕获，再试听练习和弦，避免把试听声录入历史。"
+            msg = tr_key('main.L1027')
             self.window.show_banner_message(msg)
             return msg
         if self.live_separator.is_active or self.live_separator.is_starting or self.window.live_widget.pending_start:
-            msg = "请先停止近实时分轨监听，再试听练习和弦。"
+            msg = tr_key('main.L1031')
             self.window.show_banner_message(msg)
             return msg
         self._stop_drum_preview()
@@ -1063,7 +1157,7 @@ class ListenScopeController:
             hint = self.ab_player.start_playback(open_audio_device=True, **device_options)
             self.window.show_banner_message(hint)
         except Exception as exc:
-            self.window.show_banner_message(f"A/B 回放失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L1056_j', v0=exc))
 
     def _post_ui_callback(self, fn: Callable[[], None]) -> None:
         if getattr(self, "_shutdown_done", False):
@@ -1100,15 +1194,28 @@ class ListenScopeController:
                 logger.exception("Error in deferred UI callback")
 
     def _on_export_ab_wav(self, out_path: str) -> None:
-        if not out_path:
-            return
-        if self.ring_buffer.available_seconds < 0.2:
-            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足，请先捕获或导入本地音频。")
+        with self._io_lock:
+            export_busy = self._io_busy_flags["export_ab"]
+        a_frame, b_frame = self.ab_player.loop_range
+        export_plan = plan_ab_export(
+            out_path=out_path,
+            available_seconds=float(self.ring_buffer.available_seconds),
+            export_busy=export_busy,
+            loop_start=a_frame,
+            loop_end=b_frame,
+            speed=float(self.ab_player.speed),
+            include_metronome=bool(self.metronome.overlay_enabled),
+            bpm=float(self.metronome.bpm),
+        )
+        if not export_plan.proceed:
+            if export_plan.refuse_reason == "buffer_too_short":
+                self.window.show_banner_message(tr_key("main.L1096"))
+            elif export_plan.refuse_reason == "export_busy":
+                self.window.show_banner_message(tr_key("main.L1100"))
+            elif export_plan.refuse_message:
+                self.window.show_banner_message(export_plan.refuse_message)
             return
         with self._io_lock:
-            if self._io_busy_flags["export_ab"]:
-                self.window.show_banner_message("正在导出 A/B 片段，请稍候...")
-                return
             self._io_busy_flags["export_ab"] = True
         if self.ab_player.loop_range[1] <= self.ab_player.loop_range[0]:
             self.ab_player.select_recent_seconds(min(30.0, self.ring_buffer.available_seconds))
@@ -1118,7 +1225,7 @@ class ListenScopeController:
         bpm = float(self.metronome.bpm)
         beats_per_bar = int(self.metronome.beats_per_bar)
         met_vol = float(self.metronome.volume)
-        self.window.show_banner_message("正在后台流式导出 A/B 片段 WAV...")
+        self.window.show_banner_message(tr_key("main.L1111"))
 
         def _worker() -> None:
             try:
@@ -1134,13 +1241,13 @@ class ListenScopeController:
                 )
                 tags: list[str] = []
                 if abs(spd - 1.0) >= 1e-3:
-                    tags.append(f"{spd:.2f}x不变调")
+                    tags.append(tr_key("main.L1127_j", v0=spd))
                 if inc_met:
-                    tags.append(f"节拍器{bpm:.0f}BPM")
+                    tags.append(tr_key("main.L1129_j", v0=bpm))
                 tag_txt = f" | {'+'.join(tags)}" if tags else ""
-                msg = f"✅ 已流式导出 A/B 片段 WAV ({dur:.2f}s{tag_txt}): {saved}"
+                msg = tr_key("main.RJ1141", v0=dur, v1=tag_txt, v2=saved)
             except Exception as exc:
-                msg = f"导出 A/B 片段失败: {exc}"
+                msg = tr_key("main.L1133_j", v0=exc)
             finally:
                 with self._io_lock:
                     self._io_busy_flags["export_ab"] = False
@@ -1201,7 +1308,7 @@ class ListenScopeController:
             self.metronome.start_standalone(open_audio_device=not self.use_mock_ai_for_demo)
             self.window.chroma_widget.sync_metronome_ui(standalone_playing=True)
             self.window.show_banner_message(
-                f"✅ 纯 CPU 独立练习节拍器已开启 ({self.metronome.bpm:.1f} BPM, {self.metronome.beats_per_bar} 拍/小节)。"
+                tr_key('main.RJ1201', v0=self.metronome.bpm, v1=self.metronome.beats_per_bar)
             )
         else:
             self.metronome.stop_standalone()
@@ -1218,7 +1325,7 @@ class ListenScopeController:
     def _on_ab_bookmark_save(self, label: str) -> None:
         avail = self.ring_buffer.available_seconds
         if avail < 0.5:
-            self.window.show_banner_message("当前 120s 环形缓冲可用音频不足 0.5s，无法保存 A/B 书签。")
+            self.window.show_banner_message(tr_key('main.L1208'))
             return
         if self.ab_player.loop_range[1] <= self.ab_player.loop_range[0]:
             self.ab_player.select_recent_seconds(min(30.0, avail))
@@ -1226,7 +1333,7 @@ class ListenScopeController:
         oldest = self.ring_buffer.oldest_abs_frame
         a = max(oldest, a)
         if b <= a:
-            self.window.show_banner_message("当前 A/B 区间已失效，请重新设定区间后再保存书签。")
+            self.window.show_banner_message(tr_key('main.L1216'))
             return
         bm = self.bookmark_manager.add_bookmark(a, b, label=label, oldest_abs_frame=oldest)
         self.window.bookmark_label_edit.clear()
@@ -1235,7 +1342,7 @@ class ListenScopeController:
         if idx >= 0:
             self.window.bookmark_combo.setCurrentIndex(idx)
         self.window.show_banner_message(
-            f"✅ 已保存 A/B 书签「{bm.label}」({(b - a) / float(self.ring_buffer.sample_rate):.1f}s，上限 12 个)。"
+            tr_key('main.RJ1235', v0=bm.label, v1=(b - a) / float(self.ring_buffer.sample_rate))
         )
 
     def _on_ab_bookmark_select(self, bookmark_id: int) -> None:
@@ -1245,13 +1352,13 @@ class ListenScopeController:
         bm = self.bookmark_manager.get_bookmark(bookmark_id, oldest_abs_frame=oldest)
         if bm is None or bm.end_abs_frame <= oldest:
             self._sync_ab_bookmarks()
-            self.window.show_banner_message("⚠️ 所选 A/B 书签已滚出最近 120s 环形缓冲并自动清理。")
+            self.window.show_banner_message(tr_key('main.L1235'))
             return
         a = max(oldest, bm.start_abs_frame)
         b = min(newest, bm.end_abs_frame)
         if b <= a:
             self._sync_ab_bookmarks()
-            self.window.show_banner_message("⚠️ 所选 A/B 书签范围无效，已移除。")
+            self.window.show_banner_message(tr_key('main.L1241'))
             return
         self.ab_player.set_ab_range(a, b)
         start_ago = max(0.5, (newest - a) / sr)
@@ -1265,14 +1372,14 @@ class ListenScopeController:
             has_audio=True,
         )
         self.window.show_banner_message(
-            f"✅ 已跳转书签「{bm.label}」(倒退 {start_ago:.1f}s ~ {end_ago:.1f}s，共 {(b - a) / sr:.1f}s)。"
+            tr_key('main.RJ1265', v0=bm.label, v1=start_ago, v2=end_ago, v3=(b - a) / sr)
         )
 
     def _on_ab_bookmark_delete(self, bookmark_id: int) -> None:
         removed = self.bookmark_manager.remove_bookmark(bookmark_id)
         self._sync_ab_bookmarks()
         if removed:
-            self.window.show_banner_message("已删除选定 A/B 书签。")
+            self.window.show_banner_message(tr_key('main.L1262'))
 
     def _on_export_diagnostic_bundle(self, out_path: str) -> None:
         if not out_path:
@@ -1303,16 +1410,16 @@ class ListenScopeController:
                     settings_path=settings_path,
                     live_separation_metrics=live_metrics,
                 )
-                msg = f"✅ 已生成离线排障诊断包 (.zip): {saved}"
+                msg = tr_key('main.RJ1303', v0=saved)
             except Exception as exc:
-                msg = f"导出诊断包失败: {exc}"
+                msg = tr_key('main.L1295_j', v0=exc)
             self._put_latest(self._ui_banner_q, msg)
 
         threading.Thread(target=_run, name="ListenScope-ExportDiag", daemon=True).start()
 
     def _on_reset_harmony(self) -> None:
         self.analysis_worker.reset_harmony()
-        self.window.show_banner_message("✅ 已重置和弦/调性/BPM 分析历史，实时捕获继续运行。")
+        self.window.show_banner_message(tr_key('main.L1302'))
 
     def _on_toggle_active_playback(self) -> None:
         stopped_drum = self._stop_drum_preview()
@@ -1341,9 +1448,11 @@ class ListenScopeController:
 
     def _on_start_ai_separation(self, stem_mode: str, model_id: str, segment: int, use_gpu: bool) -> None:
         ai_logger = logging.getLogger(__name__)
-        if self.live_separator.is_active or self.live_separator.is_starting:
+        live_active = self.live_separator.is_active or self.live_separator.is_starting
+        launch_ok, launch_msg = decide_ai_launch(live_separator_active=live_active)
+        if not launch_ok:
             ai_logger.warning("ai launch rejected reason=live_separator_active stem_mode=%s", stem_mode)
-            self.window.show_banner_message("请先停止实验性近实时分轨，系统禁止并行运行多个人工智能分轨任务。", tone="warn")
+            self.window.show_banner_message(tr_key("main.L1333"), tone="warn")
             return
         if self.ring_buffer.available_seconds < 0.5:
             ai_logger.warning(
@@ -1351,7 +1460,7 @@ class ListenScopeController:
                 stem_mode,
                 float(self.ring_buffer.available_seconds),
             )
-            self.window.show_banner_message("当前历史环形缓冲尚不足 0.5s，请先捕获一段音频后再分离。", tone="warn")
+            self.window.show_banner_message(tr_key('main.L1341'), tone="warn")
             return
 
         if self.ab_player.loop_range[1] <= self.ab_player.loop_range[0]:
@@ -1360,7 +1469,7 @@ class ListenScopeController:
         a_frame, b_frame = self.ab_player.loop_range
         if b_frame <= a_frame:
             ai_logger.warning("ai launch rejected reason=invalid_ab_range stem_mode=%s", stem_mode)
-            self.window.show_banner_message("当前没有有效的 A/B 选区，请先在下方时间轴选择片段后再分轨。", tone="warn")
+            self.window.show_banner_message(tr_key('main.L1350'), tone="warn")
             return
         task_id = f"job_{uuid.uuid4().hex[:8]}"
         task_dir = self._prepare_stem_work_dir(task_id)
@@ -1370,12 +1479,12 @@ class ListenScopeController:
         except Exception as exc:
             shutil.rmtree(task_dir, ignore_errors=True)
             ai_logger.warning("ai launch rejected reason=export_failed stem_mode=%s detail=%s", stem_mode, exc)
-            self.window.show_banner_message(f"导出待分轨片段失败: {exc}", tone="warn")
+            self.window.show_banner_message(tr_key('main.L1360_j', v0=exc), tone="warn")
             return
 
         if dur > self.ai_config.default_max_history_ai_seconds:
             self.window.show_banner_message(
-                f"⚠️ 所选片段 ({dur:.1f}s) 超过默认 {self.ai_config.default_max_history_ai_seconds:.0f}s 历史建议上限，将启用分块流式推理控制内存。"
+                tr_key('main.RJ1375', v0=dur, v1=self.ai_config.default_max_history_ai_seconds)
             )
 
         req = AIJobRequest(
@@ -1397,9 +1506,9 @@ class ListenScopeController:
             self.window.ai_status_badge.setText("AI: Blocked")
             self.window.mixer_widget.job_progress.setValue(0)
             from core.i18n import set_i18n_text
-            set_i18n_text(self.window.mixer_widget.job_status_lbl, f"❌ 拒绝启动 AI 分轨: {msg}")
+            set_i18n_text(self.window.mixer_widget.job_status_lbl, tr_key('main.L1387_j', v0=msg))
             self._refresh_resource_ui_now()
-            self.window.show_banner_message(f"拒绝启动 AI 分轨: {msg}", tone="warn")
+            self.window.show_banner_message(tr_key('main.L1389_j', v0=msg), tone="warn")
         else:
             self._last_ai_request = req
             self.window.tabs.setCurrentWidget(self.window.mixer_widget)
@@ -1427,16 +1536,15 @@ class ListenScopeController:
     def _on_emergency_stop(self) -> None:
         def _run() -> None:
             if self.live_separator.is_active or self.live_separator.is_starting:
-                self.live_separator.stop(status_message="用户触发紧急停止 AI")
+                self.live_separator.stop(status_message=tr_key('main.L1417'))
                 try:
                     self._ui_live_pending_q.put_nowait(False)
                 except queue.Full:
                     pass
-            snap = self.ai_job_manager.emergency_stop("用户点击 紧急停止 AI")
+            snap = self.ai_job_manager.emergency_stop(tr_key('main.L1422'))
             try:
                 self._ui_banner_q.put_nowait(
-                    f"🛑 用户手动紧急停止 AI：子进程与临时输出已清理，当前可用 RAM={snap.system_ram_available_mb:.0f} MB，"
-                    "音频捕获与实时频谱继续正常运行。"
+                    tr_key("main.emergency_stop_banner", v0=snap.system_ram_available_mb)
                 )
             except queue.Full:
                 pass
@@ -1476,9 +1584,9 @@ class ListenScopeController:
             self.window.ai_status_badge.setText("AI: Blocked")
             self.window.mixer_widget.job_progress.setValue(0)
             from core.i18n import set_i18n_text
-            set_i18n_text(self.window.mixer_widget.job_status_lbl, f"❌ OOM 恢复启动失败: {msg}")
+            set_i18n_text(self.window.mixer_widget.job_status_lbl, tr_key('main.RJ1475', v0=msg))
             self._refresh_resource_ui_now()
-            self.window.show_banner_message(f"OOM 恢复启动失败: {msg}")
+            self.window.show_banner_message(tr_key('main.RJ1477', v0=msg))
         else:
             self._last_ai_request = new_req
 
@@ -1487,7 +1595,7 @@ class ListenScopeController:
             return
         with self._io_lock:
             if self._io_busy_flags["export_mix"]:
-                self.window.show_banner_message("正在导出混音，请稍候...")
+                self.window.show_banner_message(tr_key('main.L1477'))
                 return
             self._io_busy_flags["export_mix"] = True
         use_loop = self.mixer_engine.loop_region_sec is not None
@@ -1496,7 +1604,7 @@ class ListenScopeController:
         bpm = float(self.metronome.bpm)
         beats_per_bar = int(self.metronome.beats_per_bar)
         met_vol = float(self.metronome.volume)
-        self.window.show_banner_message("正在后台流式导出混合音轨 WAV...")
+        self.window.show_banner_message(tr_key('main.L1486'))
 
         def _worker() -> None:
             try:
@@ -1511,15 +1619,15 @@ class ListenScopeController:
                 )
                 tags: list[str] = []
                 if use_loop:
-                    tags.append("局部循环区")
+                    tags.append(tr_key('main.L1501'))
                 if abs(spd - 1.0) >= 1e-3:
-                    tags.append(f"{spd:.2f}x不变调")
+                    tags.append(tr_key('main.L1503_j', v0=spd))
                 if inc_met:
-                    tags.append(f"节拍器{bpm:.0f}BPM")
+                    tags.append(tr_key('main.L1505_j', v0=bpm))
                 tag_txt = f" ({'+'.join(tags)})" if tags else ""
-                msg = f"✅ 已流式导出混合音轨 WAV{tag_txt}: {saved}"
+                msg = tr_key('main.RJ1516', v0=tag_txt, v1=saved)
             except Exception as exc:
-                msg = f"导出混音失败: {exc}"
+                msg = tr_key('main.L1509_j', v0=exc)
             finally:
                 with self._io_lock:
                     self._io_busy_flags["export_mix"] = False
@@ -1537,19 +1645,19 @@ class ListenScopeController:
             return
         src_path = Path(file_path)
         if not src_path.exists():
-            self.window.show_banner_message(f"导入本地音频失败: 文件不存在 ({src_path})")
+            self.window.show_banner_message(tr_key('main.RJ1536', v0=src_path))
             return
         with self._io_lock:
             if self._io_busy_flags["import_audio"]:
-                self.window.show_banner_message("正在导入本地音频，请稍候...")
+                self.window.show_banner_message(tr_key('main.L1531'))
                 return
             self._io_busy_flags["import_audio"] = True
 
-        self.stop_capture(live_stop_reason="已导入本地音频，自动停止实验性实时分轨")
+        self.stop_capture(live_stop_reason=tr_key('main.L1535'))
         self._stop_chord_preview()
         self.ab_player.stop()
         self.mixer_engine.pause()
-        self.window.show_banner_message(f"正在后台流式载入本地音频: {src_path.name}...")
+        self.window.show_banner_message(tr_key('main.RJ1548', v0=src_path.name))
         max_sec = float(self.audio_config.ring_buffer_seconds)
 
         def _worker() -> None:
@@ -1577,21 +1685,21 @@ class ListenScopeController:
                     from core.i18n import set_i18n_text
                     set_i18n_text(
                         self.window.history_coverage_lbl,
-                        f"已缓冲: {avail:.1f} / {self.audio_config.ring_buffer_seconds:.0f}.0 s",
+                        tr_key('main.L1567_j', v0=avail, v1=self.audio_config.ring_buffer_seconds),
                     )
                     self._refresh_history_overview()
                     if truncated:
                         self.window.show_banner_message(
-                            f"⚠️ 本地音频已流式载入前 {imported_sec:.1f}s（超过 {self.audio_config.ring_buffer_seconds:.0f}s 上限已自动截断以保护内存），可直接 A/B 播放或 AI 分轨。"
+                            tr_key('main.L1572_j', v0=imported_sec, v1=self.audio_config.ring_buffer_seconds)
                         )
                     else:
                         self.window.show_banner_message(
-                            f"✅ 已流式载入本地音频 {imported_sec:.1f}s 到环形缓冲，可直接 A/B 播放、实时分析或 AI 分轨。"
+                            tr_key('main.L1576_j', v0=imported_sec)
                         )
 
                 self._post_ui_callback(_finish_ok)
             except Exception as exc:
-                err_msg = f"导入本地音频失败: {exc}"
+                err_msg = tr_key('main.L1581_j', v0=exc)
                 self._post_ui_callback(lambda m=err_msg: self.window.show_banner_message(m))
             finally:
                 with self._io_lock:
@@ -1615,9 +1723,9 @@ class ListenScopeController:
                 dst_channels=self.audio_config.channels,
             )
             if canon.shape[0] == 0:
-                self.window.show_banner_message(f"单轨 `{stem_name}` 不包含有效音频帧。")
+                self.window.show_banner_message(tr_key('main.L1605_j', v0=stem_name))
                 return
-            self.stop_capture(live_stop_reason="已载入单轨分析，自动停止实验性实时分轨")
+            self.stop_capture(live_stop_reason=tr_key('main.L1607'))
             self._stop_chord_preview()
             self.ab_player.stop()
             self.mixer_engine.pause()
@@ -1641,13 +1749,13 @@ class ListenScopeController:
             from core.i18n import set_i18n_text
             set_i18n_text(
                 self.window.history_coverage_lbl,
-                f"已缓冲: {avail:.1f} / {self.audio_config.ring_buffer_seconds:.0f}.0 s",
+                tr_key('main.L1631_j', v0=avail, v1=self.audio_config.ring_buffer_seconds),
             )
             self._refresh_history_overview()
             self.window.tabs.setCurrentWidget(self.window.chroma_widget)
-            self.window.show_banner_message(f"已将单轨 `{stem_name}` 载入实时和弦/音高分析视图（仅截取前 <=30s）。")
+            self.window.show_banner_message(tr_key('main.RJ1644', v0=stem_name))
         except Exception as exc:
-            self.window.show_banner_message(f"送入分析失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L1637_j', v0=exc))
 
     @property
     def _latest_midi_result(self) -> Optional[MidiTranscriptionResult]:
@@ -1683,7 +1791,7 @@ class ListenScopeController:
         self._cleared_ai_task_id = self.ai_job_manager.latest_progress().task_id
         self._stop_drum_preview()
         self.window.mixer_widget.clear_results()
-        self.window.show_banner_message("已清除本次分轨、分析和 MIDI 预览。")
+        self.window.show_banner_message(tr_key('main.L1673'))
 
     def _on_deep_analyze_stems(
         self,
@@ -1694,19 +1802,19 @@ class ListenScopeController:
         with self._midi_lock:
             busy_stem = self._midi_busy_stem
         if busy_stem is not None:
-            self.window.show_banner_message(f"正在处理 {busy_stem} 轨，请稍候", tone="warn")
+            self.window.show_banner_message(tr_key('main.L1684_j', v0=busy_stem), tone="warn")
             return
         if not stem_paths:
-            self.window.show_banner_message("当前没有可供深度分析的分轨 WAV 文件。")
+            self.window.show_banner_message(tr_key('main.L1687'))
             return
         use_7ths = (
             bool(self.window.mixer_widget.include_sevenths)
             if include_sevenths is None
             else bool(include_sevenths)
         )
-        mode_tag = "扩展 7 和弦" if use_7ths else "标准三和弦"
+        mode_tag = tr_key('main.L1694') if use_7ths else tr_key('main.L1694')
         self.window.show_banner_message(
-            f"⏳ 正在后台离线流式深度分析分轨 ({mode_tag} / Bass / 鼓组 / 主旋律)..."
+            tr_key('main.RJ1705', v0=mode_tag)
         )
         paths_copy = dict(stem_paths)
         max_sec = float(self.audio_config.ring_buffer_seconds)
@@ -1719,13 +1827,16 @@ class ListenScopeController:
                     max_seconds=max_sec,
                     include_sevenths=use_7ths,
                 )
-                msg = (
-                    f"✅ 深度分轨分析完成 ({report.duration_sec:.1f}s | {mode_tag})："
-                    f"识别 {len(report.chord_timeline)} 段和弦 | 调性={report.estimated_key.primary}"
+                msg = tr_key(
+                    "main.RJ1719",
+                    v0=report.duration_sec,
+                    v1=mode_tag,
+                    v2=len(report.chord_timeline),
+                    v3=report.estimated_key.primary,
                 )
                 self._put_latest(self._ui_deep_analysis_q, (req_gen, report, msg))
             except Exception as exc:
-                self._put_latest(self._ui_deep_analysis_q, (req_gen, None, f"深度分轨分析失败: {exc}"))
+                self._put_latest(self._ui_deep_analysis_q, (req_gen, None, tr_key('main.L1715_j', v0=exc)))
 
         threading.Thread(target=_run, name="ListenScope-StemDeepAnalyze", daemon=True).start()
 
@@ -1733,7 +1844,7 @@ class ListenScopeController:
         if not out_path:
             return
         if self._latest_deep_report is None:
-            self.window.show_banner_message("请先点击「深度分析分轨 (和弦/Bass/鼓/旋律)」后再导出扒谱报告。")
+            self.window.show_banner_message(tr_key('main.L1723'))
             return
         try:
             from dataclasses import replace
@@ -1753,9 +1864,9 @@ class ListenScopeController:
                 midi_result=self._latest_midi_result,
                 transpose_semitones=self.window.chroma_widget.transpose_semitones,
             )
-            self.window.show_banner_message(f"✅ 已导出扒谱与深度分析报告: {saved}")
+            self.window.show_banner_message(tr_key('main.RJ1741', v0=saved))
         except Exception as exc:
-            self.window.show_banner_message(f"导出扒谱报告失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L1734_j', v0=exc))
 
     def _on_save_midi_as(self, out_path: str) -> None:
         if not out_path:
@@ -1767,19 +1878,19 @@ class ListenScopeController:
         if target_res is None:
             target_res = self._latest_midi_result
         if target_res is None or target_res.output_midi_path is None:
-            self.window.show_banner_message("暂无可另存的 MIDI 文件，请先对某个分轨执行「转 MIDI」。")
+            self.window.show_banner_message(tr_key('main.L1746'))
             return
         src = Path(target_res.output_midi_path)
         if not src.exists():
-            self.window.show_banner_message(f"源 MIDI 文件不存在: {src}")
+            self.window.show_banner_message(tr_key('main.RJ1759', v0=src))
             return
         try:
             dst = Path(out_path)
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dst)
-            self.window.show_banner_message(f"✅ 已另存 MIDI 文件: {dst}")
+            self.window.show_banner_message(tr_key('main.RJ1765', v0=dst))
         except Exception as exc:
-            self.window.show_banner_message(f"另存 MIDI 失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L1758_j', v0=exc))
 
     @staticmethod
     def _infer_single_stem_name(wav_path: Path) -> str:
@@ -1828,11 +1939,11 @@ class ListenScopeController:
         with self._midi_lock:
             busy_stem = self._midi_busy_stem
         if busy_stem is not None:
-            self.window.show_banner_message(f"正在处理 {busy_stem} 轨，请稍候", tone="warn")
+            self.window.show_banner_message(tr_key('main.L1807_j', v0=busy_stem), tone="warn")
             return
         src = Path(file_path)
         if not src.exists():
-            msg = f"打开单轨 WAV 失败: 文件不存在 ({src})"
+            msg = tr_key('main.RJ1820', v0=src)
             self.window.mixer_widget.set_midi_error(msg)
             self.window.show_banner_message(msg)
             return
@@ -1840,7 +1951,7 @@ class ListenScopeController:
         stem_name = self._infer_single_stem_name(src)
         if stem_name.lower() in ("mix", "full", "full_mix", "original"):
             msg = (
-                f"拒绝直接对完整混音 `{src.name}` 转录 MIDI：Basic Pitch 仅建议用于分轨后的单轨 WAV（如 bass.wav / vocals.wav / guitar.wav）。"
+                tr_key('main.RJ1828', v0=src.name)
             )
             self.window.tabs.setCurrentWidget(self.window.mixer_widget)
             self.window.mixer_widget.analysis_tabs.setCurrentIndex(2)
@@ -1857,9 +1968,9 @@ class ListenScopeController:
             # Intentionally do NOT call stop_capture() or clear ring_buffer: single-stem MIDI works standalone or alongside capture
             self.window.mixer_widget.load_stem_paths({stem_name: str(src)})
             if stem_name not in self.window.mixer_widget._rows:
-                raise ValueError(f"无法读取单轨 WAV 音频帧: {src}")
+                raise ValueError(tr_key('main.L1836_j', v0=src))
         except Exception as exc:
-            msg = f"载入单轨 WAV 失败 ({src.name}): {exc}"
+            msg = tr_key('main.RJ1847', v0=src.name, v1=exc)
             self.window.tabs.setCurrentWidget(self.window.mixer_widget)
             self.window.mixer_widget.analysis_tabs.setCurrentIndex(2)
             self.window.mixer_widget.set_midi_error(msg)
@@ -1881,7 +1992,7 @@ class ListenScopeController:
             if self._midi_busy_stem is not None:
                 active_stem = self._midi_busy_stem
                 self._midi_pending_request = (req_gen, stem_name, stem_path)
-                queued_msg = f"⏳ 正在处理 {active_stem} 轨，已排队等待转录 {stem_name} 轨，请稍候…"
+                queued_msg = tr_key('main.L1860_j', v0=active_stem, v1=stem_name)
                 self.window.mixer_widget.set_midi_busy(True, active_stem, queued_stem=stem_name)
                 self.window.show_banner_message(queued_msg)
                 return
@@ -1892,11 +2003,11 @@ class ListenScopeController:
         self.window.mixer_widget.set_midi_transcribing(stem_name, midi_py)
         if midi_py and Path(midi_py).exists():
             self.window.show_banner_message(
-                f"⏳ 正在通过独立 MIDI 环境执行 `{stem_name}` 转录 ({midi_py})..."
+                tr_key('main.RJ1880', v0=stem_name, v1=midi_py)
             )
         else:
             self.window.show_banner_message(
-                f"⏳ 未检测到可用独立 `.venv-midi`，正在后台执行 `{stem_name}` 轻量回退 MIDI 转录..."
+                tr_key('main.RJ1884', v0=stem_name)
             )
 
         def _execute_one(cur_gen: int, cur_stem: str, cur_path: str) -> None:
@@ -1943,7 +2054,7 @@ class ListenScopeController:
                         tail = ((exc.stderr or "") + "\n" + (exc.stdout or "")).strip().splitlines()[-4:]
                         tail_txt = " | ".join(t.strip() for t in tail if t.strip())
                         raise RuntimeError(
-                            f"MIDI 子进程退出码={exc.returncode} ({midi_py}): {tail_txt or exc}。{MIDI_ENV_SETUP_GUIDE}"
+                            tr_key('main.L1922_j', v0=exc.returncode, v1=midi_py, v2=tail_txt or exc, v3=MIDI_ENV_SETUP_GUIDE)
                         ) from exc
 
                     data: Optional[dict[str, Any]] = None
@@ -1961,14 +2072,13 @@ class ListenScopeController:
                             break
                     if data is None:
                         raise RuntimeError(
-                            f"无法解析 MIDI 子进程 JSON 输出: {proc.stdout.strip()[-200:]!r}"
+                            tr_key('main.L1940_j', v0=proc.stdout.strip()[-200:])
                         )
                     warn_txt = data.get("warning")
                     backend_used = str(data.get("backend_used", "basic-pitch"))
                     if backend_used != "basic-pitch":
-                        extra = (
-                            f"独立 MIDI 解释器 ({midi_py}) 未安装完整 `basic-pitch` 依赖，已自动回退为 `{backend_used}`。"
-                            f" {MIDI_ENV_SETUP_GUIDE}"
+                        extra = tr_key(
+                            "main.L1946_j", v0=midi_py, v1=backend_used, v2=MIDI_ENV_SETUP_GUIDE
                         )
                         warn_txt = f"{warn_txt}；{extra}" if warn_txt else extra
                     res = MidiTranscriptionResult(
@@ -1982,11 +2092,11 @@ class ListenScopeController:
                     missing_reason = ""
                     if not mock_mode:
                         if midi_py and not Path(midi_py).exists():
-                            missing_reason = f"找不到配置的 MIDI Python 解释器: {midi_py}"
+                            missing_reason = tr_key('main.L1961_j', v0=midi_py)
                         elif getattr(sys, "frozen", False):
-                            missing_reason = "打包版尚未配置独立 Python 3.11 CPU MIDI 解释器 (.venv-midi)"
+                            missing_reason = tr_key('main.L1963')
                         elif not midi_py:
-                            missing_reason = "未配置独立 Python 3.11 CPU MIDI 解释器 (.venv-midi)"
+                            missing_reason = tr_key('main.L1965')
 
                     res = transcribe_stem_to_midi(
                         source_path,
@@ -1996,7 +2106,7 @@ class ListenScopeController:
                         allow_cpu_pitch_fallback=True,
                     )
                     if res.backend_used != "basic-pitch" and missing_reason:
-                        guide_note = f"{missing_reason}，已使用轻量算法 `{res.backend_used}`。{MIDI_ENV_SETUP_GUIDE}"
+                        guide_note = tr_key('main.L1975_j', v0=missing_reason, v1=res.backend_used, v2=MIDI_ENV_SETUP_GUIDE)
                         res = MidiTranscriptionResult(
                             source_stem_name=res.source_stem_name,
                             output_midi_path=res.output_midi_path,
@@ -2006,15 +2116,15 @@ class ListenScopeController:
                         )
 
                 if res.backend_used == "basic-pitch":
-                    done_msg = f"✅ MIDI 转录完成 (实际算法={res.backend_used}, 音符数={len(res.notes)}): {out_mid}"
+                    done_msg = tr_key('main.L1985_j', v0=res.backend_used, v1=len(res.notes), v2=out_mid)
                 else:
                     done_msg = (
-                        f"⚠️ MIDI 已生成，实际触发轻量回退算法 `{res.backend_used}` (音符数={len(res.notes)}): {out_mid}"
+                        tr_key('main.L1988_j', v0=res.backend_used, v1=len(res.notes), v2=out_mid)
                         + (f" | {res.warning}" if res.warning else "")
                     )
                 self._put_latest(self._ui_midi_result_q, (cur_gen, res, done_msg))
             except Exception as exc:
-                self._put_latest(self._ui_midi_result_q, (cur_gen, None, f"MIDI 转录失败: {exc}"))
+                self._put_latest(self._ui_midi_result_q, (cur_gen, None, tr_key('main.L1993_j', v0=exc)))
 
         def _run() -> None:
             cur_gen, cur_stem, cur_path = req_gen, stem_name, stem_path
@@ -2051,7 +2161,7 @@ class ListenScopeController:
                 )
                 msg = res.message
             except Exception as exc:
-                msg = f"基准测试失败: {exc}"
+                msg = tr_key('main.L2030_j', v0=exc)
             for q in (self._ui_banner_q, self._ui_live_bench_q):
                 self._put_latest(q, msg)
 
@@ -2061,9 +2171,9 @@ class ListenScopeController:
         backend = self._capture_backend
         blocked_reason = ""
         if backend is None or not backend.is_running:
-            blocked_reason = "请先开始按进程捕获，再开启近实时分轨监听。"
+            blocked_reason = tr_key('main.L2040')
         elif backend.get_stats().mode == CaptureMode.SYSTEM_LOOPBACK:
-            blocked_reason = "系统环回会重新捕获分轨监听输出。请切换到按进程环回后再开启近实时分轨。"
+            blocked_reason = tr_key('main.L2042')
         if blocked_reason:
             self.window.live_widget.set_pending_start(False)
             self.window.update_live_metrics(self.live_separator.latest_metrics())
@@ -2136,6 +2246,8 @@ class ListenScopeController:
             update_mirror_prefix=str(getattr(self.window, "update_mirror_prefix", "") or "").strip(),
             skipped_update_version=str(getattr(self.window, "skipped_update_version", "") or "").strip(),
             last_update_check_ts=float(getattr(self.window, "last_update_check_ts", 0.0) or 0.0),
+            fft_freq_scale_mode=str(getattr(self.window.spectrum_widget, "_fft_scale_mode", "hz_log")),
+            shortcut_bindings=dict(getattr(self.window, "_shortcut_binding_overrides", {}) or {}),
         )
 
     def check_for_updates(self, *, manual: bool = False) -> None:
@@ -2204,9 +2316,9 @@ class ListenScopeController:
                     if getattr(self, "_shutdown_done", False):
                         break
             elif manual and res.status == "up_to_date":
-                self.window.show_banner_message("当前已是最新版本。", tone="info")
+                self.window.show_banner_message(tr_key('main.L2180'), tone="info")
             elif manual and res.status == "error":
-                self.window.show_banner_message("检查更新失败，请检查网络或镜像设置后重试。", tone="warn")
+                self.window.show_banner_message(tr_key('main.L2182'), tone="warn")
 
     def apply_downloaded_update(
         self,
@@ -2226,7 +2338,7 @@ class ListenScopeController:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except Exception:
-            pass
+            logger.debug("save settings before update apply failed", exc_info=True)
 
         try:
             if install_kind == "installer":
@@ -2252,11 +2364,11 @@ class ListenScopeController:
             if hasattr(self, "window") and self.window is not None:
                 try:
                     self.window.show_banner_message(
-                        f"应用更新失败，请手动安装或重启后重试: {exc}",
+                        tr_key('main.L2228_j', v0=exc),
                         tone="warn",
                     )
                 except Exception:
-                    pass
+                    logger.debug("update failure banner failed", exc_info=True)
             return False
 
         self.shutdown()
@@ -2264,7 +2376,7 @@ class ListenScopeController:
             try:
                 self.window.force_quit()
             except Exception:
-                pass
+                pass  # intentional cleanup: force quit after update apply
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.quit()
@@ -2276,13 +2388,19 @@ class ListenScopeController:
         except OSError as exc:
             logging.getLogger(__name__).warning("Failed to save close_behavior: %s", exc)
 
+    def _on_shortcut_bindings_changed(self) -> None:
+        try:
+            save_settings(self._build_persisted_settings(), self._settings_path)
+        except OSError as exc:
+            logging.getLogger(__name__).warning("Failed to save shortcut_bindings: %s", exc)
+
     def _on_appearance_applied(self) -> None:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
             self._practice_dirty = False
         except OSError as exc:
             self._practice_dirty = True
-            self.window.show_banner_message(f"⚠️ 外观已生效，但写入本地设置失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L2258_j', v0=exc))
 
     @QtCore.Slot(bool, str, str, str)
     def _on_bootstrap_completed(self, ok: bool, message: str, ai_py: str, midi_py: str) -> None:
@@ -2308,7 +2426,7 @@ class ListenScopeController:
             if ai_py and not self.use_mock_ai_for_demo:
                 self._schedule_external_ai_probe(ai_py)
         self.window.show_banner_message(
-            "✅ 一键环境配置已完成并自动保存路径。若未立即刷新或刚安装 Python，可在设置页点击「立即重启」或手动重启应用。",
+            tr_key('main.L2284'),
             tone="ok",
         )
 
@@ -2317,7 +2435,7 @@ class ListenScopeController:
         try:
             save_settings(self._build_persisted_settings(), self._settings_path)
         except Exception:
-            pass
+            logger.debug("save settings before restart failed", exc_info=True)
         cmd = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, *sys.argv]
         restart_cwd = str(self.work_dir.parent if self.work_dir.name == "workspace_outputs" else os.getcwd())
         child_env = os.environ.copy()
@@ -2328,16 +2446,16 @@ class ListenScopeController:
             logging.getLogger(__name__).exception("Failed to relaunch ListenScope: %s", exc)
             if hasattr(self, "window") and self.window is not None:
                 try:
-                    self.window.show_banner_message("重启失败，请手动重新打开", tone="warn")
+                    self.window.show_banner_message(tr_key('main.L2304'), tone="warn")
                 except Exception:
-                    pass
+                    logger.debug("restart failure banner failed", exc_info=True)
             return
         self.shutdown()
         if hasattr(self, "window") and self.window is not None:
             try:
                 self.window.force_quit()
             except Exception:
-                pass
+                pass  # intentional cleanup: force quit after restart launch
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.quit()
@@ -2388,9 +2506,9 @@ class ListenScopeController:
                 self._settings_path,
             )
             self._practice_dirty = False
-            self.window.show_banner_message(f"✅ 资源安全阈值、AI 与 MIDI 环境配置已保存至 {saved}")
+            self.window.show_banner_message(tr_key('main.L2364_j', v0=saved))
         except Exception as exc:
-            self.window.show_banner_message(f"⚠️ 配置已生效，但写入本地设置文件失败: {exc}")
+            self.window.show_banner_message(tr_key('main.L2366_j', v0=exc))
 
     def _on_ui_tick(self) -> None:
         self._tick_counter += 1
@@ -2426,7 +2544,7 @@ class ListenScopeController:
                     self.window.update_hardware_report(self.hardware_report, auto_sync_gpu_chk=True)
                     if self.hardware_report.gpu_ai_ready:
                         self.window.show_banner_message(
-                            "✅ 独立 AI 环境已通过 GPU / CUDA / ONNX 检测，GPU AI 推理已解锁。"
+                            tr_key('main.L2402')
                         )
             except Exception:
                 logging.getLogger(__name__).exception("Error handling _ui_hw_probe_q item")
@@ -2620,7 +2738,7 @@ class ListenScopeController:
                 self.window.update_capture_stats(cstats, self.ring_buffer.available_seconds)
             else:
                 avail_s = self.ring_buffer.available_seconds
-                cov_txt = f"已缓冲: {avail_s:.1f} / 120.0 s"
+                cov_txt = tr_key('main.L2596_j', v0=avail_s)
                 if self.window.history_coverage_lbl.property("_ls_orig_text") != cov_txt:
                     from core.i18n import set_i18n_text
                     set_i18n_text(self.window.history_coverage_lbl, cov_txt)
@@ -2678,8 +2796,8 @@ class ListenScopeController:
 
         if hasattr(self, "_res_stop_event"):
             self._res_stop_event.set()
-        if hasattr(self, "_track_monitor_stop") and self._track_monitor_stop is not None:
-            self._track_monitor_stop.set()
+        if hasattr(self, "_track_monitor_svc"):
+            self._track_monitor_svc.request_stop()
         self._probe_seq += 1
         try:
             get_bootstrap_manager().completed.disconnect(self._on_bootstrap_completed)
@@ -2688,13 +2806,13 @@ class ListenScopeController:
         try:
             get_bootstrap_manager().cancel()
         except Exception:
-            pass
+            logger.debug("bootstrap cancel during shutdown failed", exc_info=True)
         if getattr(self, "_practice_dirty", False) and hasattr(self, "window") and self.window is not None:
             try:
                 save_settings(self._build_persisted_settings(), self._settings_path)
                 self._practice_dirty = False
             except Exception:
-                pass
+                logger.debug("save practice settings during shutdown failed", exc_info=True)
         if hasattr(self, "_timer"):
             self._timer.stop()
         _run_bounded("previews", lambda: (self._stop_drum_preview(), self._stop_chord_preview()), max_timeout_s=0.15)
@@ -2719,7 +2837,7 @@ class ListenScopeController:
             try:
                 self.window.prepare_for_shutdown()
             except Exception:
-                pass
+                pass  # intentional cleanup: main window prepare_for_shutdown
             self.window.deleteLater()
 
 
@@ -2767,7 +2885,7 @@ def _run_loopback_smoke(json_path: str) -> int:
                     Path(str(_sounddevice_data.__file__)).resolve().parent / "portaudio-binaries" / "libportaudio64bit.dll",
                 )
         except Exception:
-            pass
+            logger.debug("optional sounddevice data import failed", exc_info=True)
         for sd_cand in sd_candidates:
             try:
                 if sd_cand.is_file():
@@ -2776,7 +2894,7 @@ def _run_loopback_smoke(json_path: str) -> int:
                     sounddevice_dll_size = int(resolved.stat().st_size)
                     break
             except Exception:
-                pass
+                logger.debug("loopback smoke sounddevice DLL probe failed", exc_info=True)
 
         backend = WasapiSystemLoopbackBackend(audio_config=AudioConfig())
         opened = False
@@ -2790,7 +2908,7 @@ def _run_loopback_smoke(json_path: str) -> int:
             try:
                 backend.stop()
             except Exception:
-                pass
+                pass  # intentional cleanup: loopback smoke backend stop
 
         payload: dict[str, Any] = {
             "opened": opened,
@@ -2830,12 +2948,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     multiprocessing.freeze_support()
     ensure_current_process_in_kill_job()
     parser = argparse.ArgumentParser(description="ListenScope Desktop Application")
-    parser.add_argument("--simulate", action="store_true", help="启动合成信号 + Mock 测试模式（用于无真机调试）")
-    parser.add_argument("--ai-python", type=str, default=None, help="独立 AI Worker 虚拟环境 python.exe 路径")
-    parser.add_argument("--midi-python", type=str, default=None, help="独立 CPU Basic Pitch MIDI 虚拟环境 python.exe 路径")
-    parser.add_argument("--settings", type=str, default=None, help="自定义持久化 settings.json 路径")
-    parser.add_argument("--headless-smoke", action="store_true", help="短时运行后干净退出（测试用途）")
-    parser.add_argument("--loopback-smoke", type=str, default=None, help="执行系统环回冒烟检测并写出结构化 JSON 报告后退出")
+    parser.add_argument("--simulate", action="store_true", help=tr_key("main.arg.simulate"))
+    parser.add_argument("--ai-python", type=str, default=None, help=tr_key("main.arg.ai_python"))
+    parser.add_argument("--midi-python", type=str, default=None, help=tr_key("main.arg.midi_python"))
+    parser.add_argument("--settings", type=str, default=None, help=tr_key("main.arg.settings"))
+    parser.add_argument("--headless-smoke", action="store_true", help=tr_key("main.arg.headless_smoke"))
+    parser.add_argument("--loopback-smoke", type=str, default=None, help=tr_key("main.arg.loopback_smoke"))
     args = parser.parse_args(argv)
     if args.loopback_smoke:
         return _run_loopback_smoke(args.loopback_smoke)

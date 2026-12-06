@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from analysis.chord_runway import ChordRunwayModel, guitar_fingering_for_chord
-from core.i18n import get_current_language, translate_text
+from core.i18n import bind_tr, get_current_language, translate_text
 
 
 class GuitarFingeringWidget(QtWidgets.QWidget):
@@ -14,8 +14,8 @@ class GuitarFingeringWidget(QtWidgets.QWidget):
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
         self._pattern: list[tuple[int, int]] | None = None
-        self.setMinimumSize(72, 88)
-        self.setMaximumSize(96, 104)
+        self.setMinimumSize(56, 62)
+        self.setMaximumSize(70, 66)
         self.setSizePolicy(QtWidgets.QSizePolicy.Policy.Fixed, QtWidgets.QSizePolicy.Policy.Fixed)
 
     def set_chord(self, chord: str) -> None:
@@ -79,12 +79,13 @@ class ChordRunwayPanel(QtWidgets.QFrame):
         self._show_fingering = True
 
         lay = QtWidgets.QHBoxLayout(self)
-        lay.setContentsMargins(12, 8, 12, 8)
-        lay.setSpacing(12)
+        lay.setContentsMargins(10, 2, 10, 2)
+        lay.setSpacing(10)
 
         text_col = QtWidgets.QVBoxLayout()
         text_col.setSpacing(2)
-        hdr = QtWidgets.QLabel("和弦跑道")
+        hdr = QtWidgets.QLabel()
+        bind_tr(hdr, "chroma.runway_title")
         hdr.setObjectName("chromaCaption")
         self.current_lbl = QtWidgets.QLabel("-")
         self.current_lbl.setObjectName("chordRunwayCurrent")
@@ -100,11 +101,11 @@ class ChordRunwayPanel(QtWidgets.QFrame):
         lay.addWidget(self.fingering, 0, QtCore.Qt.AlignmentFlag.AlignRight | QtCore.Qt.AlignmentFlag.AlignVCenter)
 
         font = self.current_lbl.font()
-        font.setPointSize(max(font.pointSize() + 8, 22))
+        font.setPointSize(max(font.pointSize() + 5, 17))
         font.setBold(True)
         self.current_lbl.setFont(font)
         nf = self.next_lbl.font()
-        nf.setPointSize(max(nf.pointSize() + 2, 14))
+        nf.setPointSize(max(nf.pointSize() + 1, 11))
         self.next_lbl.setFont(nf)
 
     @property

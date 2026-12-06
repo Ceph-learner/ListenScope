@@ -6,9 +6,12 @@ Zero QGraphicsEffect usage for minimal RAM and smooth 60fps interaction.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 import sys
 import weakref
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 def system_animations_enabled() -> bool:
@@ -22,7 +25,7 @@ def system_animations_enabled() -> bool:
         if ok:
             return bool(val.value)
     except Exception:
-        pass
+        logger.debug("Windows client animation probe failed", exc_info=True)
     return True
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -327,11 +330,16 @@ class HelpBadge(QtWidgets.QAbstractButton):
 
     def __init__(
         self,
-        title: str,
+        title: str = "",
         explanation: str = "",
         parent: QtWidgets.QWidget | None = None,
+        *,
+        title_key: str = "",
+        explanation_key: str = "",
     ) -> None:
         super().__init__(parent)
+        self._title_key = str(title_key or "")
+        self._explanation_key = str(explanation_key or "")
         self._orig_title = str(title).strip()
         self._orig_explanation = str(explanation).strip() or self._orig_title
         self._title = self._orig_title
@@ -384,7 +392,18 @@ class HelpBadge(QtWidgets.QAbstractButton):
         return super().event(event)
 
     def apply_language(self, lang: str) -> None:
-        t, e = _translate_help_pair(self._orig_title, self._orig_explanation, lang)
+        from core.i18n import key_for_rendered, tr_key_lang
+
+        title_key = self._title_key or key_for_rendered(self._orig_title)
+        explanation_key = self._explanation_key or key_for_rendered(self._orig_explanation)
+        if title_key:
+            t = tr_key_lang(title_key, lang)
+        else:
+            t, _unused = _translate_help_pair(self._orig_title, self._orig_explanation, lang)
+        if explanation_key:
+            e = tr_key_lang(explanation_key, lang)
+        else:
+            _unused, e = _translate_help_pair(self._orig_title, self._orig_explanation, lang)
         self._title = t
         self._explanation = e
         self.setAccessibleName(f"{self._title} Help" if lang == "en" else f"{self._title}")
@@ -752,7 +771,7 @@ class FocusRingAnimator(QtCore.QObject):
         try:
             root.destroyed.connect(self._on_root_destroyed)
         except Exception:
-            pass
+            logger.debug("Focus animator destroyed.connect failed", exc_info=True)
         self._install_recursive(root)
         _LIVE_ANIMATORS.add(self)
 

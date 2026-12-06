@@ -112,11 +112,12 @@ def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(tmp_
             cur = nxt
             _pump_ticks(app, ctrl, count=2)
 
-        # Click "A -1s": must extend ONLY A back by 1.0s (8.0s -> 7.0s) and keep B locked at 20.4s
+        # One-beat nudge (120 BPM = 0.5s): extend ONLY A back and keep B locked at 20.4s
+        win.ab_nudge_step_combo.setCurrentIndex(2)
         win.ab_a_back_btn.click()
         _pump_ticks(app, ctrl)
 
-        expected_a = init_frames - int(round(21.4 * sr))
+        expected_a = init_frames - int(round(20.9 * sr))
         assert ctrl.ab_player.loop_range == (expected_a, expected_b)
 
         # Verify actual exported A/B WAV head/tail audio frames
@@ -126,18 +127,18 @@ def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(tmp_
         app.processEvents()
         pcm, wav_sr = _read_wav_f32(exported_wav)
         assert wav_sr == sr
-        assert pcm.shape[0] / float(wav_sr) == pytest.approx(13.4, abs=0.05)
+        assert pcm.shape[0] / float(wav_sr) == pytest.approx(12.9, abs=0.05)
 
         seg_len = int(0.25 * wav_sr)
         head_freq = _dominant_freq_hz(pcm[int(0.1 * wav_sr) : int(0.1 * wav_sr) + seg_len, 0], wav_sr)
         tail_freq = _dominant_freq_hz(pcm[-seg_len - int(0.05 * wav_sr) : -int(0.05 * wav_sr), 0], wav_sr)
-        assert head_freq == pytest.approx(160.0 + 30.0 * 7.0, abs=15.0)
+        assert head_freq == pytest.approx(160.0 + 30.0 * 7.5, abs=15.0)
         assert tail_freq == pytest.approx(160.0 + 30.0 * 20.0, abs=15.0)
 
         # Also verify actual input WAV fed into 2-Stem separation
         sep_wav = _run_2stem_and_get_input_wav(app, ctrl)
         sep_pcm, sep_sr = _read_wav_f32(sep_wav)
-        assert sep_pcm.shape[0] / float(sep_sr) == pytest.approx(13.4, abs=0.05)
+        assert sep_pcm.shape[0] / float(sep_sr) == pytest.approx(12.9, abs=0.05)
         sep_head = _dominant_freq_hz(sep_pcm[int(0.1 * sep_sr) : int(0.1 * sep_sr) + seg_len, 0], sep_sr)
         sep_tail = _dominant_freq_hz(sep_pcm[-seg_len - int(0.05 * sep_sr) : -int(0.05 * sep_sr), 0], sep_sr)
         assert sep_head == pytest.approx(160.0 + 30.0 * 7.0, abs=15.0)
@@ -178,59 +179,70 @@ def test_append_a_all_nudge_directions_and_shortcuts_preserve_locked_frames(tmp_
         base_a = 6 * sr
         base_b = 18 * sr
         assert ctrl.ab_player.loop_range == (base_a, base_b)
+        win.ab_nudge_step_combo.setCurrentIndex(2)  # ±1 beat @120 BPM = 0.5s
 
-        # Advance live capture by 3.0s -> trigger B -1s -> only B moves to 17.0s
+        # Advance live capture by 3.0s -> trigger B −0.5s -> only B moves to 17.5s
         nxt = cur + 3 * sr
         ctrl.ring_buffer.write(stream[cur:nxt])
         cur = nxt
         _pump_ticks(app, ctrl)
         win.ab_b_back_btn.click()
         _pump_ticks(app, ctrl)
-        assert ctrl.ab_player.loop_range == (base_a, 17 * sr)
+        assert ctrl.ab_player.loop_range == (base_a, int(round(17.5 * sr)))
 
-        # Advance live capture by 4.0s -> trigger A +1s -> only A moves to 7.0s
+        # Advance live capture by 4.0s -> trigger A +0.5s -> only A moves to 6.5s
         nxt = cur + 4 * sr
         ctrl.ring_buffer.write(stream[cur:nxt])
         cur = nxt
         _pump_ticks(app, ctrl)
         win.ab_a_fwd_btn.click()
         _pump_ticks(app, ctrl)
-        assert ctrl.ab_player.loop_range == (7 * sr, 17 * sr)
+        assert ctrl.ab_player.loop_range == (int(round(6.5 * sr)), int(round(17.5 * sr)))
 
-        # Advance live capture by 3.0s -> trigger B +1s -> only B moves to 18.0s
+        # Advance live capture by 3.0s -> trigger B +0.5s -> only B moves to 18.0s
         nxt = cur + 3 * sr
         ctrl.ring_buffer.write(stream[cur:nxt])
         cur = nxt
         _pump_ticks(app, ctrl)
         win.ab_b_fwd_btn.click()
         _pump_ticks(app, ctrl)
-        assert ctrl.ab_player.loop_range == (7 * sr, 18 * sr)
+        assert ctrl.ab_player.loop_range == (int(round(6.5 * sr)), 18 * sr)
 
-        # Advance live capture by 2.0s -> keyboard nudge "[" (A -0.5s) & "]" (B +0.5s)
+        # Advance live capture by 2.0s -> keyboard "[" / "]" mark A/B at playhead while playing
         nxt = cur + 2 * sr
         ctrl.ring_buffer.write(stream[cur:nxt])
         cur = nxt
         _pump_ticks(app, ctrl)
+        ctrl.ab_player.start_playback(open_audio_device=False)
+        mark_a = 8 * sr
+        mark_b = 16 * sr
+        ctrl.ab_player.seek(mark_a)
         sc_map = {sc.key().toString(): sc for sc in win._practice_shortcuts}
         sc_map["["].activated.emit()
         _pump_ticks(app, ctrl)
-        assert ctrl.ab_player.loop_range == (int(round(6.5 * sr)), 18 * sr)
+        assert ctrl.ab_player.loop_range[0] == pytest.approx(mark_a, abs=2)
+        assert ctrl.ab_player.loop_range[1] == 18 * sr
+        ctrl.ab_player.seek(mark_b)
         sc_map["]"].activated.emit()
         _pump_ticks(app, ctrl)
-        assert ctrl.ab_player.loop_range == (int(round(6.5 * sr)), int(round(18.5 * sr)))
+        assert ctrl.ab_player.loop_range == (pytest.approx(mark_a, abs=2), pytest.approx(mark_b, abs=2))
 
-        # Verify actual exported WAV head/tail correspond to seconds 6 and 18
+        # Verify actual exported WAV head/tail correspond to playhead marks at 8s and 16s
         out_wav = tmp_path / "multi_nudge.wav"
         ctrl._on_export_ab_wav(str(out_wav))
         ctrl.wait_pending_io()
         app.processEvents()
         pcm, wav_sr = _read_wav_f32(out_wav)
-        assert pcm.shape[0] / float(wav_sr) == pytest.approx(12.0, abs=0.05)
+        assert pcm.shape[0] / float(wav_sr) == pytest.approx(8.0, abs=0.05)
         seg_len = int(0.25 * wav_sr)
         head_freq = _dominant_freq_hz(pcm[int(0.05 * wav_sr) : int(0.05 * wav_sr) + seg_len, 0], wav_sr)
         tail_freq = _dominant_freq_hz(pcm[-seg_len - int(0.05 * wav_sr) : -int(0.05 * wav_sr), 0], wav_sr)
-        assert head_freq == pytest.approx(160.0 + 30.0 * 6.0, abs=15.0)
-        assert tail_freq == pytest.approx(160.0 + 30.0 * 18.0, abs=15.0)
+        b_frame = ctrl.ab_player.loop_range[1]
+        tail_sec = b_frame / float(sr)
+        # Tagged-tone buckets are 1 Hz wide; tail slice sits just before B (still in prior second).
+        tail_tag_sec = max(0.0, tail_sec - 0.25)
+        assert head_freq == pytest.approx(160.0 + 30.0 * 8.0, abs=15.0)
+        assert tail_freq == pytest.approx(160.0 + 30.0 * int(tail_tag_sec), abs=15.0)
     finally:
         ctrl.window.close()
         ctrl.shutdown()

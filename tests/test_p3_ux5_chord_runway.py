@@ -161,3 +161,124 @@ def test_p3_ux5_chord_runway_screenshots(qapp: QtWidgets.QApplication) -> None:
 
     assert samples["p3_ux5_chord_runway_light.png"] > 180.0
     assert samples["p3_ux5_chord_runway_dark.png"] < 80.0
+
+
+def test_ux4_and_ux5_chroma_layout_non_overlapping_and_key_lock(qapp: QtWidgets.QApplication) -> None:
+    from audio.playback import StemMixerEngine
+    from core.config import AIConfig, ResourceLimits
+    from core.i18n import set_current_language
+    from core.models import AnalysisSnapshot, ChordEstimate, KeyEstimate, PitchEstimate, TempoEstimate
+    from core.system_probe import probe_system
+    from ui.main_window import ListenScopeMainWindow
+
+    set_current_language("zh")
+    mixer = StemMixerEngine(sample_rate=48000, channels=2)
+    win = ListenScopeMainWindow(
+        hardware_report=probe_system(),
+        resource_limits=ResourceLimits(),
+        ai_config=AIConfig(),
+        mixer_engine=mixer,
+    )
+    try:
+        app_cfg = Appearance(preset="acid_telemetry", theme_mode="light", language="zh")
+        win.apply_appearance(app_cfg)
+        win.setStyleSheet(acid_stylesheet(app_cfg, "light"))
+        win.resize(1366, 768)
+        win.tabs.setCurrentWidget(win.chroma_widget)
+        win.show()
+        for _ in range(4):
+            qapp.processEvents()
+
+        cw = win.chroma_widget
+
+        def _snap(ts: float, chord: str, sec_chord: str, key: str, sec_key: str) -> AnalysisSnapshot:
+            chroma = [0.1] * 12
+            chroma[0] = 0.9
+            chroma[4] = 0.7
+            chroma[7] = 0.8
+            return AnalysisSnapshot(
+                timestamp=ts,
+                waveform_min=[-0.2],
+                waveform_max=[0.2],
+                fft_freqs_hz=[100.0, 200.0],
+                fft_db=[-20.0, -30.0],
+                log_freqs_hz=[100.0, 200.0],
+                log_spectrum_db=[-20.0, -30.0],
+                chroma_12=chroma,
+                chord=ChordEstimate(chord, sec_chord, "High", 0.9, 0.25, False),
+                key=KeyEstimate(key, sec_key, "High", 0.92, 0.22),
+                tempo=TempoEstimate(120.0, "High", 0.85),
+                pitch=PitchEstimate(261.63, "C4", 0.0, 0.95),
+                rms_dbfs=-18.0,
+                peak_dbfs=-6.0,
+                window_seconds=2.0,
+            )
+
+        cw.update_analysis(_snap(1.0, "C", "G", "C major", "A minor"))
+        cw.update_analysis(_snap(2.0, "G", "Am", "C major", "A minor"))
+        for _ in range(3):
+            qapp.processEvents()
+
+        # Every UX-4 + UX-5 chroma sub-widget must be visible with positive bounds and no overlap
+        required = (
+            cw.key_lock_chk,
+            cw._runway_row_widget,
+            cw.chord_runway_panel,
+            cw._prog_history_scroll,
+            cw.chroma_bar_plot,
+            cw._chroma_piano,
+            cw.chroma_hist_plot,
+        )
+        for widget in required:
+            assert widget.isVisibleTo(cw), f"{widget!r} should be visible"
+            assert widget.width() > 20 and widget.height() > 16, f"{widget!r} invalid size: {widget.size()}"
+
+        def _rect(widget: QtWidgets.QWidget) -> QtCore.QRect:
+            tl = widget.mapTo(win, QtCore.QPoint(0, 0))
+            return QtCore.QRect(tl, widget.rect().size())
+
+        assert _rect(cw._key_box).bottom() <= _rect(cw._ux5_strip_widget).top() + 2
+        assert _rect(cw._runway_row_widget).right() <= _rect(cw._prog_history_scroll).left() + 4
+        assert _rect(cw._ux5_strip_widget).bottom() <= _rect(cw._chroma_splitter).top() + 2
+        assert _rect(cw.chroma_bar_plot).bottom() <= _rect(cw._chroma_piano).top() + 2
+        assert _rect(cw._chroma_piano).bottom() <= _rect(cw.chroma_hist_plot).top() + 2
+
+        scroll = cw.findChild(QtWidgets.QScrollArea)
+        assert scroll is not None
+        vp = scroll.viewport()
+        content = scroll.widget()
+        assert content is not None and content.height() <= vp.height() + 100
+        for w in (cw.key_lock_chk, cw.chord_runway_panel, cw._prog_history_scroll, cw.chroma_bar_plot, cw._chroma_piano):
+            br = w.mapTo(vp, QtCore.QPoint(w.width(), w.height()))
+            assert br.y() <= vp.height() + 2, f"{w!r} clipped at y={br.y()} > vp={vp.height()}"
+        hist_tl = cw.chroma_hist_plot.mapTo(vp, QtCore.QPoint(0, 0))
+        assert hist_tl.y() <= vp.height() - 30, f"chroma_hist_plot hidden at y={hist_tl.y()} vp={vp.height()}"
+
+        # Verify 1440x900 renders everything with zero scrollbar overflow
+        win.resize(1440, 900)
+        for _ in range(3):
+            qapp.processEvents()
+        assert scroll.verticalScrollBar().maximum() == 0
+
+        # Restore 1366x768 and verify key_lock_chk prevents subsequent key updates and restores on unlock
+        win.resize(1366, 768)
+        qapp.processEvents()
+        assert "C major" in cw.key_primary_lbl.text()
+        cw.key_lock_chk.setChecked(True)
+        qapp.processEvents()
+        cw.update_analysis(_snap(3.0, "F#m", "A", "F# minor", "A major"))
+        qapp.processEvents()
+        assert "C major" in cw.key_primary_lbl.text()
+        assert "已锁定" in cw.key_primary_lbl.text()
+        assert "F# minor" not in cw.key_primary_lbl.text()
+
+        cw.key_lock_chk.setChecked(False)
+        qapp.processEvents()
+        cw.update_analysis(_snap(4.0, "F#m", "A", "F# minor", "A major"))
+        qapp.processEvents()
+        assert "F# minor" in cw.key_primary_lbl.text()
+        assert "已锁定" not in cw.key_primary_lbl.text()
+    finally:
+        win.close()
+        mixer.clear()
+        qapp.processEvents()

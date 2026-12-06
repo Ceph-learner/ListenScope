@@ -11,6 +11,9 @@ Architecture (Section 21):
 """
 
 from pathlib import Path
+import logging
+
+logger = logging.getLogger(__name__)
 
 try:
     from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
@@ -29,7 +32,7 @@ if collect_dynamic_libs is not None:
         try:
             extra_binaries.extend(collect_dynamic_libs(pkg_name))
         except Exception:
-            pass
+            logger.debug("PyInstaller collect_dynamic_libs failed for %s", pkg_name, exc_info=True)
 if collect_all is not None:
     seen_bins = set()
     seen_datas = set()
@@ -54,7 +57,7 @@ if collect_all is not None:
                 if mod not in extra_hiddenimports:
                     extra_hiddenimports.append(mod)
         except Exception:
-            pass
+            logger.debug("PyInstaller collect_all failed for %s", winrt_pkg, exc_info=True)
 
 if (project_root / "core" / "_build_info.py").exists():
     extra_hiddenimports.append("core._build_info")

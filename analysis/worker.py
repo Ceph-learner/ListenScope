@@ -13,9 +13,11 @@ from audio.pcm_utils import compute_rms_and_peak
 from audio.ring_buffer import FixedRingBuffer
 from core.config import AnalysisConfig, AudioConfig
 from core.models import AnalysisSnapshot
+from core.worker_lifecycle import BackgroundThreadLifecycle
 
 from .chords import ChordDetector
-from .chroma import ChromaExtractor
+from .chroma import ChromaExtractor, estimate_global_tuning_cents
+from analysis.midi_spectrum import average_fft_db_from_mono
 from .fft import SpectrumAnalyzer
 from .key_detection import KeyDetector
 from .pitch import PitchEstimator
@@ -53,8 +55,7 @@ class AnalysisWorker:
         self._lock = threading.Lock()
         self._analysis_lock = threading.Lock()
         self._latest_snapshot: Optional[AnalysisSnapshot] = None
-        self._stop_event = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._lifecycle = BackgroundThreadLifecycle()
         self._last_analyzed_frame: int = -1
         self._onset_cursor: Optional[int] = None
         self._onset_generation: Optional[int] = None
@@ -100,7 +101,7 @@ class AnalysisWorker:
 
     @property
     def is_running(self) -> bool:
-        return self._thread is not None and self._thread.is_alive() and not self._stop_event.is_set()
+        return self._lifecycle.is_running
 
     @property
     def dropped_cycles(self) -> int:
@@ -109,20 +110,11 @@ class AnalysisWorker:
     def start(self) -> None:
         if self.is_running:
             return
-        self._stop_event.clear()
-        self._thread = threading.Thread(
-            target=self._run_loop,
-            name="ListenScope-CPUAnalysisWorker",
-            daemon=True,
-        )
-        self._thread.start()
+
+        self._lifecycle.begin_run(self._run_loop, name="ListenScope-CPUAnalysisWorker")
 
     def stop(self) -> None:
-        self._stop_event.set()
-        thread = self._thread
-        self._thread = None
-        if thread is not None and thread.is_alive() and thread is not threading.current_thread():
-            thread.join(timeout=2.0)
+        self._lifecycle.stop(timeout=2.0)
 
     def reset_harmony(self, *, include_buffered_audio: bool = False) -> None:
         """Reset chord, chroma history, key window, and BPM accumulators cleanly (e.g. on song change)."""
@@ -305,6 +297,45 @@ class AnalysisWorker:
         with self._analysis_lock:
             return self._analyze_latest_locked()
 
+    def average_display_fft_for_ago(self, start_ago_sec: float, end_ago_sec: float) -> tuple[list[float], list[float]] | None:
+        """Mean FFT display curve for A/B ago interval (``start_ago`` older than ``end_ago``)."""
+        start_ago_sec = max(0.0, float(start_ago_sec))
+        end_ago_sec = max(0.0, float(end_ago_sec))
+        if start_ago_sec - end_ago_sec < 0.08:
+            return None
+        sr = self.audio_config.sample_rate
+        newest = self.ring_buffer.total_written_frames
+        oldest = self.ring_buffer.oldest_abs_frame
+        raw_a = newest - int(round(start_ago_sec * sr))
+        raw_b = newest - int(round(end_ago_sec * sr))
+        a = max(oldest, min(raw_a, raw_b))
+        b = min(newest, max(raw_a, raw_b))
+        if b - a < int(0.08 * sr):
+            return None
+        pcm = self.ring_buffer.read_range(a, b)
+        if pcm.shape[0] < self.config.fft_size:
+            return None
+        if pcm.shape[1] == 2:
+            mono = (0.5 * (pcm[:, 0] + pcm[:, 1])).astype(np.float32, copy=False)
+        else:
+            mono = np.mean(pcm, axis=1, dtype=np.float32)
+        spec = self.spectrum
+        fft_db = average_fft_db_from_mono(
+            mono,
+            fft_size=spec.fft_size,
+            window=spec._window,
+            window_norm=spec._window_norm,
+        )
+        fft_freqs = spec.fft_freqs
+        disp_db = np.empty(self._disp_f.shape[0], dtype=np.float32)
+        if self._disp_interp_idx_arr.size > 0:
+            disp_db[self._disp_interp_idx_arr] = np.interp(
+                self._disp_interp_f_arr, fft_freqs, fft_db
+            ).astype(np.float32)
+        for out_i, lo_i, hi_i in self._disp_max_ranges:
+            disp_db[out_i] = float(np.max(fft_db[lo_i:hi_i]))
+        return self._disp_f_list, disp_db.tolist()
+
     def _analyze_latest_locked(self) -> AnalysisSnapshot:
         t0 = time.perf_counter()
         sr = self.audio_config.sample_rate
@@ -364,6 +395,18 @@ class AnalysisWorker:
 
         self._last_analyzed_frame = end_abs
         record_hist = not (pcm.shape[0] == 0 and self._reset_boundary is not None)
+
+        with self._lock:
+            prev_snap = self._latest_snapshot
+        will_key_update = prev_snap is None or (self._frame_count + 1) % 8 == 1
+        tuning_cents_key = 0.0
+        if will_key_update:
+            if is_silent:
+                self.chroma.set_tuning_cents(0.0)
+            else:
+                tuning_cents_key = estimate_global_tuning_cents(self.spectrum.fft_freqs, fft_mag)
+                self.chroma.set_tuning_cents(tuning_cents_key)
+
         chroma_12, bass_12 = self.chroma.extract_with_bass_from_pcm(
             mono_recent, record_history=record_hist, is_silent=is_silent
         )
@@ -371,14 +414,15 @@ class AnalysisWorker:
 
         self._frame_count += 1
         # Update key every ~8 cycles (~0.5s) to keep CPU overhead negligible
-        with self._lock:
-            prev_snap = self._latest_snapshot
         if self._frame_count % 8 == 1 or prev_snap is None:
             chroma_win, weight_win, bass_win = self.chroma.recent_chroma_bundle(
                 seconds=float(self.config.key_window_seconds)
             )
             key_est = self.key_detector.estimate(
-                chroma_win, frame_weights=weight_win, bass_window=bass_win
+                chroma_win,
+                frame_weights=weight_win,
+                bass_window=bass_win,
+                tuning_cents=tuning_cents_key,
             )
         else:
             key_est = prev_snap.key
@@ -456,9 +500,9 @@ class AnalysisWorker:
             self._latest_snapshot = snap
         return snap
 
-    def _run_loop(self) -> None:
+    def _run_loop(self, stop_event: threading.Event) -> None:
         period = 1.0 / max(1.0, self.config.analysis_rate_hz)
-        while not self._stop_event.is_set():
+        while not stop_event.is_set():
             t0 = time.monotonic()
             try:
                 self.analyze_latest_once()
@@ -468,4 +512,4 @@ class AnalysisWorker:
             if elapsed > period:
                 self._dropped_cycles += 1
             remaining = max(0.005, period - elapsed)
-            self._stop_event.wait(timeout=remaining)
+            stop_event.wait(timeout=remaining)
