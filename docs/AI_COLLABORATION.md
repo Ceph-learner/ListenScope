@@ -138,6 +138,18 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #82 P3-UX-6 节拍器拍灯与下拍相位（实现 → 复审）
+
+- **任务范围**：GitHub Issue #82 — 节拍器拍灯、Tap 四间隔离散度、下拍偏移对齐；合入 `main` 后保留 `#133` DP 节拍追踪与 `TempoEstimate.downbeat_offset_sec` 优先使用（以 `_estimate_downbeat_offset_sec` 作兜底），并将拍灯/Tap 离散度文案接入四语命名键。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：拍灯、Tap 四间隔离散度、下拍偏移对齐。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `60b705e88969f2c13640ae16f5db9b9a0bba8d77`。
+- **建议采纳与误报**：
+  - 采纳：静态文案 `| 敲击离散度: 需要更多点击` 未进目录，`test_g1` 失败；已迁移至 `chroma.*` 四语命名键。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux6_beat_lights.py`、`tests/test_p3_alg1_beat_track.py`、布局/i18n/arch1 回归及 `A-BENCH` 均通过（Windows 真机音频/GPU/exe 未实测）。
+
 ## 2026-12-03｜Issue #84 P3-UX-8 可视化扩展（实现 → 复审 → 返修）
 
 - **任务范围**：只做 GitHub Issue #84。未改 #77（该改动在另一分支 `cursor/p3-ux-1-shortcuts-8c27`）。

@@ -1,8 +1,13 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-8-visuals-8c27`（同步合并 `main` @ `0c71ff2`；Issue #84 贝斯 YIN F0 叠加、频闪音准条与 8192 显示 FFT）
+- **当前分支与基线**：`cursor/p3-ux-6-beat-lights-8c27`（同步合并 `main` @ `3bf3028`；Issue #82 节拍器拍灯、Tap 离散度与下拍相位对齐）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #82，P3-UX-6）
+
+- **功能**：BPM 卡片按拍号（1–12）显示 `MetronomeBeatLights`（强拍强调色、运行态点亮当前拍、停止熄灭）；Tap 状态在 4 个以上间隔后显示最大最小间隔离散度（ms）；点「同步检测BPM」时按 `TempoEstimate.downbeat_offset_sec` 调用 `PracticeMetronome.align_downbeat()` 对齐下拍相位（保留 `#133` DP 节拍追踪与 `downbeat_offset_sec` 计算为主路径，`_estimate_downbeat_offset_sec` 保留作单元测试与兜底）。拍灯与 Tap 离散度文案接入 `chroma.*` 四语命名键，`schema_version` 保持 2。
+- **关键路径**：`analysis/tempo.py`、`audio/metronome.py`、`ui/chroma_widget.py`、`main.py`、`core/i18n_named_keys_batch3.py`、`tests/test_p3_ux6_beat_lights.py`
 
 ## 本轮已完成内容（Issue #84，P3-UX-8）
 

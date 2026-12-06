@@ -653,6 +653,7 @@ class ListenScopeController:
         w.chroma_widget.metronome_standalone_toggled.connect(self._on_metronome_standalone_toggled)
         w.chroma_widget.metronome_count_in_toggled.connect(self._on_metronome_count_in_toggled)
         w.chroma_widget.metronome_volume_changed.connect(self._on_metronome_volume_changed)
+        w.chroma_widget.metronome_align_downbeat.connect(self._on_metronome_align_downbeat)
         w.chroma_widget.transpose_semitones_changed.connect(self._on_transpose_semitones_changed)
         w.spectrum_widget.hi_res_fft_toggled.connect(self._on_fft_hi_res_toggled)
         w.chroma_widget.key_lock_changed.connect(self._on_key_lock_settings_changed)
@@ -1277,8 +1278,16 @@ class ListenScopeController:
         self.metronome.set_bpm(bpm)
         self._practice_dirty = True
 
+    def _on_metronome_align_downbeat(self, offset_sec: float) -> None:
+        self.metronome.align_downbeat(offset_sec)
+
     def _on_metronome_beats_changed(self, beats: int) -> None:
         self.metronome.set_beats_per_bar(beats)
+        self.window.chroma_widget.sync_metronome_beat_lights(
+            active=self.metronome.is_beat_lights_active(),
+            current_beat=self.metronome.current_beat_index(),
+            beats_per_bar=beats,
+        )
         self._practice_dirty = True
 
     def _on_metronome_count_in_toggled(self, enabled: bool) -> None:
@@ -2772,6 +2781,14 @@ class ListenScopeController:
                 cur_tab is self.window.live_widget and self._tick_counter % 12 == 0
             ):
                 self.window.update_live_metrics(self.live_separator.latest_metrics())
+
+        met_active = self.metronome.is_beat_lights_active()
+        if met_active or (self._tick_counter % 4 == 0):
+            self.window.chroma_widget.sync_metronome_beat_lights(
+                active=met_active,
+                current_beat=self.metronome.current_beat_index() if met_active else None,
+                beats_per_bar=self.metronome.beats_per_bar,
+            )
 
     def shutdown(self) -> None:
         if getattr(self, "_shutdown_done", False):

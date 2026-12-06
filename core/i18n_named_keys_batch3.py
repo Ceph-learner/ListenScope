@@ -731,4 +731,34 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
         'ko': '피아노 롤에 베이스 YIN 기본 주파수 곡선을 겹칩니다. 무성/미발성 프레임은 선으로 연결하지 않습니다.',
         'ja': 'ピアノロールにベース YIN 基本周波数曲線を重ねます。無音/未発声フレームは欠落のまま、つなぎ線は引きません。',
     },
+    'chroma.beat_lights_tip': {
+        'zh': '拍灯：与节拍器同步显示当前小节拍位；强拍为强调色，弱拍为次要色。节拍器停止时全部熄灭。',
+        'en': "Beat lamps mirror the metronome's position in the bar; the downbeat uses the accent color. All lamps stay dim when the metronome is idle.",
+        'ko': '박등은 메트로놈의 마디 내 위치를 표시하며 강박은 강조색입니다. 메트로놈이 정지하면 모두 어둡게 표시됩니다.',
+        'ja': '拍灯はメトロノームの小節内位置を表示し、強拍はアクセント色です。停止中はすべて消灯表示になります。',
+    },
+    'chroma.tap.spread_need_more': {
+        'zh': ' | 敲击离散度: 需要更多点击',
+        'en': ' | Tap spread: need more taps',
+        'ko': ' | 타격 분산: 추가 탭 필요',
+        'ja': ' | タップばらつき: 追加タップが必要',
+    },
+    'chroma.tap.spread_ms': {
+        'zh': ' | 敲击离散度: {v0:.0f} ms',
+        'en': ' | Tap spread: {v0:.0f} ms',
+        'ko': ' | 타격 분산: {v0:.0f} ms',
+        'ja': ' | タップばらつき: {v0:.0f} ms',
+    },
+    'chroma.tap.continue_with_suffix': {
+        'zh': 'Tap x{v0} (继续点击...){v1}',
+        'en': 'Tap x{v0} (keep tapping...){v1}',
+        'ko': 'Tap x{v0} (계속 탭...){v1}',
+        'ja': 'Tap x{v0}（続けてタップ...）{v1}',
+    },
+    'chroma.tap.result_with_suffix': {
+        'zh': 'Tap={v0:.1f} BPM{v1}',
+        'en': 'Tap={v0:.1f} BPM{v1}',
+        'ko': 'Tap={v0:.1f} BPM{v1}',
+        'ja': 'Tap={v0:.1f} BPM{v1}',
+    },
 }
