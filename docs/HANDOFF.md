@@ -1,8 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-7-practice-coach-8c27`（同步合并 `main` @ `8137d36`；Issue #83 和弦跟弹反馈、音准评分、本地练习统计与首次三步引导）
-- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+- **当前分支与基线**：`cursor/p3-win-snap-layouts-8c27`（同步合并 `main` @ `ca4170f`；Issue #76 P3-WIN Windows 11 Snap Layouts）
+- **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频/Snap Layouts 实测）
+
+## 本轮已完成内容（Issue #76，P3-WIN Snap Layouts）
+
+- **功能**：新增纯函数模块 `ui/snap_layout.py`（`snap_hit_test` / `logical_rect_to_device`）；`ui/main_window.py` 将最小宽度由 `760` 降至 `500` 以适配 Snap 分屏区域，并在 Windows 无边框模式下覆写 `nativeEvent` 处理最大化按钮区域的 `WM_NCHITTEST`（`HTMAXBUTTON`）及 `WM_NCLBUTTONDOWN`/`WM_NCLBUTTONUP`。悬停 Snap Layouts 菜单与多屏 DPI 拖动待 Windows 11 真机验收。
 
 ## 本轮已完成内容（Issue #83，P3-UX-7）
 

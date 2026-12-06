@@ -138,6 +138,15 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #76 P3-WIN Snap Layouts（offscreen）
+
+- **任务范围**：无边框主窗口 `WM_NCHITTEST` 返回 `HTMAXBUTTON`、最小宽度 ≤500、`nativeEvent` 非客户区点击与 pure `ui/snap_layout.py` 命中逻辑。
+- **模型 ID**：`composer-2.5`
+- **测试结果（Linux/offscreen）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_win_snap_layout.py tests/test_review_phase2c.py::test_ub03_main_window_fits_small_screens_1093x566_and_1024x528 tests/test_ux_polish_bootstrap_tray_marquee.py::test_mainwindow_ux_polish_marquee_dismiss_hide_a_resize_tray_and_4lang`：`7 passed in 2.65s`
+- **未验证**：Windows 11 悬停最大化 Snap Layouts 菜单、多显示器 DPI 拖动（无 Windows 11 真机）。
+- **下轮调度**：目标机 Win11 按 Issue #76 验收标准补测 Snap 悬停与分屏贴靠。
+
 ## 2026-12-03｜Issue #83 P3-UX-7 练习反馈与首次引导（实现 → 复审）
 
 - **任务范围**：GitHub Issue #83 — 和弦跟弹反馈颜色、音准练习分、本地练习统计、首次三步引导；合入 `main` 后保留 `#138` 和弦 HMM、`#123` 节拍器接口、`#126+#127` 色度页布局、`#151` 全局事件过滤器修复与 `schema_version` 2，收敛 6 处异常分支日志，并将新增练习反馈与引导文案接入四语命名键。
