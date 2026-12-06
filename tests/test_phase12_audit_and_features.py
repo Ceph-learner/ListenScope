@@ -270,7 +270,7 @@ def test_bug3_live_separator_external_python_and_benchmark_isolation(tmp_path: P
     ext_wrapper = external_python
     rb = FixedRingBuffer(AudioConfig(sample_rate=48000, channels=2, ring_buffer_seconds=10))
     rm = ResourceManager(ResourceLimits())
-    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0))
 
     # Write 2.5s of 440Hz stereo tone
     sr = 48000
@@ -345,7 +345,7 @@ def test_bug4_frozen_paths_discovery_and_non_mock_guard(tmp_path: Path, monkeypa
     wav_path = tmp_path / "x.wav"
     sf.write(str(wav_path), np.zeros((24000, 2), dtype=np.float32), 48000, subtype="PCM_16")
     rm = ResourceManager(ResourceLimits())
-    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0))
     try:
         mgr = AIJobManager(rm, ai_python_executable=None)
         ok, msg = mgr.submit_job(

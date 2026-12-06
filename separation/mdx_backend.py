@@ -238,7 +238,7 @@ class MDXSeparatorBackend(SeparationBackend):
             if self._using_directml and "use_directml" in sig.parameters:
                 kwargs["use_directml"] = True
         except Exception:
-            pass
+            logger.debug("MDX Separator optional kwargs probe failed", exc_info=True)
         try:
             try:
                 separator = Separator(**kwargs)
@@ -333,6 +333,6 @@ class MDXSeparatorBackend(SeparationBackend):
             try:
                 self._tmp_root.cleanup()
             except Exception:
-                pass
+                pass  # intentional cleanup: tempfile temp root
             self._tmp_root = None
         release_torch_and_memory()

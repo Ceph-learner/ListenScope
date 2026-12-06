@@ -506,7 +506,7 @@ def test_acid_telemetry_v2_preset_integration_topbar_sync_persistence_and_packag
         assert "酸性遥测 · 黑夜" in s_dlg._theme_summary.text()
         assert "#0B0D0F" in s_dlg.styleSheet()
         scroll_pages = s_dlg.findChildren(QtWidgets.QWidget, "settingsScrollPage")
-        assert len(scroll_pages) == 3
+        assert len(scroll_pages) == 4
         assert all(not p.autoFillBackground() for p in scroll_pages)
         s_dlg.open_category("midi")
         s_dlg.resize(560, 500)
