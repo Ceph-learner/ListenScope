@@ -333,3 +333,133 @@ def test_alt_arrow_uses_selected_nudge_step(tmp_path: Path) -> None:
         ctrl.window.close()
         ctrl.shutdown()
         app.processEvents()
+
+
+def test_ux1_settings_panel_exposes_and_rebinds_ux2_shortcuts(tmp_path: Path) -> None:
+    """Verify P3-UX-2 actions are exposed in P3-UX-1 Settings -> Shortcuts and trigger live after rebinding."""
+    import main as main_mod
+    from core.config import AIConfig, ResourceLimits
+    from core.settings_store import load_settings
+    from core.shortcut_bindings import DEFAULT_SHORTCUT_BINDINGS, defaults_are_conflict_free
+    from core.system_probe import probe_system
+    from ui.settings_dialog import SettingsDialog
+
+    app = _ensure_qapp()
+    assert defaults_are_conflict_free()
+
+    expected_defaults = {
+        "ab_mark_a": "[",
+        "ab_mark_b": "]",
+        "nudge_a_minus": "Alt+Left",
+        "nudge_a_plus": "Alt+Right",
+        "nudge_b_minus": "Shift+Alt+Left",
+        "nudge_b_plus": "Shift+Alt+Right",
+        "speed_down": "-",
+        "speed_up": "=",
+        "speed_down_fine": "Ctrl+-",
+        "speed_up_fine": "Ctrl+=",
+        "speed_reset": "0",
+    }
+    for action_id, seq in expected_defaults.items():
+        assert DEFAULT_SHORTCUT_BINDINGS[action_id] == seq
+
+    settings_file = tmp_path / "settings_shortcuts.json"
+    ctrl = main_mod.ListenScopeController(
+        use_mock_ai_for_demo=True,
+        ai_python_executable="",
+        midi_python_executable="",
+        work_dir=tmp_path / "work_ux1_ux2",
+        settings_path=settings_file,
+    )
+    try:
+        ctrl._timer.stop()
+        win = ctrl.window
+        sr = ctrl.ring_buffer.sample_rate
+        n = 20 * sr
+        tone = (0.2 * np.sin(2 * np.pi * 440 * np.arange(n) / sr)).astype(np.float32)
+        ctrl.ring_buffer.write(np.column_stack([tone, tone]))
+        win.start_ago_spin.setValue(12.0)
+        win.end_ago_spin.setValue(2.0)
+        win.apply_ab_btn.click()
+        app.processEvents()
+
+        dlg = SettingsDialog(
+            probe_system(),
+            ResourceLimits(),
+            AIConfig(),
+            shortcut_bindings=dict(win._shortcut_binding_overrides),
+            parent=win,
+        )
+        try:
+            dlg.focus_shortcuts()
+            edits = dlg._shortcut_key_edits
+            for action_id, seq in expected_defaults.items():
+                assert action_id in edits, f"missing {action_id} in SettingsDialog shortcuts"
+                expected_portable = QtGui.QKeySequence(seq).toString(QtGui.QKeySequence.SequenceFormat.PortableText)
+                actual_portable = edits[action_id].keySequence().toString(QtGui.QKeySequence.SequenceFormat.PortableText)
+                assert actual_portable == expected_portable
+
+            rebound = {
+                "ab_mark_a": "Q",
+                "nudge_a_plus": "Alt+D",
+                "speed_down_fine": "Ctrl+[",
+                "speed_up_fine": "Ctrl+]",
+            }
+            for action_id, new_seq in rebound.items():
+                edits[action_id].setKeySequence(QtGui.QKeySequence(new_seq))
+            dlg._on_accept()
+            assert dlg.result() == QtWidgets.QDialog.DialogCode.Accepted
+            overrides = dlg.updated_shortcut_bindings
+            assert overrides == rebound
+        finally:
+            dlg.close()
+            dlg.deleteLater()
+
+        win.apply_shortcut_bindings(overrides)
+        win.shortcut_bindings_changed.emit()
+        app.processEvents()
+
+        loaded = load_settings(settings_file)
+        assert loaded.schema_version == 2
+        assert loaded.shortcut_bindings == rebound
+
+        sc_map = {sc.key().toString(): sc for sc in win._practice_shortcuts}
+        assert "Q" in sc_map and "[" not in sc_map
+        assert "Alt+D" in sc_map and "Alt+Right" not in sc_map
+        assert "Ctrl+[" in sc_map and "Ctrl+-" not in sc_map
+        assert "Ctrl+]" in sc_map and "Ctrl+=" not in sc_map
+        assert "-" in sc_map and "=" in sc_map and "0" in sc_map
+
+        # Rebound Ctrl+= -> Ctrl+] bumps speed by +1% and rebound Ctrl+- -> Ctrl+[ by -1%
+        win._set_ab_speed_value(1.0)
+        sc_map["Ctrl+]"].activated.emit()
+        app.processEvents()
+        assert win._ab_speed_value() == pytest.approx(1.01, rel=2e-3)
+        sc_map["Ctrl+["].activated.emit()
+        app.processEvents()
+        assert win._ab_speed_value() == pytest.approx(1.01 * 0.99, rel=2e-3)
+        sc_map["0"].activated.emit()
+        app.processEvents()
+        assert win._ab_speed_value() == pytest.approx(1.0)
+
+        # Rebound Alt+Right -> Alt+D nudges A using ab_nudge_step_combo (10ms)
+        a0, b0 = ctrl.ab_player.loop_range
+        win.ab_nudge_step_combo.setCurrentIndex(0)
+        sc_map["Alt+D"].activated.emit()
+        app.processEvents()
+        a1, _ = ctrl.ab_player.loop_range
+        assert (a1 - a0) == pytest.approx(int(round(0.01 * sr)), abs=2)
+
+        # Rebound [ -> Q marks A at live playhead while playing
+        ctrl.ab_player.start_playback(open_audio_device=False)
+        target = a1 + (b0 - a1) // 3
+        ctrl.ab_player.seek(target)
+        sc_map["Q"].activated.emit()
+        app.processEvents()
+        a2, b2 = ctrl.ab_player.loop_range
+        assert b2 == b0
+        assert a2 == pytest.approx(target, abs=2)
+    finally:
+        ctrl.window.close()
+        ctrl.shutdown()
+        app.processEvents()

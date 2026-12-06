@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 from dataclasses import replace
+import logging
 from pathlib import Path
 import sys
 from typing import Any, Optional
@@ -38,7 +39,20 @@ from audio.playback import StemMixerEngine
 from ui.ab_nudge_utils import nudge_step_seconds, snap_ago_to_grid
 from core.appearance import Appearance
 from core.config import AIConfig, ResourceLimits
-from core.i18n import get_current_language, set_i18n_text, tr, tr_telemetry, translate_text, translate_widget_tree
+from core.i18n import (
+    bind_combo_item,
+    bind_header,
+    bind_tab,
+    bind_tr,
+    get_current_language,
+    set_i18n_text,
+    tr,
+    tr_key,
+    tr_key_lang,
+    tr_telemetry,
+    translate_text,
+    translate_widget_tree,
+)
 from core.logging import PerformanceRecord
 from core.models import (
     AIJobProgress,
@@ -56,6 +70,14 @@ from core.models import (
     SystemHardwareReport,
 )
 from core.paths import default_export_dir, get_bundle_root
+from core.shortcut_bindings import (
+    DEFAULT_SHORTCUT_BINDINGS,
+    bindings_for_shortcut_install,
+    effective_bindings,
+    resolve_binding_overrides,
+)
+
+_F1_HELP_KEY = DEFAULT_SHORTCUT_BINDINGS.get("help_f1", "F1")  # phase2e contract
 
 from .appearance import (
     AppearanceDialog,
@@ -100,7 +122,10 @@ from .acid_style import (
 from .mixer_widget import StemMixerWidget
 from .resource_widget import ResourceMonitorBar, ResourceStatusPanel
 from .settings_dialog import SettingsDialog
+from .shortcut_cheatsheet import ShortcutCheatsheetDialog
 from .spectrum_widget import SpectrumAnalysisWidget
+
+logger = logging.getLogger(__name__)
 
 
 DARK_STYLESHEET = """
@@ -251,7 +276,7 @@ def _load_app_icon(*, light: bool = False) -> QtGui.QIcon:
                     if not pm.isNull():
                         icon.addPixmap(pm)
         except Exception:
-            pass
+            logger.debug("App icon SVG render failed", exc_info=True)
     if not light and ico_path.exists():
         icon.addFile(str(ico_path))
     if svg_path.exists() and icon.isNull():
@@ -268,14 +293,15 @@ def _set_label_cached(label: QtWidgets.QLabel, text: str) -> None:
 
 
 def _infer_banner_tone(text: str) -> str:
-    if text.startswith("❌") or text.startswith("[ERR]") or "失败" in text or "错误" in text:
+    low = text.lower()
+    if text.startswith("❌") or text.startswith("[ERR]") or "failed" in low or "error" in low:
         return "error"
     if (
         text.startswith("⚠️")
         or text.startswith("[WARN]")
-        or "紧急停止" in text
-        or "系统环回" in text
-        or "阻塞" in text
+        or "e-stop" in low
+        or "loopback" in low
+        or "blocked" in low
     ):
         return "warn"
     if text.startswith("✅") or text.startswith("[OK]"):
@@ -361,21 +387,14 @@ class ExperimentalLiveWidget(QtWidgets.QWidget):
         root.setContentsMargins(10, 8, 10, 10)
         root.setSpacing(6)
         hdr_row = QtWidgets.QHBoxLayout()
-        hdr_row.addWidget(TelemetryHeader("LIVE ENGINE // 2-STEM STREAMING", "实验性近实时人声 / 伴奏分离"), 1)
+        hdr_row.addWidget(TelemetryHeader("LIVE ENGINE // 2-STEM STREAMING", tr_key("main.experimental_near-realtime_vocal_instrumental_separa")), 1)
         hdr_row.addWidget(
-            HelpBadge(
-                "实验性近实时二轨分离说明",
-                "• 原理：按滑动窗口将实时捕获的音频送入轻量 MDX 2-Stem 模型分离为人声与伴奏，实时混音输出。\n"
-                "• 为什么必须选「按进程捕获」？若使用系统环回 (System Loopback)，软件自己播放出的分离声音会被再次录回造成回授啸叫。\n"
-                "• RTF 速度基准：RTF < 1.0 表示显卡推理速度比音频实时播放更快，可流畅开启近实时分轨。",
-            )
+            HelpBadge(title_key='main.38bca6', explanation_key='main.7254ff')
         )
         root.addLayout(hdr_row)
 
-        banner = QtWidgets.QLabel(
-            "实验性近实时二轨分离（人声 + 伴奏）。监听前请选择按进程捕获，系统环回会把监听输出再次录入。\n"
-            "速度基准用于判断模型能否跟上实时播放。资源告警时自动停止分轨，频谱分析继续运行。"
-        )
+        banner = QtWidgets.QLabel("")
+        bind_tr(banner, "main.experimental_near-realtime_2-stem_split_vocals_instr")
         banner.setWordWrap(True)
         banner.setObjectName("bannerNotice")
         set_widget_tone(banner, "warn")
@@ -387,26 +406,29 @@ class ExperimentalLiveWidget(QtWidgets.QWidget):
         for m in list_models(stem_mode="2stem", ai_config=ai_config, include_experimental=False):
             self.model_combo.addItem(f"{m.display_name} [{m.architecture}]", m.model_id)
 
-        self.bench_btn = QtWidgets.QPushButton("运行 RTF 速度基准测试")
+        self.bench_btn = QtWidgets.QPushButton("")
+        bind_tr(self.bench_btn, "main.run_rtf_speed_benchmark", setter="setText")
         self.bench_btn.clicked.connect(lambda: self.benchmark_requested.emit(self.selected_model_id()))
-        self.toggle_btn = QtWidgets.QPushButton("开启实验性近实时分轨")
+        self.toggle_btn = QtWidgets.QPushButton("")
+        bind_tr(self.toggle_btn, "main.start_experimental_live_split", setter="setText")
         self.toggle_btn.setObjectName("acidPrimaryBtn")
         self.toggle_btn.setCheckable(True)
         self.toggle_btn.clicked.connect(self._on_toggle)
 
-        ctrl.addWidget(QtWidgets.QLabel("2-Stem 模型:"))
+        ctrl.addWidget(QtWidgets.QLabel(tr_key("main.2-stem_model")))
         ctrl.addWidget(self.model_combo, 1)
         ctrl.addWidget(self.bench_btn)
         ctrl.addWidget(self.toggle_btn)
         root.addLayout(ctrl)
 
-        self.bench_lbl = QtWidgets.QLabel("基准测试结果: 尚未运行")
+        self.bench_lbl = QtWidgets.QLabel("")
+        bind_tr(self.bench_lbl, "main.benchmark_result_not_run_yet", setter="setText")
         self.bench_lbl.setObjectName("monoTelemetry")
         self.bench_lbl.setWordWrap(True)
         root.addWidget(self.bench_lbl)
 
         # Balance sliders
-        bal_box = QtWidgets.QGroupBox("MIX BALANCE // 实时人声与伴奏混音比例")
+        bal_box = QtWidgets.QGroupBox(tr_key("main.mix_balance_live_vocal_instrumental_ratio"))
         bal_form = QtWidgets.QFormLayout(bal_box)
         bal_form.setContentsMargins(8, 5, 8, 5)
         bal_form.setVerticalSpacing(4)
@@ -418,24 +440,30 @@ class ExperimentalLiveWidget(QtWidgets.QWidget):
         self.inst_slider.setValue(100)
         self.vocals_slider.valueChanged.connect(self._emit_balance)
         self.inst_slider.valueChanged.connect(self._emit_balance)
-        bal_form.addRow("人声 (Vocals):", self.vocals_slider)
-        bal_form.addRow("伴奏 (Instrumental):", self.inst_slider)
+        bal_form.addRow(tr_key("main.vocals"), self.vocals_slider)
+        bal_form.addRow(tr_key("main.instrumental"), self.inst_slider)
         root.addWidget(bal_box)
 
         # Telemetry metrics
-        met_box = QtWidgets.QGroupBox("STREAM TELEMETRY // 实时分轨监控指标")
+        met_box = QtWidgets.QGroupBox(tr_key("main.stream_telemetry_live_separation_metrics"))
         met_grid = QtWidgets.QGridLayout(met_box)
         met_grid.setContentsMargins(8, 5, 8, 5)
         met_grid.setVerticalSpacing(3)
-        self.lbl_state = QtWidgets.QLabel("状态: 已关闭 (默认关闭)")
-        self.lbl_latency = QtWidgets.QLabel("延迟: 0.0 ms")
+        self.lbl_state = QtWidgets.QLabel("")
+        bind_tr(self.lbl_state, "main.status_off_default", setter="setText")
+        self.lbl_latency = QtWidgets.QLabel("")
+        bind_tr(self.lbl_latency, "main.latency_0_0_ms", setter="setText")
         self.lbl_rtf = QtWidgets.QLabel("RTF: 0.000")
-        self.lbl_mem = QtWidgets.QLabel("RAM (主/Worker): -")
-        self.lbl_vram = QtWidgets.QLabel("空闲 VRAM / GPU%: -")
-        self.lbl_buf = QtWidgets.QLabel("输出缓冲: 0.00 s")
+        self.lbl_mem = QtWidgets.QLabel("")
+        bind_tr(self.lbl_mem, "main.ram_core_worker_-", setter="setText")
+        self.lbl_vram = QtWidgets.QLabel("")
+        bind_tr(self.lbl_vram, "main.free_vram_gpu_-", setter="setText")
+        self.lbl_buf = QtWidgets.QLabel("")
+        bind_tr(self.lbl_buf, "main.output_buffer_0_00_s", setter="setText")
         for lbl in (self.lbl_state, self.lbl_latency, self.lbl_rtf, self.lbl_mem, self.lbl_vram, self.lbl_buf):
             lbl.setObjectName("monoTelemetry")
-        self.lbl_playback_health = QtWidgets.QLabel("输入跳段 0 次 | 输出溢出丢弃 0 帧 | 输出重缓冲 0 次 | 声卡报告欠载 0 次")
+        self.lbl_playback_health = QtWidgets.QLabel("")
+        bind_tr(self.lbl_playback_health, "main.input_skips_0_output_drops_0_frames_rebuffers_0_audi", setter="setText")
         self.lbl_playback_health.setObjectName("mutedCaption")
         self.lbl_playback_health.setWordWrap(True)
         met_grid.addWidget(self.lbl_state, 0, 0, 1, 2)
@@ -461,7 +489,8 @@ class ExperimentalLiveWidget(QtWidgets.QWidget):
         if pending:
             self.toggle_btn.setEnabled(False)
             self.toggle_btn.setChecked(True)
-            self.toggle_btn.setText("基准测试 / 启动中...")
+            self.toggle_btn.setText("")
+            bind_tr(self.toggle_btn, "main.benchmark_starting", setter="setText")
         else:
             self.toggle_btn.setEnabled(True)
         self.toggle_btn.blockSignals(False)
@@ -490,30 +519,45 @@ class ExperimentalLiveWidget(QtWidgets.QWidget):
                 self.toggle_btn.setEnabled(False)
             if not self.toggle_btn.isChecked():
                 self.toggle_btn.setChecked(True)
-            if self.toggle_btn.text() != "基准测试 / 启动中...":
-                self.toggle_btn.setText("基准测试 / 启动中...")
+            if self.toggle_btn.text() != tr_key("main.benchmark_starting"):
+                self.toggle_btn.setText(tr_key("main.benchmark_starting"))
         else:
             if not self.toggle_btn.isEnabled():
                 self.toggle_btn.setEnabled(True)
             if self.toggle_btn.isChecked() != m.active:
                 self.toggle_btn.setChecked(m.active)
-            target_btn_txt = "停止实验性近实时分轨" if m.active else "开启实验性近实时分轨"
+            target_btn_txt = tr_key("main.stop_live_separation") if m.active else tr_key("main.start_experimental_live_split")
             if self.toggle_btn.text() != target_btn_txt:
                 self.toggle_btn.setText(target_btn_txt)
         self.toggle_btn.blockSignals(False)
 
-        _set_label_cached(self.lbl_state, f"状态: {m.status_message}")
-        _set_label_cached(self.lbl_latency, f"分块估计延迟: {m.latency_ms:.1f} ms")
-        _set_label_cached(self.lbl_rtf, f"实时率 RTF: {m.rtf:.3f} {'(可实时)' if 0 < m.rtf < 1.0 else ''}")
-        _set_label_cached(self.lbl_mem, f"RAM (主={m.main_ram_mb:.1f} MB / Worker={m.worker_ram_mb:.1f} MB)")
+        _set_label_cached(
+            self.lbl_state,
+            tr_key("main.a689a7", v0=translate_text(m.status_message, get_current_language())),
+        )
+        _set_label_cached(self.lbl_latency, tr_key("main.0b5126", v0=f"{m.latency_ms:.1f}"))
+        rtf_extra = tr_key("main.realtime_ok_paren") if 0 < m.rtf < 1.0 else ""
+        _set_label_cached(self.lbl_rtf, tr_key("main.aab250", v0=f"{m.rtf:.3f}", v1=rtf_extra))
+        _set_label_cached(
+            self.lbl_mem,
+            tr_key("main.3ec46d", v0=f"{m.main_ram_mb:.1f}", v1=f"{m.worker_ram_mb:.1f}"),
+        )
         vram_txt = f"{m.vram_free_mb:.0f} MB" if m.vram_free_mb is not None else "N/A"
         util_txt = f"{m.gpu_util_pct:.0f}%" if m.gpu_util_pct is not None else "N/A"
-        _set_label_cached(self.lbl_vram, f"空闲 VRAM={vram_txt} | GPU={util_txt}")
-        _set_label_cached(self.lbl_buf, f"输出缓冲: {m.buffer_seconds:.2f} / {m.max_buffer_seconds:.1f} s")
+        _set_label_cached(self.lbl_vram, tr_key("main.246952", v0=vram_txt, v1=util_txt))
+        _set_label_cached(
+            self.lbl_buf,
+            tr_key("main.e10a41", v0=f"{m.buffer_seconds:.2f}", v1=f"{m.max_buffer_seconds:.1f}"),
+        )
         _set_label_cached(
             self.lbl_playback_health,
-            f"输入跳段 {m.dropped_chunks} 次 | 输出溢出丢弃 {m.output_overwritten_frames} 帧 | "
-            f"输出重缓冲 {m.playback_rebuffers} 次 | 声卡报告欠载 {m.device_underflows} 次",
+            tr_key(
+                "main.585318",
+                v0=m.dropped_chunks,
+                v1=m.output_overwritten_frames,
+                v2=m.playback_rebuffers,
+                v3=m.device_underflows,
+            ),
         )
 
 
@@ -544,6 +588,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     ab_bookmark_delete_requested = QtCore.Signal(int)
     restart_requested = QtCore.Signal()
     close_behavior_changed = QtCore.Signal(str)
+    shortcut_bindings_changed = QtCore.Signal()
     check_updates_requested = QtCore.Signal()
 
     def __init__(
@@ -619,8 +664,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._telemetry_phase: float = 0.0
         self._initial_centered = False
 
-        self._last_capture_status_txt = "未捕获"
-        self._last_coverage_txt = "已缓冲: 0.0 / 120.0 s"
+        self._last_capture_status_txt = tr_key("main.idle")
+        self._last_coverage_txt = tr_key("main.9e37f5")
         self._last_ai_badge_txt = "AI: Idle"
         self._last_capture_stats: Optional[CaptureStats] = None
         self._capture_compact_mode: bool = False
@@ -648,15 +693,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 app_inst.styleHints().colorSchemeChanged.connect(self._on_system_color_scheme_changed)
                 self._style_hints_connected = True
             except Exception:
-                pass
+                logger.debug("styleHints colorSchemeChanged connect failed", exc_info=True)
 
-        self._play_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Space"), self)
-        self._play_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
-        self._play_shortcut.activated.connect(self.toggle_playback_requested.emit)
-        self._f1_help_shortcut = QtGui.QShortcut(QtGui.QKeySequence(QtCore.Qt.Key.Key_F1), self)
-        self._f1_help_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
-        self._f1_help_shortcut.activated.connect(self._show_focused_widget_help)
-        self._setup_practice_shortcuts()
+        self._shortcut_binding_overrides: dict[str, str] = {}
+        self._managed_shortcuts: list[QtGui.QShortcut] = []
+        self._pre_fullscreen_geometry: QtCore.QByteArray | None = None
+        self._install_text_input_guard()
 
         self._shell_frame = _MainShellFrame(self)
         self._shell_frame.setMouseTracking(True)
@@ -682,7 +724,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         row_cmd.setSpacing(4)
 
         self._brand_badge = ChamferBadge("LS", size=QtCore.QSize(28, 28), chamfer=6)
-        self._brand_badge.setToolTip("LISTENSCOPE // 实时音频分析与吉他扒谱工作台")
+        self._brand_badge.setToolTip("")
+        bind_tr(self._brand_badge, "main.listenscope_realtime_audio_analysis_guitar_practice_", setter="setToolTip")
         self._brand_eye = ElidedLabel("LISTENSCOPE // AUDIO TELEMETRY")
         self._brand_eye.setObjectName("brandEyebrow")
         self._brand_eye.setVisible(False)
@@ -694,21 +737,25 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._acid_hero_echo_lbl = QtWidgets.QLabel("WORKBENCH")
         self._acid_hero_echo_lbl.setObjectName("acidEchoTitle")
         self._acid_hero_echo_lbl.setVisible(False)
-        self._acid_hero_sub_lbl = QtWidgets.QLabel("实时频谱 · 120s 分轨终端")
+        self._acid_hero_sub_lbl = QtWidgets.QLabel("")
+        bind_tr(self._acid_hero_sub_lbl, "main.live_spectrum_120s_stem_terminal", setter="setText")
         self._acid_hero_sub_lbl.setObjectName("acidHeroSub")
         self._acid_hero_sub_lbl.setVisible(False)
 
         row_cmd.addWidget(self._brand_badge)
 
-        self._src_pill = QtWidgets.QLabel("AUDIO_IN // 音源")
+        self._src_pill = QtWidgets.QLabel("")
+        bind_tr(self._src_pill, "main.audio_in_source", setter="setText")
         self._src_pill.setObjectName("telemetryPill")
         self._src_pill.setVisible(False)
         self._is_narrow_top: bool = False
         self.source_combo = MarqueeComboBox()
         src_fm = self.source_combo.fontMetrics()
         self.source_combo.setMinimumWidth(max(116, src_fm.horizontalAdvance("0123456789AB") + 32))
-        self.source_combo.setPlaceholderText("选择音源…")
-        self.source_combo.setToolTip("AUDIO_IN // 选择要捕获的音频进程或系统环回")
+        self.source_combo.setPlaceholderText("")
+        bind_tr(self.source_combo, "main.select_audio_source", setter="setPlaceholderText")
+        self.source_combo.setToolTip("")
+        bind_tr(self.source_combo, "main.audio_in_select_audio_process_or_system_loopback_to_", setter="setToolTip")
         self.source_combo.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
             QtWidgets.QSizePolicy.Policy.Fixed,
@@ -717,36 +764,39 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.source_combo.currentIndexChanged.connect(self._sync_source_combo_tooltip)
-        self.refresh_btn = QtWidgets.QPushButton("刷新")
+        self.refresh_btn = QtWidgets.QPushButton("")
+        bind_tr(self.refresh_btn, "main.refresh", setter="setText")
         self.refresh_btn.setObjectName("refreshBtn")
-        self.refresh_btn.setToolTip("刷新音频进程列表")
+        self.refresh_btn.setToolTip("")
+        bind_tr(self.refresh_btn, "main.refresh_audio_process_list", setter="setToolTip")
         self.refresh_btn.clicked.connect(self.refresh_sources_requested.emit)
 
-        self.capture_btn = QtWidgets.QPushButton("开始捕获")
-        self.capture_btn.setToolTip("CAPTURE_START // 开始或停止实时音频捕获 (Space)")
+        self.capture_btn = QtWidgets.QPushButton("")
+        bind_tr(self.capture_btn, "btn_start_capture", setter="setText")
+        self.capture_btn.setToolTip("")
+        bind_tr(self.capture_btn, "main.capture_start_start_or_stop_live_audio_capture_space", setter="setToolTip")
         self.capture_btn.setObjectName("captureBtn")
         self.capture_btn.setCheckable(True)
         self.capture_btn.clicked.connect(self._on_capture_clicked)
 
         self._capture_dot = SignalLockDot()
-        self.capture_status_lbl = TopbarElideLabel("未捕获")
+        self.capture_status_lbl = TopbarElideLabel(tr_key("main.idle"))
         self.capture_status_lbl.setObjectName("captureStatus")
-        self.capture_status_lbl.setToolTip("未捕获")
+        self.capture_status_lbl.setToolTip("")
+        bind_tr(self.capture_status_lbl, "main.idle", setter="setToolTip")
         set_widget_tone(self.capture_status_lbl, "info")
 
-        self.freeze_screen_btn = QtWidgets.QPushButton("冻结")
+        self.freeze_screen_btn = QtWidgets.QPushButton("")
+        bind_tr(self.freeze_screen_btn, "main.freeze", setter="setText")
         self.freeze_screen_btn.setObjectName("freezeBtn")
         self.freeze_screen_btn.setCheckable(True)
-        self.freeze_screen_btn.setToolTip("冻结/恢复实时频谱、和弦、调性与音准画面刷新 (快捷键 F)")
+        self.freeze_screen_btn.setToolTip("")
+        bind_tr(self.freeze_screen_btn, "main.freeze_resume_live_spectrum_chord_key_pitch_display_", setter="setToolTip")
         self.freeze_screen_btn.toggled.connect(self.set_freeze_screen)
 
         row_cmd.addWidget(self.source_combo, 1)
         row_cmd.addWidget(
-            HelpBadge(
-                "按进程捕获说明",
-                "优先选择正在播放音乐的进程（如 QQMusic.exe），仅捕获该应用输出，避免把混音或节拍器再次录回；"
-                "进程环回需要 Windows 11（Build ≥ 20348），Windows 10 可改用系统环回。",
-            )
+            HelpBadge(title_key='main.4b681b', explanation_key='main.d07476')
         )
         row_cmd.addWidget(self.refresh_btn)
         row_cmd.addWidget(self.capture_btn)
@@ -774,8 +824,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         skin_l.setSpacing(2)
         self._skin_group = QtWidgets.QButtonGroup(self)
         self._skin_group.setExclusive(True)
-        self._pill_dark = QtWidgets.QPushButton("黑夜")
-        self._pill_light = QtWidgets.QPushButton("白天")
+        self._pill_dark = QtWidgets.QPushButton("")
+        bind_tr(self._pill_dark, "main.dark", setter="setText")
+        self._pill_light = QtWidgets.QPushButton("")
+        bind_tr(self._pill_light, "main.light", setter="setText")
         for btn, skin_key in ((self._pill_dark, "acid_dark"), (self._pill_light, "acid_light")):
             btn.setObjectName("acidPillBtn")
             btn.setCheckable(True)
@@ -784,23 +836,29 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             skin_l.addWidget(btn)
         self._theme_icon_btn = QtWidgets.QPushButton("")
         self._theme_icon_btn.setObjectName("acidPillBtn")
-        self._theme_icon_btn.setToolTip("切换明暗主题")
+        self._theme_icon_btn.setToolTip("")
+        bind_tr(self._theme_icon_btn, "main.toggle_light_dark_theme", setter="setToolTip")
         self._theme_icon_btn.clicked.connect(self._toggle_light_dark_theme)
         self._theme_icon_btn.setVisible(False)
         skin_l.addWidget(self._theme_icon_btn)
         self._pill_light.setChecked(True)
 
-        self.settings_btn = QtWidgets.QPushButton("设置")
+        self.settings_btn = QtWidgets.QPushButton("")
+        bind_tr(self.settings_btn, "btn_settings", setter="setText")
         self.settings_btn.setObjectName("settingsBtn")
-        self.settings_btn.setToolTip("CONFIG // 设置与系统状态")
+        self.settings_btn.setToolTip("")
+        bind_tr(self.settings_btn, "main.config_settings_system_status", setter="setToolTip")
         self.settings_btn.clicked.connect(self.open_settings_dialog)
 
         self._hazard_bar = HazardStripeBar()
         self._hazard_bar.setVisible(False)
 
-        self.emergency_stop_btn = QtWidgets.QPushButton("紧急停止 AI")
-        self.emergency_stop_btn.setToolTip("E-STOP // 紧急停止所有 AI 任务并清理显存 (Ctrl+Shift+E)")
-        self.emergency_stop_btn.setAccessibleName("紧急停止 AI")
+        self.emergency_stop_btn = QtWidgets.QPushButton("")
+        bind_tr(self.emergency_stop_btn, "btn_estop", setter="setText")
+        self.emergency_stop_btn.setToolTip("")
+        bind_tr(self.emergency_stop_btn, "main.e-stop_emergency_stop_all_ai_jobs_free_vram_ctrl_shi", setter="setToolTip")
+        self.emergency_stop_btn.setAccessibleName("")
+        bind_tr(self.emergency_stop_btn, "btn_estop", setter="setAccessibleName")
         self.emergency_stop_btn.setObjectName("emergencyStopBtn")
         self.emergency_stop_btn.setProperty("ai_active", False)
         self.emergency_stop_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.StrongFocus)
@@ -809,44 +867,16 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             QtWidgets.QSizePolicy.Policy.Fixed,
         )
         self.emergency_stop_btn.clicked.connect(self.emergency_stop_requested.emit)
-        self._estop_shortcut = QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Shift+E"), self)
-        self._estop_shortcut.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
-        self._estop_shortcut.activated.connect(self.emergency_stop_requested.emit)
 
-        self._shortcut_pill = QtWidgets.QLabel("SPACE // 快捷键")
+        self._shortcut_pill = QtWidgets.QLabel("")
+        bind_tr(self._shortcut_pill, "main.space_shortcuts", setter="setText")
         self._shortcut_pill.setObjectName("telemetryPill")
         self._shortcut_pill.setVisible(False)
         self._skin_badge = QtWidgets.QLabel("ACID // CLINICAL_LIGHT")
         self._skin_badge.setObjectName("telemetryPill")
         self._skin_badge.setVisible(False)
 
-        # Frameless Window Control Buttons (Minimize / Maximize-Restore / Close)
-        self._win_ctrl_box = QtWidgets.QWidget()
-        win_ctrl_l = QtWidgets.QHBoxLayout(self._win_ctrl_box)
-        win_ctrl_l.setContentsMargins(0, 0, 0, 0)
-        win_ctrl_l.setSpacing(1)
-        self.win_min_btn = WindowGlyphButton("min", "")
-        self.win_min_btn.setObjectName("windowCtrlBtn")
-        self.win_min_btn.setAccessibleName("最小化窗口")
-        self.win_min_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_min_btn.clicked.connect(self.showMinimized)
-
-        self.win_max_btn = WindowGlyphButton("max", "")
-        self.win_max_btn.setObjectName("windowCtrlBtn")
-        self.win_max_btn.setAccessibleName("最大化 / 还原窗口")
-        self.win_max_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_max_btn.clicked.connect(self._toggle_maximize_restore)
-
-        self.win_close_btn = WindowGlyphButton("close", "")
-        self.win_close_btn.setObjectName("windowCloseBtn")
-        self.win_close_btn.setAccessibleName("关闭 ListenScope")
-        self.win_close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
-        self.win_close_btn.clicked.connect(self.close)
-
-        win_ctrl_l.addWidget(self.win_min_btn)
-        win_ctrl_l.addWidget(self.win_max_btn)
-        win_ctrl_l.addWidget(self.win_close_btn)
-
+        self._build_window_controls()
         row_cmd.addWidget(self.resource_bar)
         row_cmd.addWidget(self.ai_status_badge)
         row_cmd.addWidget(self._skin_switcher)
@@ -877,7 +907,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.notice_banner.setVisible(False)
         self.notice_dismiss_btn = QtWidgets.QPushButton("×")
         self.notice_dismiss_btn.setObjectName("noticeDismissBtn")
-        self.notice_dismiss_btn.setAccessibleName("关闭提示横幅")
+        self.notice_dismiss_btn.setAccessibleName("")
+        bind_tr(self.notice_dismiss_btn, "main.dismiss_banner", setter="setAccessibleName")
         self.notice_dismiss_btn.setFixedSize(22, 22)
         self.notice_dismiss_btn.clicked.connect(self.dismiss_banner)
         notice_l.addWidget(self.notice_banner, 1)
@@ -901,14 +932,21 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.resource_panel = ResourceStatusPanel()
         self.live_widget = ExperimentalLiveWidget(ai_config)
 
-        self.tabs.addTab(self.spectrum_widget, "实时频谱与波形")
-        self.tabs.addTab(self.chroma_widget, "和弦与调性")
-        self.tabs.addTab(self.mixer_widget, "分轨混音与 MIDI")
-        self.tabs.addTab(self.resource_panel, "系统资源与日志")
-        self.tabs.addTab(self.live_widget, "近实时分轨 [实验]")
-        self._bottom_collapse_btn = QtWidgets.QPushButton("▾ 收起 A/B")
+        self.tabs.addTab(self.spectrum_widget, "")
+        bind_tab(self.tabs, self.tabs.count() - 1, "tab_spectrum")
+        self.tabs.addTab(self.chroma_widget, "")
+        bind_tab(self.tabs, self.tabs.count() - 1, "tab_chroma")
+        self.tabs.addTab(self.mixer_widget, "")
+        bind_tab(self.tabs, self.tabs.count() - 1, "tab_mixer")
+        self.tabs.addTab(self.resource_panel, "")
+        bind_tab(self.tabs, self.tabs.count() - 1, "tab_resources")
+        self.tabs.addTab(self.live_widget, "")
+        bind_tab(self.tabs, self.tabs.count() - 1, "tab_live")
+        self._bottom_collapse_btn = QtWidgets.QPushButton("")
+        bind_tr(self._bottom_collapse_btn, "main.collapse_a_b", setter="setText")
         self._bottom_collapse_btn.setCheckable(True)
-        self._bottom_collapse_btn.setToolTip("折叠或展开底部 120 秒历史缓冲与 A/B 分轨面板")
+        self._bottom_collapse_btn.setToolTip("")
+        bind_tr(self._bottom_collapse_btn, "main.collapse_or_expand_the_120s_history_buffer_a_b_stem_", setter="setToolTip")
         self._bottom_collapse_btn.toggled.connect(self.set_bottom_panel_collapsed)
         self.tabs.setCornerWidget(self._bottom_collapse_btn, QtCore.Qt.Corner.TopRightCorner)
 
@@ -933,7 +971,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         bottom_dock_l.addWidget(self._workspace_rail)
 
         # 3. BOTTOM 120s HISTORY TIMELINE + A/B LOOP + AI TRIGGER BAR
-        self._history_box = bottom_box = QtWidgets.QGroupBox("120秒历史缓冲与 A/B 片段 (~46MB)")
+        self._history_box = bottom_box = QtWidgets.QGroupBox(tr_key("main.120s_history_buffer_a_b_loop_46mb"))
         self._bottom_l = bottom_l = QtWidgets.QVBoxLayout(bottom_box)
         bottom_l.setContentsMargins(6, 2, 6, 2)
         bottom_l.setSpacing(2)
@@ -941,7 +979,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         row_a = QtWidgets.QHBoxLayout()
         row_a.setContentsMargins(0, 0, 0, 0)
         row_a.setSpacing(5)
-        self.history_coverage_lbl = QtWidgets.QLabel("已缓冲: 0.0 / 120.0 s")
+        self.history_coverage_lbl = QtWidgets.QLabel("")
+        bind_tr(self.history_coverage_lbl, "main.9e37f5", setter="setText")
         self.history_coverage_lbl.setObjectName("monoTelemetry")
 
         recent_seg = QtWidgets.QFrame()
@@ -954,51 +993,64 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.recent_60_btn = QtWidgets.QPushButton("60s")
         for rbtn, rsec in ((self.recent_10_btn, 10.0), (self.recent_30_btn, 30.0), (self.recent_60_btn, 60.0)):
             rbtn.setObjectName("acidPillBtn")
-            rbtn.setToolTip(f"选最近 {int(rsec)}s")
+            rbtn.setToolTip(tr_key('main.6fe704', v0=int(rsec)))
             rbtn.clicked.connect(lambda _c=False, s=rsec: self._pick_recent(s))
             recent_seg_l.addWidget(rbtn)
 
         self.start_ago_spin = QtWidgets.QDoubleSpinBox()
         self.start_ago_spin.setRange(0.5, 120.0)
         self.start_ago_spin.setValue(30.0)
-        self.start_ago_spin.setPrefix("倒退 ")
+        self.start_ago_spin.setPrefix("")
+        bind_tr(self.start_ago_spin, "main.from_-", setter="setPrefix")
         self.start_ago_spin.setSuffix(" s")
 
         self.end_ago_spin = QtWidgets.QDoubleSpinBox()
         self.end_ago_spin.setRange(0.0, 119.5)
         self.end_ago_spin.setValue(0.0)
-        self.end_ago_spin.setPrefix("至倒退 ")
+        self.end_ago_spin.setPrefix("")
+        bind_tr(self.end_ago_spin, "main.to_-", setter="setPrefix")
         self.end_ago_spin.setSuffix(" s")
         self.start_ago_spin.valueChanged.connect(lambda _v: setattr(self, "_ab_spins_dirty", True))
         self.end_ago_spin.valueChanged.connect(lambda _v: setattr(self, "_ab_spins_dirty", True))
 
-        self.apply_ab_btn = QtWidgets.QPushButton("设定 A/B 区间")
+        self.apply_ab_btn = QtWidgets.QPushButton("")
+        bind_tr(self.apply_ab_btn, "main.set_a_b_range", setter="setText")
         self.apply_ab_btn.clicked.connect(self._on_apply_ab_clicked)
 
         self.ab_a_back_btn = QtWidgets.QPushButton("A−")
-        self.ab_a_back_btn.setToolTip("按所选微调步长向后移动 A 点（播放中 Alt+← 同理）")
+        self.ab_a_back_btn.setToolTip("")
+        bind_tr(self.ab_a_back_btn, "main.ab_nudge_a_back_tip", setter="setToolTip")
         self.ab_a_back_btn.clicked.connect(lambda: self._nudge_ab_button("a", -1))
         self.ab_a_fwd_btn = QtWidgets.QPushButton("A+")
-        self.ab_a_fwd_btn.setToolTip("按所选微调步长向前移动 A 点（播放中 Alt+→ 同理）")
+        self.ab_a_fwd_btn.setToolTip("")
+        bind_tr(self.ab_a_fwd_btn, "main.ab_nudge_a_fwd_tip", setter="setToolTip")
         self.ab_a_fwd_btn.clicked.connect(lambda: self._nudge_ab_button("a", +1))
         self.ab_b_back_btn = QtWidgets.QPushButton("B−")
-        self.ab_b_back_btn.setToolTip("按所选微调步长向后移动 B 点（播放中 Shift+Alt+← 同理）")
+        self.ab_b_back_btn.setToolTip("")
+        bind_tr(self.ab_b_back_btn, "main.ab_nudge_b_back_tip", setter="setToolTip")
         self.ab_b_back_btn.clicked.connect(lambda: self._nudge_ab_button("b", -1))
         self.ab_b_fwd_btn = QtWidgets.QPushButton("B+")
-        self.ab_b_fwd_btn.setToolTip("按所选微调步长向前移动 B 点（播放中 Shift+Alt+→ 同理）")
+        self.ab_b_fwd_btn.setToolTip("")
+        bind_tr(self.ab_b_fwd_btn, "main.ab_nudge_b_fwd_tip", setter="setToolTip")
         self.ab_b_fwd_btn.clicked.connect(lambda: self._nudge_ab_button("b", +1))
 
         self.ab_nudge_step_combo = QtWidgets.QComboBox()
         self.ab_nudge_step_combo.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
-        for lbl, key in (("±10 ms", "10ms"), ("±50 ms", "50ms"), ("±1 拍", "1beat")):
+        for lbl, key in (("±10 ms", "10ms"), ("±50 ms", "50ms")):
             self.ab_nudge_step_combo.addItem(lbl, key)
+        self.ab_nudge_step_combo.addItem("", "1beat")
+        bind_combo_item(self.ab_nudge_step_combo, 2, "main.ab_nudge_step_1beat")
         self.ab_nudge_step_combo.setCurrentIndex(1)
-        self.ab_nudge_step_combo.setToolTip("A/B 微调步长：毫秒或按当前节拍器 BPM 换算的一拍")
+        self.ab_nudge_step_combo.setToolTip("")
+        bind_tr(self.ab_nudge_step_combo, "main.ab_nudge_step_tip", setter="setToolTip")
 
-        self.ab_play_btn = QtWidgets.QPushButton("A/B 播放")
+        self.ab_play_btn = QtWidgets.QPushButton("")
+        bind_tr(self.ab_play_btn, "main.a_b_play", setter="setText")
         self.ab_play_btn.setObjectName("acidPrimaryBtn")
-        self.ab_stop_btn = QtWidgets.QPushButton("停止回放")
-        self.ab_loop_chk = QtWidgets.QCheckBox("A/B 循环")
+        self.ab_stop_btn = QtWidgets.QPushButton("")
+        bind_tr(self.ab_stop_btn, "main.stop", setter="setText")
+        self.ab_loop_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.ab_loop_chk, "main.a_b_loop", setter="setText")
         self.ab_loop_chk.setChecked(True)
         self.ab_loop_chk.toggled.connect(self.ab_loop_toggled.emit)
 
@@ -1006,38 +1058,41 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.ab_speed_slider.setRange(250, 1500)
         self.ab_speed_slider.setValue(1000)
         self.ab_speed_slider.setFixedWidth(120)
-        self.ab_speed_slider.setToolTip("连续变速 0.25x–1.5x（不变调 WSOLA）；- / = ±5%，Ctrl+- / Ctrl+= ±1%，0 复位 1.0x")
+        self.ab_speed_slider.setToolTip("")
+        bind_tr(self.ab_speed_slider, "main.ab_speed_slider_tip", setter="setToolTip")
         self.ab_speed_slider.valueChanged.connect(self._on_ab_speed_slider_changed)
         self.ab_speed_value_lbl = QtWidgets.QLabel("1.00x")
         self.ab_speed_value_lbl.setMinimumWidth(44)
-        self.ab_speed_value_lbl.setToolTip("当前 A/B 播放速度倍率")
+        self.ab_speed_value_lbl.setToolTip("")
+        bind_tr(self.ab_speed_value_lbl, "main.ab_speed_value_tip", setter="setToolTip")
 
-        self.ab_export_wav_btn = QtWidgets.QPushButton("导出 A/B 片段 WAV")
-        self.import_audio_btn = QtWidgets.QPushButton("导入本地音频(<=120s)")
+        self.ab_export_wav_btn = QtWidgets.QPushButton("")
+        bind_tr(self.ab_export_wav_btn, "main.export_a_b_wav", setter="setText")
+        self.import_audio_btn = QtWidgets.QPushButton("")
+        bind_tr(self.import_audio_btn, "main.import_audio_120s", setter="setText")
         self.ab_play_btn.clicked.connect(self.ab_play_requested.emit)
         self.ab_stop_btn.clicked.connect(self.ab_stop_requested.emit)
         self.ab_export_wav_btn.clicked.connect(self._on_ab_export_clicked)
         self.import_audio_btn.clicked.connect(self._on_import_audio_clicked)
 
-        self.ab_more_btn = QtWidgets.QPushButton("⋯ 更多")
+        self.ab_more_btn = QtWidgets.QPushButton("")
+        bind_tr(self.ab_more_btn, "main.more", setter="setText")
         self.ab_more_btn.setCheckable(True)
-        self.ab_more_btn.setToolTip("展开或收起 A/B 微调、AI 分轨、导出、缩放与书签控件")
+        self.ab_more_btn.setToolTip("")
+        bind_tr(self.ab_more_btn, "main.expand_or_collapse_a_b_fine-tune_ai_split_export_zoo", setter="setToolTip")
         self.ab_more_btn.clicked.connect(self._on_ab_more_toggled)
 
         row_a.addWidget(self.history_coverage_lbl)
         row_a.addWidget(
-            HelpBadge(
-                "120 秒历史缓冲与 A/B 选区用法",
-                "• 环形缓冲始终在内存中保留最近 120 秒音频（固定约 46MB，绝不无限增长）。\n"
-                "• 听到想练的乐句时，直接点「10s / 30s / 60s」或在下方波形轴上拖动绿色 A/B 边界线。\n"
-                "• 展开「⋯ 更多」可使用 A/B 微调、书签管理与 AI 2-Stem / 4-Stem 分轨。",
-            )
+            HelpBadge(title_key='main.9b3a5e', explanation_key='main.ce4c0a')
         )
         row_a.addWidget(recent_seg)
         row_a.addWidget(self.ab_play_btn)
         row_a.addWidget(self.ab_stop_btn)
         row_a.addWidget(self.ab_loop_chk)
-        row_a.addWidget(QtWidgets.QLabel("倍速"))
+        self._ab_speed_cap_lbl = QtWidgets.QLabel("")
+        bind_tr(self._ab_speed_cap_lbl, "main.ab_speed_lbl", setter="setText")
+        row_a.addWidget(self._ab_speed_cap_lbl)
         row_a.addWidget(self.ab_speed_slider)
         row_a.addWidget(self.ab_speed_value_lbl)
         row_a.addStretch(1)
@@ -1069,15 +1124,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         nb_l.addWidget(self.ab_b_fwd_btn)
         more_flow.addWidget(nudge_a)
         more_flow.addWidget(nudge_b)
-        self.ab_snap_btn = QtWidgets.QPushButton("贴近零点")
+        self.ab_snap_btn = QtWidgets.QPushButton("")
+        bind_tr(self.ab_snap_btn, "main.zero-cross", setter="setText")
         self.ab_snap_btn.clicked.connect(self.ab_snap_requested.emit)
         more_flow.addWidget(self.ab_snap_btn)
         more_flow.addWidget(
-            HelpBadge(
-                "贴近零点微调与不变调变速",
-                "• 贴近零点：停止回放后点击，将在当前 A 与 B 边界各 ±5ms 范围内寻找最接近 0 的采样点对齐，消除循环端点咔哒声。\n"
-                "• 不变调倍速 (0.25x–1.5x)：滑块连续调速；播放中 `[`/`]` 标记 A/B；Shift 拖动边界吸附拍点。",
-            )
+            HelpBadge(title_key='main.1b776e', explanation_key='main.a2fafd')
         )
         more_flow.addWidget(self.ab_export_wav_btn)
         more_flow.addWidget(self.import_audio_btn)
@@ -1095,7 +1147,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         try:
             self.history_overview_plot.hideButtons()
         except Exception:
-            pass
+            logger.debug("history overview hideButtons failed", exc_info=True)
         self.history_overview_plot.setMinimumHeight(40)
         self.history_overview_plot.setMaximumHeight(48)
         self.history_overview_plot.setBackground("#F8FAFC")
@@ -1105,7 +1157,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.history_overview_plot.setYRange(-1.05, 1.05)
         self.history_overview_plot.hideAxis("left")
         self.history_overview_plot.getAxis("bottom").enableAutoSIPrefix(False)
-        self.history_overview_plot.setAccessibleName("历史波形时间轴（秒）")
+        self.history_overview_plot.setAccessibleName("")
+        bind_tr(self.history_overview_plot, "main.history_waveform_timeline_sec", setter="setAccessibleName")
         self.history_overview_plot.setMouseEnabled(x=True, y=False)
         self.history_overview_plot.setMenuEnabled(False)
         self.history_overview_plot.hideButtons()
@@ -1144,31 +1197,36 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             pass
         bottom_l.addWidget(self.history_overview_plot)
         bookmark_row = FlowLayout(margin=0, h_spacing=6, v_spacing=3)
-        for text, label, factor in (("−", "缩小横轴", 1.6), ("+", "放大横轴", 0.625)):
+        for text, label, factor in (("−", tr_key("main.zoom_out_x"), 1.6), ("+", tr_key("main.zoom_in_x"), 0.625)):
             button = QtWidgets.QToolButton()
             button.setText(text)
             button.setAccessibleName(label)
             button.setToolTip(label)
             button.clicked.connect(lambda _checked=False, factor=factor: self.zoom_history(factor))
             bookmark_row.addWidget(button)
-        self.history_reset = QtWidgets.QPushButton("120 秒总览")
+        self.history_reset = QtWidgets.QPushButton("")
+        bind_tr(self.history_reset, "main.full_120s", setter="setText")
         self.history_reset.clicked.connect(lambda: self.history_overview_plot.setXRange(-120, 0, padding=0))
         bookmark_row.addWidget(self.history_reset)
 
-        bookmark_row.addWidget(QtWidgets.QLabel("A/B 书签(<=12):"))
+        bookmark_row.addWidget(QtWidgets.QLabel(tr_key("main.bookmarks_12")))
         self.bookmark_label_edit = QtWidgets.QLineEdit()
-        self.bookmark_label_edit.setPlaceholderText("书签名称 (如 副歌/Solo，可留空)")
+        self.bookmark_label_edit.setPlaceholderText("")
+        bind_tr(self.bookmark_label_edit, "main.bookmark_label_e_g_chorus_solo_optional", setter="setPlaceholderText")
         self.bookmark_label_edit.setMaxLength(40)
         self.bookmark_label_edit.setMaximumWidth(210)
-        self.bookmark_save_btn = QtWidgets.QPushButton("保存当前 A/B")
+        self.bookmark_save_btn = QtWidgets.QPushButton("")
+        bind_tr(self.bookmark_save_btn, "main.save_a_b", setter="setText")
         self.bookmark_save_btn.clicked.connect(self._on_bookmark_save_clicked)
 
         self.bookmark_combo = MarqueeComboBox()
         self.bookmark_combo.setMinimumWidth(160)
-        self.bookmark_jump_btn = QtWidgets.QPushButton("跳转此书签")
+        self.bookmark_jump_btn = QtWidgets.QPushButton("")
+        bind_tr(self.bookmark_jump_btn, "main.jump", setter="setText")
         self.bookmark_jump_btn.setEnabled(False)
         self.bookmark_jump_btn.clicked.connect(self._on_bookmark_jump_clicked)
-        self.bookmark_del_btn = QtWidgets.QPushButton("删除书签")
+        self.bookmark_del_btn = QtWidgets.QPushButton("")
+        bind_tr(self.bookmark_del_btn, "main.delete", setter="setText")
         self.bookmark_del_btn.setEnabled(False)
         self.bookmark_del_btn.clicked.connect(self._on_bookmark_del_clicked)
 
@@ -1179,8 +1237,8 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         bookmark_row.addWidget(self.bookmark_del_btn)
         bookmark_row.addWidget(
             HelpBadge(
-                "A/B 实时书签说明",
-                "保存的书签会绑定到采样帧绝对时间戳：即使音乐继续播放、缓冲向前滚动，点击「跳转此书签」仍能精准跟随后移的音频段落，直到该片段滑出 120 秒窗口。",
+                tr_key("main.ab7279"),
+                tr_key("main.da2a2d"),
             )
         )
         more_v.addLayout(bookmark_row)
@@ -1193,25 +1251,25 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self.ai_2stem_combo.setMinimumContentsLength(18)
         self.ai_2stem_combo.setMaximumWidth(240)
         self._refresh_model_combos()
-        self.ai_gpu_chk = QtWidgets.QCheckBox("优先 GPU")
+        self.ai_gpu_chk = QtWidgets.QCheckBox("")
+        bind_tr(self.ai_gpu_chk, "main.prefer_gpu", setter="setText")
         self.update_hardware_report(hardware_report, auto_sync_gpu_chk=True)
 
-        self.sep_2stem_btn = QtWidgets.QPushButton("AI 2-Stem 分轨 (人声/伴奏)")
+        self.sep_2stem_btn = QtWidgets.QPushButton("")
+        bind_tr(self.sep_2stem_btn, "main.ai_2-stem_split_vocals_inst", setter="setText")
         self.sep_2stem_btn.setObjectName("acidPrimaryBtn")
         self.sep_2stem_btn.clicked.connect(self._on_sep_2stem)
-        self.sep_4stem_btn = QtWidgets.QPushButton("AI 4-Stem 分轨 (HTDemucs)")
+        self.sep_4stem_btn = QtWidgets.QPushButton("")
+        bind_tr(self.sep_4stem_btn, "main.ai_4-stem_split_htdemucs", setter="setText")
         self.sep_4stem_btn.clicked.connect(self._on_sep_4stem)
 
-        self._ai_model_lbl = QtWidgets.QLabel("2-Stem 模型:")
+        self._ai_model_lbl = QtWidgets.QLabel("")
+        bind_tr(self._ai_model_lbl, "main.2-stem_model", setter="setText")
         row_b.addWidget(self._ai_model_lbl)
         row_b.addWidget(self.ai_2stem_combo)
         row_b.addWidget(self.ai_gpu_chk)
         row_b.addWidget(
-            HelpBadge(
-                "8GB 显存防护与分轨模型",
-                "AI 分轨全部在独立子进程执行，按 6s 分块逐段流式推理并自动清理中间缓存；"
-                "若 GPU 显存或系统内存接近保护阈值，将自动拦截或停止以保护播放器不卡顿。",
-            )
+            HelpBadge(title_key='main.daae66', explanation_key='main.99e71b')
         )
         row_b.addWidget(self.sep_2stem_btn)
         row_b.addWidget(self.sep_4stem_btn)
@@ -1248,6 +1306,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         finally:
             self._initializing_geometry = False
             self._has_explicit_layout = False
+        self.apply_shortcut_bindings(self._shortcut_binding_overrides)
 
     def center_on_screen(self) -> None:
         """Adapt initial window size to screen available geometry and center cleanly on the primary screen."""
@@ -1309,12 +1368,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         tray = QtWidgets.QSystemTrayIcon(_load_tray_icon(), self)
         tray.setToolTip("ListenScope")
         menu = QtWidgets.QMenu(self)
-        act_show = menu.addAction("显示主界面")
+        act_show = menu.addAction(tr_key("main.show_listenscope"))
         act_show.triggered.connect(self.show_from_tray)
-        act_settings = menu.addAction("打开设置")
+        act_settings = menu.addAction(tr_key("main.open_settings"))
         act_settings.triggered.connect(lambda: (self.show_from_tray(), self.open_settings_dialog()))
         menu.addSeparator()
-        act_quit = menu.addAction("退出 ListenScope")
+        act_quit = menu.addAction(tr_key("main.quit_listenscope"))
         act_quit.triggered.connect(self.force_quit)
         tray.setContextMenu(menu)
         tray.activated.connect(self._on_tray_activated)
@@ -1342,7 +1401,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             try:
                 self._tray_icon.hide()
             except Exception:
-                pass
+                pass  # intentional cleanup: hide tray icon on force quit
         app = QtWidgets.QApplication.instance()
         if isinstance(app, QtWidgets.QApplication):
             app.setQuitOnLastWindowClosed(True)
@@ -1382,7 +1441,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 if h_small:
                     user32.SendMessageW(hwnd, 0x0080, 0, h_small)
         except Exception:
-            pass
+            logger.debug("Win32 taskbar icon apply failed", exc_info=True)
         # Enable native Windows 11 DWM rounded corners (DWMWCP_ROUND=2) when available
         try:
             win_ver = sys.getwindowsversion()
@@ -1394,7 +1453,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     self._win11_dwm_rounded = True
                     self.clearMask()
         except Exception:
-            pass
+            logger.debug("Win32 DWM rounded corners failed", exc_info=True)
 
     def _show_focused_widget_help(self) -> None:
         w = QtWidgets.QApplication.focusWidget()
@@ -1409,6 +1468,37 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 QtWidgets.QToolTip.showText(pos, tip, cur)
                 return
             cur = cur.parentWidget()
+
+    def _build_window_controls(self) -> None:
+        # Frameless Window Control Buttons (Minimize / Maximize-Restore / Close)
+        self._win_ctrl_box = QtWidgets.QWidget()
+        win_ctrl_l = QtWidgets.QHBoxLayout(self._win_ctrl_box)
+        win_ctrl_l.setContentsMargins(0, 0, 0, 0)
+        win_ctrl_l.setSpacing(1)
+        self.win_min_btn = WindowGlyphButton("min", "")
+        self.win_min_btn.setObjectName("windowCtrlBtn")
+        self.win_min_btn.setAccessibleName("")
+        bind_tr(self.win_min_btn, "main.minimize_window", setter="setAccessibleName")
+        self.win_min_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_min_btn.clicked.connect(self.showMinimized)
+
+        self.win_max_btn = WindowGlyphButton("max", "")
+        self.win_max_btn.setObjectName("windowCtrlBtn")
+        self.win_max_btn.setAccessibleName("")
+        bind_tr(self.win_max_btn, "main.maximize_restore_window", setter="setAccessibleName")
+        self.win_max_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_max_btn.clicked.connect(self._toggle_maximize_restore)
+
+        self.win_close_btn = WindowGlyphButton("close", "")
+        self.win_close_btn.setObjectName("windowCloseBtn")
+        self.win_close_btn.setAccessibleName("")
+        bind_tr(self.win_close_btn, "main.close_listenscope", setter="setAccessibleName")
+        self.win_close_btn.setFocusPolicy(QtCore.Qt.FocusPolicy.NoFocus)
+        self.win_close_btn.clicked.connect(self.close)
+
+        win_ctrl_l.addWidget(self.win_min_btn)
+        win_ctrl_l.addWidget(self.win_max_btn)
+        win_ctrl_l.addWidget(self.win_close_btn)
 
     def _toggle_maximize_restore(self) -> None:
         if self.isMaximized():
@@ -1521,7 +1611,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     def _on_ab_more_toggled(self, checked: bool) -> None:
         self._ab_more_user_override = bool(checked)
         self._ab_more_panel.setVisible(bool(checked))
-        set_i18n_text(self.ab_more_btn, "▴ 收起更多" if checked else "⋯ 更多")
+        set_i18n_text(self.ab_more_btn, tr_key("main.less") if checked else tr_key("main.more"))
         self._apply_ab_more_splitter_fit()
 
     def _apply_ab_more_splitter_fit(self) -> None:
@@ -1542,7 +1632,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._bottom_dock.setVisible(not collapsed)
         self._bottom_collapse_btn.blockSignals(True)
         self._bottom_collapse_btn.setChecked(collapsed)
-        set_i18n_text(self._bottom_collapse_btn, "▸ 展开 A/B" if collapsed else "▾ 收起 A/B")
+        set_i18n_text(self._bottom_collapse_btn, tr_key("main.expand_a_b") if collapsed else tr_key("main.collapse_a_b"))
         self._bottom_collapse_btn.blockSignals(False)
         if not collapsed:
             self._apply_responsive_layout()
@@ -1633,13 +1723,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if compact:
             samples = (
                 "⚠ -120 dB",
-                translate_text("⚠ 静音", lang),
-                translate_text("未捕获", lang),
+                translate_text(tr_key("main.silent"), lang),
+                translate_text(tr_key("main.idle"), lang),
             )
         else:
             samples = (
-                translate_text("[混入警告] 有信号 · -120.0 dBFS", lang),
-                translate_text("[混入警告] 静音 · -120.0 dBFS", lang),
+                translate_text(tr_key("main.f7d22f"), lang),
+                translate_text(tr_key("main.391900"), lang),
             )
         est = max(fm.horizontalAdvance(s) for s in samples) + chrome
         if bool(compact) == getattr(self, "_capture_compact_mode", False):
@@ -1651,13 +1741,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         lang = get_current_language()
         if stats is None or not stats.is_running:
             tone = "info"
-            full_raw = "未捕获"
-            disp_raw = "未捕获"
+            full_raw = tr_key("main.idle")
+            disp_raw = tr_key("main.idle")
         else:
-            silence = "静音" if stats.is_silent else "有信号"
+            silence = tr_key("status.silent") if stats.is_silent else tr_key("main.signal")
             if stats.mode == CaptureMode.SYSTEM_LOOPBACK:
                 tone = "warn"
-                prefix = "[混入警告] "
+                prefix = tr_key("main.loopback_warn")
             elif not stats.is_silent:
                 tone = "ok"
                 prefix = ""
@@ -1672,9 +1762,9 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             if compact_active:
                 db_int = int(round(stats.rms_dbfs))
                 if stats.mode == CaptureMode.SYSTEM_LOOPBACK:
-                    disp_raw = "⚠ 静音" if stats.is_silent else f"⚠ {db_int} dB"
+                    disp_raw = tr_key("main.silent") if stats.is_silent else f"⚠ {db_int} dB"
                 else:
-                    disp_raw = "静音" if stats.is_silent else f"{db_int} dB"
+                    disp_raw = tr_key("status.silent") if stats.is_silent else f"{db_int} dB"
             else:
                 disp_raw = full_raw
 
@@ -1730,16 +1820,16 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.source_combo.setMinimumWidth(src_min)
 
             btn_worst_texts = {
-                self.refresh_btn: (translate_text("刷新", lang),),
+                self.refresh_btn: (translate_text(tr_key("main.refresh"), lang),),
                 self.settings_btn: (tr("btn_settings", lang),),
                 self.freeze_screen_btn: (
-                    translate_text("冻结画面", lang),
-                    translate_text("恢复画面", lang),
+                    translate_text(tr_key("main.freeze_view"), lang),
+                    translate_text(tr_key("main.resume_view"), lang),
                 ),
             }
             cap_worst_texts = (tr("btn_start_capture", lang), tr("btn_stop_capture", lang))
-            dark_lbl = translate_text("黑夜", lang)
-            light_lbl = translate_text("白天", lang)
+            dark_lbl = translate_text(tr_key("main.dark"), lang)
+            light_lbl = translate_text(tr_key("main.light"), lang)
             estop_full_lbl = tr("btn_estop", lang)
             estop_short_lbl = tr("btn_estop_short", lang)
 
@@ -1837,13 +1927,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 self._theme_icon_btn.setVisible(theme_merged)
                 self._theme_icon_btn.setMinimumWidth(self._theme_icon_btn.sizeHint().width() if theme_merged else 0)
             if hasattr(self, "refresh_btn"):
-                self.refresh_btn.setText("" if sec_icon_only else translate_text("刷新", lang))
+                self.refresh_btn.setText("" if sec_icon_only else translate_text(tr_key("main.refresh"), lang))
                 self.refresh_btn.setMinimumWidth(self.refresh_btn.sizeHint().width())
             if hasattr(self, "settings_btn"):
                 self.settings_btn.setText("" if sec_icon_only else tr("btn_settings", lang))
                 self.settings_btn.setMinimumWidth(self.settings_btn.sizeHint().width())
             if hasattr(self, "freeze_screen_btn"):
-                freeze_full = translate_text("恢复画面" if getattr(self, "_freeze_screen", False) else "冻结画面", lang)
+                freeze_full = translate_text(tr_key("main.resume_view") if getattr(self, "_freeze_screen", False) else tr_key("main.freeze_view"), lang)
                 self.freeze_screen_btn.setText("" if sec_icon_only else freeze_full)
                 self.freeze_screen_btn.setMinimumWidth(self.freeze_screen_btn.sizeHint().width())
             if hasattr(self, "capture_btn"):
@@ -1872,7 +1962,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self._bottom_dock.setMaximumHeight(118)
             self.ab_more_btn.blockSignals(True)
             self.ab_more_btn.setChecked(show_more)
-            set_i18n_text(self.ab_more_btn, "▴ 收起更多" if show_more else "⋯ 更多")
+            set_i18n_text(
+                self.ab_more_btn,
+                tr_key_lang("main.less", "zh") if show_more else tr_key_lang("main.more", "zh"),
+            )
             self.ab_more_btn.blockSignals(False)
 
         if not self._bottom_panel_collapsed:
@@ -1935,7 +2028,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                             event.accept()
                             return
                     except Exception:
-                        pass
+                        logger.debug("native system resize start failed", exc_info=True)
                 self._resize_edges = edges
                 self._resize_start_global = event.globalPosition().toPoint()
                 self._resize_start_geom = QtCore.QRect(self.geometry())
@@ -1993,7 +2086,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 if any(s.availableGeometry().intersects(fg) for s in QtWidgets.QApplication.screens()):
                     return
         except Exception:
-            pass
+            logger.debug("restore saved geometry failed", exc_info=True)
         self.center_on_screen()
 
     def _ab_speed_value(self) -> float:
@@ -2025,7 +2118,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             if bpm > 0 and np.isfinite(bpm):
                 return bpm
         except Exception:
-            pass
+            logger.debug("read metronome bpm failed", exc_info=True)
         return 120.0
 
     def _current_ab_nudge_step_sec(self) -> float:
@@ -2050,7 +2143,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._snap_newest_frame = int(newest_frame)
         self._snap_sample_rate = max(1, int(sample_rate))
 
-    def _setup_practice_shortcuts(self) -> None:
+    def _install_text_input_guard(self) -> None:
         class _TextInputGuard(QtCore.QObject):
             def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
                 if event.type() == QtCore.QEvent.Type.ShortcutOverride:
@@ -2068,31 +2161,115 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if app is not None:
             app.installEventFilter(self._text_input_guard)
 
-        self._practice_shortcuts: list[QtGui.QShortcut] = []
-        bindings = [
-            ("Space", self.toggle_playback_requested.emit),
-            ("L", lambda: self.ab_loop_chk.toggle() if hasattr(self, "ab_loop_chk") else None),
-            ("[", lambda: self.ab_mark_playhead_requested.emit("a")),
-            ("]", lambda: self.ab_mark_playhead_requested.emit("b")),
-            ("Alt+Left", lambda: self._nudge_ab_alt_arrow("a", -1) if hasattr(self, "start_ago_spin") else None),
-            ("Alt+Right", lambda: self._nudge_ab_alt_arrow("a", +1) if hasattr(self, "start_ago_spin") else None),
-            ("Shift+Alt+Left", lambda: self._nudge_ab_alt_arrow("b", -1) if hasattr(self, "end_ago_spin") else None),
-            ("Shift+Alt+Right", lambda: self._nudge_ab_alt_arrow("b", +1) if hasattr(self, "end_ago_spin") else None),
-            ("-", lambda: self._bump_ab_speed(0.95)),
-            ("=", lambda: self._bump_ab_speed(1.05)),
-            ("Ctrl+-", lambda: self._bump_ab_speed(0.99)),
-            ("Ctrl+=", lambda: self._bump_ab_speed(1.01)),
-            ("0", lambda: self._reset_ab_speed()),
-            ("T", lambda: self.chroma_widget.tap_tempo_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "tap_tempo_btn") else None),
-            ("M", lambda: self.chroma_widget.metronome_standalone_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "metronome_standalone_btn") else None),
-            ("F", lambda: self.freeze_screen_btn.toggle() if hasattr(self, "freeze_screen_btn") else self.toggle_freeze_screen()),
-            ("Ctrl+B", lambda: self.ab_bookmark_save_requested.emit(self.bookmark_label_edit.text().strip()) if hasattr(self, "bookmark_label_edit") else None),
-        ]
-        for seq, slot in bindings:
-            sc = QtGui.QShortcut(QtGui.QKeySequence(seq), self)
+    def set_shortcut_binding_overrides(self, overrides: dict[str, str] | None) -> None:
+        self._shortcut_binding_overrides = dict(overrides or {})
+
+    def effective_shortcut_bindings(self) -> dict[str, str]:
+        return effective_bindings(self._shortcut_binding_overrides)
+
+    @property
+    def _practice_shortcuts(self) -> list[QtGui.QShortcut]:
+        """Backward-compatible alias for tests and diagnostics."""
+        return self._managed_shortcuts
+
+    def apply_shortcut_bindings(self, overrides: dict[str, str] | None) -> None:
+        self._shortcut_binding_overrides = resolve_binding_overrides(overrides or {})
+        eff = self.effective_shortcut_bindings()
+        install_map = bindings_for_shortcut_install(eff)
+        for sc in self._managed_shortcuts:
+            try:
+                sc.setEnabled(False)
+                sc.deleteLater()
+            except Exception:  # intentional cleanup
+                pass
+        self._managed_shortcuts.clear()
+        for action_id, seq_text in install_map.items():
+            slot = self._shortcut_handler_for_action(action_id)
+            if slot is None:
+                continue
+            sc = QtGui.QShortcut(QtGui.QKeySequence(seq_text), self)
             sc.setContext(QtCore.Qt.ShortcutContext.WindowShortcut)
             sc.activated.connect(slot)
-            self._practice_shortcuts.append(sc)
+            self._managed_shortcuts.append(sc)
+
+    def _shortcut_handler_for_action(self, action_id: str):
+        if action_id == "play_ctrl_space" or action_id == "play_space":
+            return self.toggle_playback_requested.emit
+        if action_id == "estop":
+            return self.emergency_stop_requested.emit
+        if action_id == "help_f1":
+            return self._show_focused_widget_help
+        if action_id == "cheatsheet":
+            return self._show_shortcut_cheatsheet
+        if action_id == "fullscreen":
+            return self._toggle_fullscreen_window
+        if action_id == "loop":
+            return lambda: self.ab_loop_chk.toggle() if hasattr(self, "ab_loop_chk") else None
+        if action_id == "ab_mark_a":
+            return lambda: self.ab_mark_playhead_requested.emit("a")
+        if action_id == "ab_mark_b":
+            return lambda: self.ab_mark_playhead_requested.emit("b")
+        if action_id == "nudge_a_minus":
+            return lambda: self._nudge_ab_alt_arrow("a", -1) if hasattr(self, "start_ago_spin") else None
+        if action_id == "nudge_a_plus":
+            return lambda: self._nudge_ab_alt_arrow("a", +1) if hasattr(self, "start_ago_spin") else None
+        if action_id == "nudge_b_minus":
+            return lambda: self._nudge_ab_alt_arrow("b", -1) if hasattr(self, "end_ago_spin") else None
+        if action_id == "nudge_b_plus":
+            return lambda: self._nudge_ab_alt_arrow("b", +1) if hasattr(self, "end_ago_spin") else None
+        if action_id == "speed_down":
+            return lambda: self._bump_ab_speed(0.95)
+        if action_id == "speed_up":
+            return lambda: self._bump_ab_speed(1.05)
+        if action_id == "speed_down_fine":
+            return lambda: self._bump_ab_speed(0.99)
+        if action_id == "speed_up_fine":
+            return lambda: self._bump_ab_speed(1.01)
+        if action_id == "speed_reset":
+            return lambda: self._reset_ab_speed()
+        if action_id == "tap_bpm":
+            return lambda: self.chroma_widget.tap_tempo_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "tap_tempo_btn") else None
+        if action_id == "metronome":
+            return lambda: self.chroma_widget.metronome_standalone_btn.click() if hasattr(self, "chroma_widget") and hasattr(self.chroma_widget, "metronome_standalone_btn") else None
+        if action_id == "freeze":
+            return lambda: self.freeze_screen_btn.toggle() if hasattr(self, "freeze_screen_btn") else self.toggle_freeze_screen()
+        if action_id == "bookmark_save":
+            return lambda: self.ab_bookmark_save_requested.emit(self.bookmark_label_edit.text().strip()) if hasattr(self, "bookmark_label_edit") else None
+        if action_id.startswith("bookmark_jump_"):
+            try:
+                slot_n = int(action_id.rsplit("_", 1)[-1])
+            except ValueError:
+                return None
+            return lambda n=slot_n: self._jump_ab_bookmark_slot(n)
+        return None
+
+    def _jump_ab_bookmark_slot(self, one_based: int) -> None:
+        if not hasattr(self, "bookmark_combo"):
+            return
+        idx = one_based - 1
+        if idx < 0 or idx >= self.bookmark_combo.count():
+            return
+        if self.bookmark_combo.itemData(idx) is None:
+            return
+        self.bookmark_combo.setCurrentIndex(idx)
+        bid = self.bookmark_combo.itemData(idx)
+        if bid is not None:
+            self.ab_bookmark_select_requested.emit(int(bid))
+
+    def _show_shortcut_cheatsheet(self) -> None:
+        lang = get_current_language()
+        dlg = ShortcutCheatsheetDialog(self._shortcut_binding_overrides, language=lang, parent=self)
+        dlg.exec()
+
+    def _toggle_fullscreen_window(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+            if self._pre_fullscreen_geometry is not None and not self._pre_fullscreen_geometry.isEmpty():
+                self.restoreGeometry(self._pre_fullscreen_geometry)
+            self._pre_fullscreen_geometry = None
+        else:
+            self._pre_fullscreen_geometry = self.saveGeometry()
+            self.showFullScreen()
 
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
         if getattr(self, "_tearing_down", False) or not _is_qt_valid(self) or not _is_qt_valid(watched):
@@ -2127,7 +2304,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                                 if win_handle.startSystemResize(edges):
                                     return True
                             except Exception:
-                                pass
+                                logger.debug("frame resize via window handle failed", exc_info=True)
                         self._resize_edges = edges
                         self._resize_start_global = mouse_ev.globalPosition().toPoint()
                         self._resize_start_geom = QtCore.QRect(self.geometry())
@@ -2176,7 +2353,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                                 if win_handle.startSystemMove():
                                     return True
                             except Exception:
-                                pass
+                                logger.debug("frame move via window handle failed", exc_info=True)
                         if not self.isMaximized():
                             self._drag_offset = mouse_ev.globalPosition().toPoint() - self.frameGeometry().topLeft()
                             return True
@@ -2329,11 +2506,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         lang = getattr(getattr(self, "appearance", Appearance()), "language", "zh")
         if is_active:
             eye_txt = {
-                "zh": "LISTENSCOPE · 实时频谱",
+                "zh": tr_key("main.listenscope_live_spectrum"),
                 "en": "LISTENSCOPE · SPECTRUM",
                 "ko": "LISTENSCOPE · 실시간 스펙트럼",
                 "ja": "LISTENSCOPE · スペクトル",
-            }.get(lang, "LISTENSCOPE · 实时频谱")
+            }.get(lang, tr_key("main.listenscope_live_spectrum"))
             self._brand_eye.setText(eye_txt)
             self._brand_title.setText("SIGNAL_GRID")
             self._brand_title.setObjectName("acidHeroTitle")
@@ -2341,10 +2518,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self._acid_hero_sub_lbl.setVisible(False)
             self._src_pill.setText(tr_telemetry("AUDIO_IN", lang, zh="音源", ko="오디오 입력", ja="音声入力"))
             self._shortcut_pill.setText(tr_telemetry("SPACE", lang, zh="快捷键", ko="단축키", ja="ショートカット"))
-            self._pill_dark.setText(tr("黑夜", "Dark", "다크", "ダーク", lang=lang))
-            self._pill_light.setText(tr("白天", "Light", "라이트", "ライト", lang=lang))
+            self._pill_dark.setText(tr(tr_key("main.dark"), "Dark", "다크", "ダーク", lang=lang))
+            self._pill_light.setText(tr(tr_key("main.light"), "Light", "라이트", "ライト", lang=lang))
             self.settings_btn.setText(tr("btn_settings", lang))
-            self.source_combo.setPlaceholderText(translate_text("选择音源…", lang))
+            self.source_combo.setPlaceholderText(translate_text(tr_key("main.select_audio_source"), lang))
             self.emergency_stop_btn.setAccessibleName(tr("btn_estop", lang))
             self.emergency_stop_btn.setText(
                 tr("btn_estop_short", lang) if getattr(self, "_is_estop_short_top", False) else tr("btn_estop", lang)
@@ -2380,7 +2557,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self._src_pill.setText(tr_telemetry("AUDIO INPUT", lang, zh="音源", ko="오디오 입력", ja="音声入力"))
             self._shortcut_pill.setText(tr_telemetry("SPACE", lang, zh="快捷键", ko="단축키", ja="ショートカット"))
             self.settings_btn.setText(tr("btn_settings", lang))
-            self.source_combo.setPlaceholderText(translate_text("选择音源…", lang))
+            self.source_combo.setPlaceholderText(translate_text(tr_key("main.select_audio_source"), lang))
             self.emergency_stop_btn.setAccessibleName(tr("btn_estop", lang))
             self.emergency_stop_btn.setText(
                 tr("btn_estop_short", lang) if getattr(self, "_is_estop_short_top", False) else tr("btn_estop", lang)
@@ -2721,7 +2898,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     anim.teardown()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: animation teardown during shutdown
 
         for child in self.findChildren(QtWidgets.QDialog):
             if _is_qt_valid(child):
@@ -2731,13 +2908,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                         try:
                             helper.teardown()
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: dialog helper teardown during shutdown
                 try:
                     if hasattr(child, "stop_preview"):
                         child.stop_preview()
                     child.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close child dialog during shutdown
 
         for timer in self.findChildren(QtCore.QTimer):
             if _is_qt_valid(timer):
@@ -2757,11 +2934,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     self._tray_icon.setContextMenu(None)
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: clear tray context menu during shutdown
             try:
                 self._tray_icon.hide()
             except Exception:
-                pass
+                pass  # intentional cleanup: hide tray icon during shutdown
 
         if self._style_hints_connected:
             app_inst = QtGui.QGuiApplication.instance()
@@ -2769,13 +2946,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     app_inst.styleHints().colorSchemeChanged.disconnect(self._on_system_color_scheme_changed)
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: disconnect color scheme listener during shutdown
             self._style_hints_connected = False
 
         try:
             self.history_overview_plot.getViewBox().sigXRangeChanged.disconnect()
         except Exception:
-            pass
+            pass  # intentional cleanup: disconnect history plot range signal during shutdown
 
         plot_widgets = (
             self.history_overview_plot,
@@ -2792,7 +2969,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 try:
                     pw.clear()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: clear plot widget during shutdown
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
         tray_ok = (
@@ -2813,18 +2990,18 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                 want_tray = bool(getattr(self.appearance, "close_to_tray", True))
             elif behavior == "ask" and QtWidgets.QApplication.platformName() != "offscreen" and self.isVisible():
                 box = QtWidgets.QMessageBox(self)
-                box.setWindowTitle(translate_text("关闭 ListenScope", get_current_language()))
-                box.setText(translate_text("点击关闭按钮时希望执行什么操作？", get_current_language()))
+                box.setWindowTitle(translate_text(tr_key("main.close_listenscope"), get_current_language()))
+                box.setText(translate_text(tr_key("main.what_should_happen_when_you_click_the_close_button"), get_current_language()))
                 btn_tray = box.addButton(
-                    translate_text("最小化到托盘", get_current_language()),
+                    translate_text(tr_key("main.minimize_to_tray"), get_current_language()),
                     QtWidgets.QMessageBox.ButtonRole.AcceptRole,
                 )
                 btn_quit = box.addButton(
-                    translate_text("退出程序", get_current_language()),
+                    translate_text(tr_key("main.quit_application"), get_current_language()),
                     QtWidgets.QMessageBox.ButtonRole.DestructiveRole,
                 )
                 box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel)
-                remember_chk = QtWidgets.QCheckBox(translate_text("记住我的选择", get_current_language()))
+                remember_chk = QtWidgets.QCheckBox(translate_text(tr_key("main.remember_my_choice"), get_current_language()))
                 box.setCheckBox(remember_chk)
                 box.exec()
                 clicked = box.clickedButton()
@@ -2856,14 +3033,14 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     self._tray_icon.showMessage(
                         "ListenScope",
                         translate_text(
-                            "已最小化到系统托盘，双击图标可恢复主窗口（可在「外观与字体」中关闭此项）。",
+                            tr_key("main.minimized_to_system_tray_double-click_the_icon_to_re"),
                             get_current_language(),
                         ),
                         QtWidgets.QSystemTrayIcon.MessageIcon.Information,
                         2500,
                     )
                 except Exception:
-                    pass
+                    logger.debug("tray minimize notification failed", exc_info=True)
             return
 
         app_q = QtWidgets.QApplication.instance()
@@ -2878,13 +3055,13 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     if h:
                         user32.DestroyIcon(h)
             except Exception:
-                pass
+                pass  # intentional cleanup: destroy Win32 icon handles
             self._win32_hicons = None
         if self._closing_handler is not None:
             try:
                 self._closing_handler()
             except Exception:
-                pass
+                logger.debug("closing handler raised during closeEvent", exc_info=True)
         super().closeEvent(event)
 
     def _refresh_model_combos(self) -> None:
@@ -2907,9 +3084,15 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if gpus:
             gpu = gpus[0]
             vram_gb = gpu.total_vram_mb / 1024.0
-            chk_text = f"优先 GPU ({gpu.name} · {vram_gb:.0f} GB)"
+            gpu_key = "main.caa785"
+            gpu_fmt = {"v0": gpu.name, "v1": vram_gb}
         else:
-            chk_text = "优先 GPU (未检测到可用 NVIDIA GPU)"
+            gpu_key = "main.prefer_gpu_no_nvidia_gpu_detected"
+            gpu_fmt = {}
+        # Keep the Chinese sentence as the source. The short bind_tr label must not
+        # replace this longer status on the next language switch.
+        self.ai_gpu_chk.setProperty("_ls_tr_text", "")
+        chk_text = tr_key_lang(gpu_key, "zh", **gpu_fmt)
         self.ai_gpu_chk.setProperty("_ls_orig_text", chk_text)
         translated = translate_text(chk_text, get_current_language())
         self.ai_gpu_chk.setToolTip(translated)
@@ -3149,7 +3332,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         formatted: list[tuple[int, str]] = [
             (
                 int(it["bookmark_id"]),
-                f"{it['label']} (-{it['start_ago_sec']:.1f}s~-{it['end_ago_sec']:.1f}s, 长{it['duration_sec']:.1f}s)",
+                tr_key('main.340d29', v0=it['label'], v1=it['start_ago_sec'], v2=it['end_ago_sec'], v3=it['duration_sec']),
             )
             for it in items
         ]
@@ -3194,7 +3377,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     def _on_ab_export_clicked(self) -> None:
         file_path, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "导出 A/B 历史片段 WAV",
+            tr_key("main.export_a_b_excerpt_wav"),
             str(default_export_dir() / "ab_excerpt.wav"),
             "WAV Audio (*.wav)",
         )
@@ -3204,7 +3387,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
     def _on_import_audio_clicked(self) -> None:
         file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self,
-            "流式载入本地音频片段 (最多截取前 120s)",
+            tr_key("main.stream-load_local_audio_excerpt_first_120s_max"),
             "",
             "Audio Files (*.wav *.flac *.ogg *.aiff);;All Files (*)",
         )
@@ -3221,7 +3404,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         cur = self.source_combo.currentText().strip()
         if isinstance(data, dict) and data.get("kind") == "system_loopback":
             generic = translate_text(
-                "[兜底] 系统 WASAPI Loopback（会混入其他应用声音；设备名过长时末尾以「…」省略）",
+                tr_key("main.fallback_system_wasapi_loopback_may_capture_other_ap"),
                 lang,
             )
             dev_name = str(getattr(self, "_loopback_device_name", "") or "").strip()
@@ -3234,7 +3417,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         elif cur:
             tip = cur
         else:
-            tip = translate_text("AUDIO_IN // 选择要捕获的音频进程或系统环回", lang)
+            tip = translate_text(tr_key("main.audio_in_select_audio_process_or_system_loopback_to_"), lang)
         if self.source_combo.toolTip() != tip:
             self.source_combo.setToolTip(tip)
 
@@ -3243,11 +3426,11 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if not dev_name or not hasattr(self, "source_combo"):
             return
         generic_loop = translate_text(
-            "[兜底] 系统 WASAPI Loopback（会混入其他应用声音；设备名过长时末尾以「…」省略）",
+            tr_key("main.fallback_system_wasapi_loopback_may_capture_other_ap"),
             lang,
         )
         item_tip = f"{dev_name}\n{generic_loop}"
-        disp_loop = translate_text(f"[兜底] {dev_name}", lang)
+        disp_loop = translate_text(tr_key('main.a8578f', v0=dev_name), lang)
         for idx in range(self.source_combo.count()):
             data = self.source_combo.itemData(idx)
             if isinstance(data, dict) and data.get("kind") == "system_loopback":
@@ -3263,7 +3446,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         lang = get_current_language()
         self.source_combo.clear()
         for p in processes:
-            label = f"[进程] {p.name} (PID {p.pid}, RSS {p.rss_mb:.0f}MB)"
+            label = tr_key('main.359f84', v0=p.name, v1=p.pid, v2=p.rss_mb)
             self.source_combo.addItem(
                 label,
                 {"kind": "process", "pid": p.pid, "name": p.name},
@@ -3271,10 +3454,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.source_combo.setItemData(self.source_combo.count() - 1, label, QtCore.Qt.ItemDataRole.ToolTipRole)
         dev_name = str(getattr(self, "_loopback_device_name", "") or "").strip()
         if dev_name:
-            loop_label = translate_text(f"[兜底] {dev_name}", lang)
-            loop_tip = f"{dev_name}\n{translate_text('[兜底] 系统 WASAPI Loopback（会混入其他应用声音；设备名过长时末尾以「…」省略）', lang)}"
+            loop_label = translate_text(tr_key('main.a8578f', v0=dev_name), lang)
+            loop_tip = f"{dev_name}\n{translate_text(tr_key('main.fallback_system_wasapi_loopback_may_capture_other_ap'), lang)}"
         else:
-            loop_label = "[兜底] 系统 WASAPI Loopback (会混入其他应用声音)"
+            loop_label = tr_key("main.c4fe0d")
             loop_tip = translate_text(loop_label, lang)
         self.source_combo.addItem(
             loop_label,
@@ -3282,7 +3465,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         )
         self.source_combo.setItemData(self.source_combo.count() - 1, loop_tip, QtCore.Qt.ItemDataRole.ToolTipRole)
         if include_synthetic:
-            syn_label = "[测试信号] Synthetic Switching (440Hz/静音/659Hz)"
+            syn_label = tr_key("main.65a010")
             self.source_combo.addItem(
                 syn_label,
                 {"kind": "synthetic", "pattern": "switching"},
@@ -3358,7 +3541,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._last_capture_stats = stats
         self._render_capture_status_label()
         lang = get_current_language()
-        raw_cov = f"已缓冲: {ring_available_sec:.1f} / 120.0 s"
+        raw_cov = tr_key('main.a64a95', v0=ring_available_sec)
         cov_txt = translate_text(raw_cov, lang)
         if cov_txt != self._last_coverage_txt:
             self.history_coverage_lbl.setProperty("_ls_orig_text", raw_cov)
@@ -3445,7 +3628,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                         self._last_cpu_pct = max(0.0, min(100.0, raw_pct / float(n_cores)))
                         self._last_cpu_poll_ts = now_ts
                     except Exception:
-                        pass
+                        logger.debug("process CPU percent sample failed", exc_info=True)
                 cpu_val = self._last_cpu_pct
             self._acid_footer.set_telemetry(cpu_pct=cpu_val)
 
@@ -3454,7 +3637,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if hasattr(self, "freeze_screen_btn"):
             self.freeze_screen_btn.blockSignals(True)
             self.freeze_screen_btn.setChecked(self._freeze_screen)
-            orig_txt = "恢复画面" if self._freeze_screen else "冻结画面"
+            orig_txt = tr_key("main.resume_view") if self._freeze_screen else tr_key("main.freeze_view")
             set_i18n_text(self.freeze_screen_btn, orig_txt)
             if getattr(self, "_is_sec_icon_only", False):
                 self.freeze_screen_btn.setText("")
@@ -3526,24 +3709,24 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         if res.state == AIJobState.EMERGENCY_STOPPED and getattr(res, "stop_reason", None) in ("ram_guard", "vram_guard"):
             err_msg = res.error or ""
             self.show_banner_message(
-                f"🛑 内存护栏自动紧急停止 AI（{err_msg}）：子进程与临时输出已清理，关闭浏览器等占用内存的程序后重试。",
+                tr_key('main.b44e6a', v0=err_msg),
                 tone="warn",
             )
         if not self.isVisible() or self.isMinimized():
             try:
                 QtWidgets.QApplication.alert(self, 0)
             except Exception:
-                pass
+                logger.debug("QApplication alert failed", exc_info=True)
             if getattr(self, "_tray_icon", None) is not None:
                 try:
                     self._tray_icon.showMessage(
-                        "ListenScope AI 分轨",
-                        f"分轨任务已结束: {res.state.value}",
+                        tr_key("main.listenscope_ai_stems"),
+                        tr_key('main.e6f642', v0=res.state.value),
                         QtWidgets.QSystemTrayIcon.MessageIcon.Information,
                         4000,
                     )
                 except Exception:
-                    pass
+                    logger.debug("tray AI result notification failed", exc_info=True)
 
     def update_live_metrics(self, metrics: LiveSeparationMetrics) -> None:
         self.live_widget.update_metrics(metrics)
@@ -3570,6 +3753,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             auto_check_updates=self.auto_check_updates,
             include_prerelease_updates=self.include_prerelease_updates,
             update_mirror_prefix=self.update_mirror_prefix,
+            shortcut_bindings=self._shortcut_binding_overrides,
             acid_variant=self._acid_variant or "",
             parent=self,
         )
@@ -3600,6 +3784,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         try:
             accepted = dlg.exec() == QtWidgets.QDialog.DialogCode.Accepted
             if accepted:
+                shortcuts_changed = dlg.updated_shortcut_bindings != self._shortcut_binding_overrides
+                if shortcuts_changed:
+                    self.apply_shortcut_bindings(dlg.updated_shortcut_bindings)
+                    self.shortcut_bindings_changed.emit()
                 close_behavior_changed = dlg.updated_close_behavior != self.close_behavior
                 if close_behavior_changed:
                     self.close_behavior = dlg.updated_close_behavior
