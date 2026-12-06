@@ -2,6 +2,33 @@
 
 记录多 AI 协同的验证、修改、复审过程、建议采纳情况、测试结果与下轮调度调整（仅保留脱敏工程结论，不含凭据与会话标识）。
 
+## 2026-12-03｜Issue #88 P3 算法（音分 / 转调 HMM / diatonic 轮廓）
+
+- **任务范围**：GitHub Issue #88——全局调律音分估计、chroma 滤波器组偏移、24 态转调 HMM 分段、`"diatonic"` 轮廓与回归测试；未改 `tests/bench/*`。
+- **模型 ID**：`composer-2.5`
+- **测试结果（Linux offscreen）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg4_key_tune.py tests/test_key_detection_accuracy.py tests/test_phase3_analysis.py::test_krumhansl_schmuckler_key_detection_and_modulation` → **11 passed**
+- **Windows 目标机**：未验证（仅 Linux/offscreen）。
+- **备注**：`KeyDetector.estimate()` 保留原相关性胜者与既有 `modulation_hint` 半窗逻辑；HMM 分段供 `track_key_modulations` 与新增单测使用。
+
+## 2026-12-03｜Issue #89 Phase 3 可选深度后端（拒绝集成）
+
+- **模型**：`composer-2.5`
+- **任务范围**：评估并登记 madmom、CREPE、BeatNet 的拒绝原因；worker 预检；PROVENANCE/HANDOFF 结论；不添加新依赖或权重。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_alg5_deep_backends.py`（见当轮 pytest 汇总行）。
+- **未验证**：Windows 11 + RTX 5060 Ti GPU/音频真机。
+- **建议采纳**：Issue #89 以书面结论结案（不集成）；Demucs/MDX 既有 `model_id` 行为不变。
+
+## 2026-12-03｜Issue #74 P3-ARCH-4（线程生命周期 + 磁盘 janitor）
+
+- **模型**：`composer-2.5`（Cloud Agent）
+- **任务**：Issue #74 — `BackgroundThreadLifecycle`、`StorageJanitor`、worker/loopback/live feed 接入、CI `arch4-gates`、测试与文档。
+- **测试结果（Linux/offscreen）**：
+  - 全量 `python -m pytest -q --tb=line -m "not perf"`：**478 passed**，12 skipped。
+  - `test_w1_system_loopback_follows_default_device_change_without_stream_error` 曾因 `_capture_loop` 定义被拆行而失败，签名改回单行后复测通过。
+  - `test_benchmark_cancel_event_and_chunk_stem_alignment` 在本机失败：隔离子进程 `PYTHONNOUSERSITE=1`，scipy 只装在用户目录。CI 安装 `requirements-core.txt` 后应可导入。
+- **审阅**：主代理复核了 per-run stop event 绑定，以及性能日志不删除最新一天的文件。未记录 token 用量。Windows 线程与磁盘清扫未在目标机验证。
+
 ## 2026-11-22｜Issue #31 Phase 1（验证 → 修改 → 复审）
 
 - **任务范围**：Issue #31 全部 30 条（引擎/打包 7 条、算法 7 条、UI/i18n 16 条）。
@@ -68,6 +95,30 @@
 - **下轮调度调整**：
   - Phase 2 全部云端开发与复审收官，暂停推进 Phase 3，转入目标机 Windows 11 统一实测 [WINDOWS_RETEST.md](review/WINDOWS_RETEST.md)。
 
+## 2026-12-03｜Issue #75 P3-I18N 第三批（主窗口、设置、混音器）
+
+- **任务范围**：`ui/main_window.py`、`ui/settings_dialog.py`、`ui/mixer_widget.py` 改为 `bind_tr` / `tr_key`。新增 `core/i18n_named_keys_batch3.py`（465 条）。
+- **模型**：`composer-2.5`
+- **复审**：界面若在日文状态下创建，再切到英文，一次取词的标签会留着日文。给渲染结果记下键，语言切换时能找回。GPU 勾选和频谱帮助标题改回以中文原文为源。
+- **测试结果（Linux/offscreen）**：键表门禁、f6 漏译、主窗口英文/韩文漏译、设置对话框，**18 passed**。
+- **Windows 目标机**：未验证。
+
+## 2026-12-03｜Issue #75 P3-I18N 第二批 UI（`bind_tr` / `tr_key`）
+
+- **任务范围**：Issue #75 第二批：`ui/spectrum_widget.py`、`ui/chroma_widget.py`、`ui/resource_widget.py` 迁移至 `bind_tr`（静态）+ `tr_key`（动态刷新）；新增 `core/i18n_named_keys_batch2.py`（**194** 条）；合并至 `_NAMED_TR_KEYS`；扩展 `tests/test_p3_i18n_tr_keys.py` AST 覆盖；`test_review_phase2g` 跳过 batch2 数据文件。
+- **模型**：`composer-2.5`
+- **测试结果（Linux/offscreen）**：上述测试加上主窗口英文/韩文漏译检查 → **16 passed**。
+- **复审**：补上缺失的 `chroma.sep.mid`；改掉英文被抽空的低内存提示，以及几条日文仍是中文的句子。色度动态标签重新经过 `translate_text`，否则分析器给出的中文关系说明会在英文界面漏出。
+- **Windows 目标机**：未验证。
+
+## 2026-12-03｜Issue #75 P3-I18N 第一批（`tr_key` / `tr_status`）
+
+- **任务范围**：Issue #75 第一批：`main.py` 横幅/状态文案与 `ui/chord_practice.py` 迁移至 `tr_key()`；新增 `tr_status()` 与 `core/i18n_named_keys_batch1.py`（251 条四语文案）。
+- **模型**：`composer-2.5`
+- **测试结果（Linux/offscreen）**：`tests/test_p3_i18n_tr_keys.py` + `test_g1_ast_static_chinese_strings_covered_by_i18n` + `test_f6_no_chinese_leak_in_en_ja_ko` → **7 passed**。
+- **复审**：`main.py` 调用了 `tr_key` 但没有导入，练习预览关闭时 `NameError`。已补 `from core.i18n import tr_key`。补测后 `tests/test_chord_practice.py`、练习对话框和英文/韩文漏译检查 **13 passed**。
+- **Windows 目标机**：未验证。
+
 ## 2026-11-23｜Issue #40 Phase 2D Windows 实测回归修复（Round 1 W1–W9 → Round 2 W10–W15）
 
 - **任务范围**：Issue #40 共 15 项（Round 1 `W1–W9` + Round 2 真实 QQ 音乐/高 DPI 实测追加的 `W10–W15` 与降级更新后的 `W2` 关闭按钮行为），合并于 `main` @ `8285509`（PR #41）。
@@ -102,3 +153,143 @@
   - 另一条失败仍是 `test_benchmark_cancel_event_and_chunk_stem_alignment` 的隔离子进程缺少 `scipy`，本提交未改该路径。
 - **下轮调度调整**：
   - #84 交给审阅。不要和 #77 的快捷键分支同时改 `main.py` / `settings_store.py`。下一项仍选没有人占用的低优先级 Issue。
+
+## 2026-12-03｜Issue #81 P3-UX-5 和弦跑道（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #81。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：时间轴修正、调性锁定、跑道、轨迹导出。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对修正进 MIDI 导出、截图含当前/下一和弦和指法。证据提交 `fd703c2dab49af16b11f1c190a895ae8c5453adc`。
+- **建议采纳与误报**：未再退回。下一和弦靠字号区分，没有单独降透明度。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_ux5_chord_runway.py` 与 `test_g1`：`7 passed in 1.31s`。
+- **下轮调度调整**：本分支改 `main.py`、`ui/chroma_widget.py`、`ui/mixer_widget.py`、`core/settings_store.py`。
+
+## 2026-12-03｜Issue #80 P3-UX-4 钢琴键盘与 MIDI 对数频谱（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #80。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：钢琴键、选区平均谱、MIDI 对数刻度、本地正弦试听。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对截图和测试，未再改功能代码。证据提交 `0d1da8122c6c6fc00d260851c5657b47930a5f40`。
+- **建议采纳与误报**：截图能看到钢琴键和「MIDI 等距」。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_ux4_piano_spectrum.py` 与 `test_g1`：`9 passed, 1 warning in 1.40s`。未重跑全量。
+- **下轮调度调整**：本分支改 `main.py`、`ui/spectrum_widget.py`、`core/settings_store.py`，和 #121/#122/#125 合并时会冲突。
+
+## 2026-12-03｜Issue #78 P3-UX-2 A/B 微调与连续变速（实现 → 复审 → 与 #121 语义集成）
+
+- **任务范围**：GitHub Issue #78；合并 `main` @ `9fea5ff` 后将 `#124` 的播放头设点（`[`/`]`）、按步长微调（`Alt+方向键`/`Shift+Alt+方向键`）、连续变速（`-`/`=`、`Ctrl+-`/`Ctrl+=`、`0`）完整接入 `#121` 的 `core/shortcut_bindings.py` 与设置页自定义快捷键体系。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：0.25x–1.5x 滑块、三档微调、`[`/`]` 播放中设点、Shift 吸附。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。证据提交 `9c369a8656630cceefe35fa3399abdf8acd81fcf`。
+- **建议采纳与误报**：
+  - 采纳：Shift 拖动 A 边界用了未定义的 `start_ago`；有起音时忽略更近的拍点；截图只有状态栏。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux2_ab_speed.py`、`tests/test_p3_5_ab_absolute_frame_lock.py`、`tests/test_p3_ux1_shortcuts.py` 均通过（含设置页重绑定 `[`/`]`、`Alt+Right`、`Ctrl+-`/`Ctrl+=` 验收用例）。未做 Windows 声卡验证。
+
+## 2026-12-03｜Issue #77 P3-UX-1 可自定义快捷键（实现 → 复审 → 返修）
+
+- **任务范围**：只做 GitHub Issue #77。未改其他未结 Issue。开始时远程只有 `main` 与 Dependabot 分支，没有其他云端代理在改这些 Issue。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：在 `cursor/p3-ux-1-shortcuts-8c27` 实现设置页快捷键编辑、`1`–`9` 书签跳转、`F1`、`Ctrl+/` 速查、`F11` 全屏，以及可选字段 `shortcut_bindings`（`schema_version` 保持 2）。工具未回报用量或 Composer 耗时。
+  - **复审者（Grok 4.7）**：未直接改功能代码。复审后退回两轮，Composer 按意见修改。证据提交 `e7bc31f53c0a3ee2149ebebedc823875d7bd431f`。
+- **建议采纳与误报**：
+  - 采纳：暗色截图实际仍是浅色；冲突文案未走 `translate_text`；冲突测试写成了“冲突会被保存”；`resolve_binding_overrides` 把所有默认键都占住，导致对调按键被静默丢掉。
+  - `FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_ux1_shortcuts.py`：`12 passed`。
+  - 截图像素：浅色 `(200,300)=(238,242,246)`，暗色 `(200,300)=(11,13,15)`。
+- **合并集成说明**：同步合并 `main` @ `8cbd673` 时，将设置页「快捷键」分类与控件/提示接入四语命名键体系，并补充清理路径注释。
+
+## 2026-12-03｜Issue #90 Phase vocoder（许可证审查 + 实现）
+
+- **任务范围**：GitHub Issue #90 — 不变调变速的 phase vocoder 路径；明确拒绝 Rubber Band（GPL）。
+- **模型**：`composer-2.5`（Cursor Cloud Agent）。
+- **结论采纳**：
+  - 不引入 `rubberband` / Rubber Band 二进制；自研 NumPy identity phase-locked vocoder（[`audio/phase_vocoder.py`](../audio/phase_vocoder.py)）。
+  - 默认回放仍 WSOLA（[`audio/time_stretch.py`](../audio/time_stretch.py)）。
+- **测试结果（Linux/offscreen）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg6_phase_vocoder.py` → **6 passed**（约 3.3 s）。
+  - Windows 音频 / exe：**未**验证。
+- **settings schema**：仍为 **2**；无新增 UI 字符串。
+
+## 2026-12-03｜Issue #85 P3-ALG-1 节拍跟踪（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #85 的实时 `analysis/tempo.py` 路径。离线 `stem_analyzer` 的 ACF 估计没有换。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：onset 包络上的 DP 节拍路径，并在 T 与 2T 间选择。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：重跑了新测试和既有 120/140/174 BPM 用例，8 passed。没有亲自重跑 A-BENCH；Composer 报告 `rt_tempo` acc1/acc2 仍是 90.91%，且未改 `tests/bench/`。证据提交 `1e9129822fb24c78bd04116bbbfbf1e65c3f5712`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`8 passed in 0.71s`。未做 Windows/GPU 实测。
+
+## 2026-12-03｜Issue #86 P3-ALG-2 和弦 HMM / Viterbi
+
+- **任务范围**：替代 `ChordDetector` chroma EMA 为 6 帧因果 Viterbi；节拍同步 `beat_synchronous_chroma`；`tests/test_p3_alg2_chord_hmm.py`。
+- **模型**：`composer-2.5`（Cloud Agent）。
+- **测试结果（Linux/offscreen）**：`15 passed in 2.97s`（`tests/test_p3_alg2_chord_hmm.py`、`tests/test_key_detection_accuracy.py`、`tests/test_phase3_analysis.py`、`tests/test_audit4_regressions.py::test_dsp_and_stem_analyzers_handle_nan_inf_and_extreme_values`）。**Windows 目标机未验证。**
+
+## 2026-12-03｜Issue #87 Phase 3 pYIN 离线贝斯（A-ALG3）
+
+- **模型**：`composer-2.5`（云端 Cloud Agent，无 token 用量回报）。
+- **任务范围**：在 `analysis/yin.py` 抽出共享 CMNDF；保持 `yin_frame_f0` 单阈值 `0.18` 与八度 guard 不变；新增多阈值 Beta 加权观测与 Viterbi 平滑；`analyze_bass_stem` 在既有 3 帧中值前接入 pYIN，并在与高置信单帧 YIN 冲突时回退 legacy 决策。
+- **测试结果（Linux/offscreen，未做 Windows/GPU 真机验证）**：
+  - `QT_QPA_PLATFORM=offscreen python3 -m pytest -q --tb=short tests/test_p3_alg3_pyin.py tests/test_review_phase2b.py::test_al4_bass_median_filter_does_not_average_two_neighbors_to_1_5f tests/test_review_phase2d.py::test_w12_polyphonic_mix_falls_back_to_lowpass_bass_pitch_or_poly_notice tests/test_turnkey_cubase_bass_theme.py::test_bass_yin_accuracy_octave_guard_modulation_and_mixer_display tests/test_phase3_analysis.py`：**13 passed in 2.99s**。
+- **审阅复跑**：同一组再加上 `test_review_phase2b.py -k "bass or pitch or yin"`，**15 passed**。未记录 token 用量。
+
+## 2026-12-03｜Issue #75 第三批 shell i18n（`composer-2.5`）
+
+- **任务范围**：GitHub Issue #75 batch 3 — `ui/main_window.py`、`ui/settings_dialog.py`、`ui/mixer_widget.py`；`core/i18n_named_keys_batch3.py`（464 键）合并 `core/i18n.py`；`bind_tab` / `bind_combo_item` / `bind_header` / `HelpBadge` 键模式；`tests/test_p3_i18n_tr_keys.py` 扩展 AST 覆盖三文件；`test_review_phase2g` 跳过 batch3 数据文件。
+- **模型**：`composer-2.5`（Cursor Cloud Agent，本会话）。
+- **测试结果（Linux `QT_QPA_PLATFORM=offscreen`）**：
+  - `tests/test_p3_i18n_tr_keys.py` + `test_g1_ast_static_chinese_strings_covered_by_i18n` + `test_f6_no_chinese_leak_in_en_ja_ko` → **15 passed, 0 failed**。
+  - `test_mixer_ms_alignment_help_mode_toggle_theme_dialog_and_zero_i18n_leaks` → **failed**（`en` 模式下全应用树仍检出大量日文 Help/标签残留；含 batch1/2 已迁 widget，需语言切换全树刷新或单独 Issue）。
+- **目标机**：Windows 11 音频/GPU/exe **未验证**。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 AI 模块静默异常（实现 → 复审）
+
+- **任务范围**：只做 `ai/job_manager.py`、`ai/worker.py`、`ai/resource_guard.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：18 处清理类保留 pass，10 处改为 `logger.debug(..., exc_info=True)`。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对清理注释和日志没有改控制流。证据提交 `3a37909d980841cf0a48ae89183816c1fd23abce`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_ai_exceptions.py`：`6 passed in 0.03s`。
+- **下轮调度调整**：#71 其余模块（主窗口、分轨、音频）还要单独 PR。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 音频与分轨静默异常（实现 → 复审）
+
+- **任务范围**：`streaming/live_separator.py`、`streaming/benchmark.py`、`audio/playback.py`、`audio/system_loopback.py`、`audio/process_loopback.py`、`core/logging.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：清理类保留 pass，其余改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：把测试里 `core/logging.py` 改成按文件名 `logging.py` 断言，否则 `exc_info=True` 会被跳过。证据提交 `c40fc182d31c8c3796a4566e910281bcbeba0b07`。
+- **建议采纳与误报**：测试文件名写错会漏检日志，已改。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`11 passed, 1 skipped in 0.06s`。跳过的是 `playback.py`，该文件这一轮全是清理类。
+- **下轮调度调整**：#71 还剩 `ui/main_window.py`、`main.py`、`ui/acid_style.py` 等。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 界面入口静默异常（实现 → 复审）
+
+- **任务范围**：`ui/main_window.py`、`main.py`、`ui/acid_style.py`。不是整份 #71。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：清理类保留 pass，其余改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对 acid 样式和主窗口没有改控制流。证据见本分支功能提交。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_ui_exceptions.py`：`6 passed in 0.11s`。
+- **下轮调度调整**：#71 还剩零散模块（core、separation、scripts）。
+
+## 2026-12-03｜Issue #71 P3-ARCH-1 其余模块静默异常（实现 → 复审）
+
+- **任务范围**：不在 #129/#130/#131 里的产品代码。不含 tests。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：15 处清理保留，26 处改为 debug 日志。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：确认 `core/version.py` 失败后仍回退版本号；PyInstaller spec 的收集失败只记日志。证据提交 `d4ca026306215eeb6258fdabd8831804f4341293`。
+- **建议采纳与误报**：未再退回。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_arch1_rest_exceptions.py`：`36 passed in 0.39s`。
+- **下轮调度调整**：#71 的四块合进 main 后，产品代码里的 pass-only `except Exception` 应只剩注明清理的。再做下一条独立 issue。
+
+## 2026-12-03｜Issue #72 P3-ARCH-2（拆分超大类与超长函数）
+
+- **任务范围**：Issue #72 — 从控制层/UI 拆出 Qt-free 服务、`_build_*` 区块方法与 QSS 分段；保持 settings schema、内存阈值、单 Worker 与手动「换歌重置」行为不变；并按核对意见移除 `_on_start_ai_separation` 中重复的 `can_start_ai_job` 前置检查，恢复 `submit_job()` 作为唯一资源准入判断源头。
+- **模型**：`composer-2.5`
+- **建议采纳**：按计划拆分 `export_service` / `track_monitor_service` / `ai_job_orchestrator`；`_acid_controls_qss` 三段拼接后 offscreen 对照原 QSS 长度一致。
+- **测试结果（Linux/offscreen）**：
+  - `tests/test_p3_arch2_services.py` + 指定 theme/UX 用例验证通过；
+  - **未在 Windows 11 目标机验证本拆分。**
+- **下轮**：目标机复测 SMTC 曲目监测与 AI 分轨拒批文案；全量 pytest 视 CI 调度。

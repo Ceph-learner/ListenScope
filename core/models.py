@@ -193,6 +193,7 @@ class KeyEstimate:
     relation_note: str = ""
     key_signature_note: str = "注意：调性中心(Key)与调号(Key Signature)不同，关系大小调/调式混合可能共享调号"
     modulation_hint: bool = False
+    tuning_cents: float = 0.0
 
 
 @dataclass
@@ -201,6 +202,7 @@ class TempoEstimate:
     stability: str  # High, Medium, Low, Unknown
     confidence_score: float
     alt_bpm: Optional[float] = None
+    downbeat_offset_sec: float | None = None
 
 
 @dataclass

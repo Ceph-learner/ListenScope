@@ -24,7 +24,7 @@ from analysis.chord_practice import (
 from analysis.chords import transpose_chord_symbol, transpose_key_label
 from audio.drum_preview import DrumPreviewPlayer
 from core.appearance import Appearance
-from core.i18n import get_current_language, set_i18n_text, translate_widget_tree
+from core.i18n import get_current_language, set_i18n_text, tr_key, tr_status, translate_widget_tree
 from core.models import KeyEstimate
 from core.paths import default_export_dir
 from ui.acid_style import FramelessDialogChrome, TelemetryHeader, acid_stylesheet, get_acid_palette
@@ -62,7 +62,7 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         frameless: Optional[bool] = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("练习和弦 // CHORD PRACTICE")
+        self.setWindowTitle(tr_key('chord_practice.L65'))
         self.resize(760, 530)
         self.setMinimumSize(640, 440)
         parent_app: Optional[Appearance] = None
@@ -128,7 +128,7 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         capo_badge = f"CAPO // {self._transpose:+d} ST" if self._transpose else "CONCERT // PITCH"
         self._snap_header = TelemetryHeader(
             "CHORD PRACTICE // SNAPSHOT",
-            "原曲快照参考",
+            tr_key('chord_practice.L131'),
             badge_text=capo_badge,
         )
         self._chrome = FramelessDialogChrome(self, self._shell_frame, self._snap_header, resizable=True)
@@ -147,37 +147,40 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         self._snap_header.add_right_widget(snap_note)
         self._snap_header.add_right_widget(
             HelpBadge(
-                "原曲快照参考 (SNAPSHOT_ONLY) 与和弦练习怎么用？",
-                "• <b>什么是原曲快照 (SNAPSHOT_ONLY)</b>：打开本窗口时，系统会将刚才实时识别到的「原曲调性」、「检测 BPM」与「最近和弦走向」冻结在此卡片中，防止后台播放切歌或杂音打乱你的练习界面。<br/>"
-                "• <b>4 步跟练用法</b>：<br/>"
-                "  1. <b>确认练习调</b>：若原曲调性稳定会自动预选；若开启了 Capo 变调夹，会智能换算为你的乐器指型调。<br/>"
-                "  2. <b>看懂「最近和弦匹配 (N 步)」</b>：下表第三列显示该经典套路与原曲最近和弦连续吻合的步数（例如 <code>3 步</code> 代表该套路前 3 个和弦与原曲刚才弹奏的完全一致；<code>通用练习</code> 代表该调下的经典常用走向）。<br/>"
-                "  3. <b>本地试听进行</b>：点选任意一行，设置舒适的练习 BPM，点击「试听进行」即可在本地合成钢琴/电钢柱式和弦跟弹。<br/>"
-                "  4. <b>导出 Cubase 标准 MIDI</b>：点击「导出进行 MIDI」可将真实发声和弦导出为 <code>.mid</code> 文件拖入宿主编曲。",
+                tr_key("chord_practice.help.snapshot_title"),
+                tr_key("chord_practice.help.snapshot_body"),
             )
         )
         self._snap_header.add_right_widget(self._chrome.close_btn)
         snap_layout.addWidget(self._snap_header)
 
         key_text = (
-            f"{estimate.primary}（稳定度: {estimate.stability}）"
+            tr_key(
+                "chord_practice.key_with_stability",
+                v0=estimate.primary,
+                v1=tr_status(estimate.stability),
+            )
             if estimate is not None and estimate.primary not in ("", "Unknown", "Insufficient")
-            else "未检测到稳定调性"
+            else tr_key('chord_practice.L165')
         )
-        mod_text = " · [WARN] 检测到可能转调，建议对比原曲确认调性" if (estimate is not None and estimate.modulation_hint) else ""
+        mod_text = tr_key('chord_practice.L167') if (estimate is not None and estimate.modulation_hint) else ""
         det_bpm_text = (
-            f" · 检测速度: {float(detected_bpm):.1f} BPM"
+            tr_key('chord_practice.L169_j', v0=float(detected_bpm))
             if detected_bpm is not None and isfinite(float(detected_bpm)) and float(detected_bpm) > 0
             else ""
         )
-        self._snapshot_key_lbl = QtWidgets.QLabel(f"原曲检测调性: {key_text}{det_bpm_text}{mod_text}")
+        self._snapshot_key_lbl = QtWidgets.QLabel(
+            tr_key("chord_practice.snapshot_key_heading", v0=key_text, v1=det_bpm_text, v2=mod_text)
+        )
         self._snapshot_key_lbl.setObjectName("practiceMeta")
         self._snapshot_key_lbl.setWordWrap(True)
         snap_layout.addWidget(self._snapshot_key_lbl)
 
         recent_text = " → ".join(self._raw_recent[-8:]) if self._raw_recent else "-"
-        capo_text = f" · 移调/Capo: {self._transpose:+d} 半音" if self._transpose else ""
-        self._snapshot_chords_lbl = QtWidgets.QLabel(f"最近识别实音: {recent_text}{capo_text}")
+        capo_text = (
+            tr_key("chord_practice.capo_offset", v0=self._transpose) if self._transpose else ""
+        )
+        self._snapshot_chords_lbl = QtWidgets.QLabel(tr_key('chord_practice.L180_j', v0=recent_text, v1=capo_text))
         self._snapshot_chords_lbl.setObjectName("chromaCaption")
         self._snapshot_chords_lbl.setWordWrap(True)
         snap_layout.addWidget(self._snapshot_chords_lbl)
@@ -186,20 +189,23 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         # Zone 2: Practice key, tempo, status & progressions table
         controls = QtWidgets.QHBoxLayout()
         controls.setSpacing(8)
-        key_lbl = QtWidgets.QLabel("练习调")
+        key_lbl = QtWidgets.QLabel(tr_key('chord_practice.L189'))
         self._key = QtWidgets.QComboBox()
         self._key.setMinimumWidth(155)
-        self._key.addItem("请选择大调或小调", None)
+        self._key.addItem(tr_key('chord_practice.L192'), None)
         for key in PRACTICE_KEYS:
-            self._key.addItem(key.replace(" major", " 大调").replace(" minor", " 小调"), key)
-        self._key.setAccessibleName("练习调")
+            label = key.replace(" major", tr_key("chord_practice.suffix_major")).replace(
+                " minor", tr_key("chord_practice.suffix_minor")
+            )
+            self._key.addItem(label, key)
+        self._key.setAccessibleName(tr_key('chord_practice.L195'))
         key_lbl.setBuddy(self._key)
         key_help = HelpBadge(
-            "练习调与指型口径",
-            "若启用了移调/Capo，这里选择吉他手眼中的指型调；下表自动展示对应指型和弦，试听与 MIDI 导出会自动换算回真实发声音高。",
+            tr_key("chord_practice.help.key_title"),
+            tr_key("chord_practice.help.key_body"),
         )
 
-        bpm_lbl = QtWidgets.QLabel("速度")
+        bpm_lbl = QtWidgets.QLabel(tr_key('chord_practice.L202'))
         self._bpm = QtWidgets.QDoubleSpinBox()
         self._bpm.setRange(30.0, 240.0)
         self._bpm.setDecimals(1)
@@ -208,12 +214,11 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         init_bpm = float(bpm) if isfinite(float(bpm)) else DEFAULT_PRACTICE_BPM
         self._bpm.setValue(max(30.0, min(240.0, init_bpm)))
         self._bpm.setMinimumWidth(112)
-        self._bpm.setAccessibleName("练习速度 BPM")
+        self._bpm.setAccessibleName(tr_key('chord_practice.L211'))
         bpm_lbl.setBuddy(self._bpm)
         bpm_help = HelpBadge(
-            "练习速度与匹配步数说明",
-            "• <b>练习速度 (BPM)</b>：默认每个和弦占 4 拍（1 小节），调节 BPM 会实时改变本地试听与导出 MIDI 的快慢。<br/>"
-            "• <b>最近和弦匹配（N 步 / 通用练习）</b>：将原曲最近识别到的和弦序列与当前调的常用套路做前缀连续比对。匹配步数越高（如 <code>3 步</code>、<code>4 步</code>），说明原曲当前段落越可能采用了该和弦套路，系统会自动将其排在表格最上方！",
+            tr_key("chord_practice.help.bpm_title"),
+            tr_key("chord_practice.help.bpm_body"),
         )
 
         self._status = QtWidgets.QLabel()
@@ -231,11 +236,11 @@ class ChordPracticeDialog(QtWidgets.QDialog):
 
         self._results = QtWidgets.QTableWidget(0, 3)
         self._results.setObjectName("practiceTable")
-        self._results.setAccessibleName("和弦练习模板")
+        self._results.setAccessibleName(tr_key('chord_practice.L234'))
         self._results.setItemDelegate(_PracticeTableDelegate(self._results))
         self._results.setWordWrap(False)
-        chords_col_title = "和弦（指型）" if self._transpose else "和弦"
-        self._results.setHorizontalHeaderLabels(["罗马级数", chords_col_title, "最近和弦匹配"])
+        chords_col_title = tr_key('chord_practice.L237') if self._transpose else tr_key('chord_practice.L237')
+        self._results.setHorizontalHeaderLabels([tr_key('chord_practice.L238'), chords_col_title, tr_key('chord_practice.L238')])
         for col, align in (
             (0, QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter),
             (1, QtCore.Qt.AlignmentFlag.AlignLeft | QtCore.Qt.AlignmentFlag.AlignVCenter),
@@ -264,7 +269,7 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         self._convention_lbl.setWordWrap(True)
         root.addWidget(self._convention_lbl)
 
-        self._feedback_lbl = QtWidgets.QLabel("选中上方任意进行后，可试听或导出为标准 .mid 文件。")
+        self._feedback_lbl = QtWidgets.QLabel(tr_key('chord_practice.L267'))
         self._feedback_lbl.setObjectName("practiceFeedback")
         self._feedback_lbl.setProperty("tone", "info")
         self._feedback_lbl.setWordWrap(True)
@@ -272,20 +277,20 @@ class ChordPracticeDialog(QtWidgets.QDialog):
 
         footer = QtWidgets.QHBoxLayout()
         footer.setSpacing(8)
-        self._preview_btn = QtWidgets.QPushButton("试听进行")
+        self._preview_btn = QtWidgets.QPushButton(tr_key('chord_practice.L275'))
         self._preview_btn.setAutoDefault(False)
         self._preview_btn.clicked.connect(self._on_preview_clicked)
 
-        self._export_midi_btn = QtWidgets.QPushButton("导出进行 MIDI")
+        self._export_midi_btn = QtWidgets.QPushButton(tr_key('chord_practice.L279'))
         self._export_midi_btn.setObjectName("acidPrimaryBtn")
         self._export_midi_btn.setAutoDefault(False)
         self._export_midi_btn.clicked.connect(self._on_export_midi_clicked)
         midi_help = HelpBadge(
-            "Cubase 兼容标准 MIDI",
-            "导出 SMF Type-0 (480 PPQ) 标准 MIDI：第 0 tick 写入英文轨名、拍号、BPM、调号、Reset All CC(121=0) 与音色号，避免休止错位与音符挂起；默认保存在程序同级 exports 目录。",
+            tr_key("chord_practice.help.midi_title"),
+            tr_key("chord_practice.help.midi_body"),
         )
 
-        self._close_btn = QtWidgets.QPushButton("关闭")
+        self._close_btn = QtWidgets.QPushButton(tr_key('main.toggle.off_word'))
         self._close_btn.setAutoDefault(False)
         self._close_btn.clicked.connect(self.close)
 
@@ -345,8 +350,8 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         self.stop_preview()
         key = self._key.currentData()
         if key is None:
-            reason = "近期和弦不足" if self._insufficient_history else "检测调性尚不稳定"
-            self._status.setText(f"{reason}，请手动选择练习调。")
+            reason = tr_key('chord_practice.L348') if self._insufficient_history else tr_key('chord_practice.L348')
+            self._status.setText(tr_key('chord_practice.RJ354', v0=reason))
             self._items = []
             self._results.setRowCount(0)
             self._update_convention_label()
@@ -355,22 +360,22 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         items = recommend_progressions(key, self._recent)
         self._items = items
         if self._default_fallback_selected:
-            basis = "尚未检测到稳定调性，已默认载入 C 大调练习模板，可随时切换"
+            basis = tr_key('chord_practice.L358')
         elif self._estimated_key_selected:
             if self._estimate_low_or_mod:
-                basis = "按当前检测调预选（波动较大，可手动切换）"
+                basis = tr_key('chord_practice.L361')
             else:
-                basis = "按当前检测调预选，可切换"
+                basis = tr_key('chord_practice.L363')
         else:
-            basis = "手动选调"
+            basis = tr_key('chord_practice.L365')
         if self._transpose:
-            basis += f" · 当前指型偏移 {self._transpose:+d} 半音"
+            basis += tr_key('chord_practice.RJ372', v0=self._transpose)
         self._status.setText(basis)
 
         self._results.blockSignals(True)
         self._results.setRowCount(len(items))
         for row, item in enumerate(items):
-            match = f"{item.matched_steps} 步" if item.matched_steps else "通用练习"
+            match = tr_key('chord_practice.RJ378', v0=item.matched_steps) if item.matched_steps else tr_key('chord_practice.L373')
             for column, text in enumerate((" → ".join(item.degrees), " → ".join(item.chords), match)):
                 cell = QtWidgets.QTableWidgetItem(text)
                 if column == 2:
@@ -391,7 +396,7 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         self._preview_btn.setEnabled(has_selection)
         self._export_midi_btn.setEnabled(has_selection)
         if item is None:
-            self._convention_lbl.setText("请先在上方选择大调或小调练习模板，再试听进行或导出 MIDI。")
+            self._convention_lbl.setText(tr_key('chord_practice.L394'))
             return
 
         bpm = self.tempo_bpm()
@@ -399,12 +404,17 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         sounding = " → ".join(self.sounding_chords(item))
         if self._transpose:
             self._convention_lbl.setText(
-                f"口径：表中为指型 ({displayed})；试听与 MIDI 按实际发声音高输出 (实音 {sounding}) · "
-                f"{bpm:.1f} BPM · 每和弦 {DEFAULT_BEATS_PER_CHORD} 拍"
+                tr_key(
+                    "chord_practice.RJ407",
+                    v0=displayed,
+                    v1=sounding,
+                    v2=bpm,
+                    v3=DEFAULT_BEATS_PER_CHORD,
+                )
             )
         else:
             self._convention_lbl.setText(
-                f"试听与 MIDI 口径：{sounding}（实音，未移调） · {bpm:.1f} BPM · 每和弦 {DEFAULT_BEATS_PER_CHORD} 拍"
+                tr_key('chord_practice.RJ412', v0=sounding, v1=bpm, v2=DEFAULT_BEATS_PER_CHORD)
             )
 
     def _suggest_midi_filename(self, item: PracticeProgression) -> str:
@@ -429,12 +439,12 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         default_path = default_export_dir() / self._suggest_midi_filename(item)
         selected, _ = QtWidgets.QFileDialog.getSaveFileName(
             self,
-            "导出练习和弦 MIDI",
+            tr_key('chord_practice.L432'),
             str(default_path),
-            "MIDI 文件 (*.mid *.midi)",
+            tr_key('chord_practice.L434'),
         )
         if not selected:
-            self._set_feedback("已取消导出 MIDI。", "info")
+            self._set_feedback(tr_key('chord_practice.L437'), "info")
             return
         destination = Path(selected)
         if not destination.suffix:
@@ -448,17 +458,17 @@ class ChordPracticeDialog(QtWidgets.QDialog):
                 key_signature=sounding_key,
             )
         except (OSError, ValueError) as exc:
-            self._set_feedback(f"导出进行 MIDI 失败：{exc}", "error")
+            self._set_feedback(tr_key('chord_practice.RJ456', v0=exc), "error")
             return
         self._set_feedback(
-            f"已导出 {count} 个和弦（实音 {' → '.join(sounding)}，{bpm:.1f} BPM）至 {destination.name}。",
+            tr_key('chord_practice.RJ459', v0=count, v1=' → '.join(sounding), v2=bpm, v3=destination.name),
             "ok",
         )
 
     def _on_preview_clicked(self) -> None:
         if self._preview_playing:
             if self.stop_preview():
-                self._set_feedback("已停止试听进行。", "info")
+                self._set_feedback(tr_key('chord_practice.L461'), "info")
             return
         item = self.selected_progression()
         if item is None:
@@ -478,7 +488,7 @@ class ChordPracticeDialog(QtWidgets.QDialog):
                 beats_per_chord=DEFAULT_BEATS_PER_CHORD,
             )
         except ValueError as exc:
-            self._set_feedback(f"生成试听音频失败：{exc}", "error")
+            self._set_feedback(tr_key('chord_practice.RJ486', v0=exc), "error")
             return
         if not pcm.size:
             return
@@ -486,12 +496,12 @@ class ChordPracticeDialog(QtWidgets.QDialog):
             self._player.play(pcm)
         except Exception as exc:
             self.stop_preview()
-            self._set_feedback(f"无法打开试听设备：{exc}", "error")
+            self._set_feedback(tr_key('chord_practice.RJ494', v0=exc), "error")
             return
         self._preview_playing = True
-        self._preview_btn.setText("停止试听")
+        self._preview_btn.setText(tr_key('chord_practice.L492'))
         self._preview_timer.start()
-        self._set_feedback(f"正在试听：{' → '.join(sounding)}（{bpm:.1f} BPM，实音）", "ok")
+        self._set_feedback(tr_key('chord_practice.RJ499', v0=' → '.join(sounding), v1=bpm), "ok")
 
     def _on_preview_tick(self) -> None:
         if not self._preview_playing:
@@ -504,16 +514,16 @@ class ChordPracticeDialog(QtWidgets.QDialog):
         self._preview_timer.stop()
         was_playing = self._preview_playing
         self._preview_playing = False
-        self._preview_btn.setText("试听进行")
+        self._preview_btn.setText(tr_key('chord_practice.L507'))
         if was_playing:
-            self._set_feedback("试听结束。" if natural else "已停止试听进行。", "info")
+            self._set_feedback(tr_key('chord_practice.L509') if natural else tr_key('chord_practice.L509'), "info")
 
     def stop_preview(self) -> bool:
         self._preview_timer.stop()
         stopped = self._player.stop()
         was_playing = self._preview_playing
         self._preview_playing = False
-        self._preview_btn.setText("试听进行")
+        self._preview_btn.setText(tr_key('chord_practice.L516'))
         return bool(stopped or was_playing)
 
     def _on_dialog_finished(self, _result: int) -> None:

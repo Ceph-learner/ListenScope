@@ -89,7 +89,9 @@ def test_experimental_live_separator_bounded_drop_and_auto_stop_on_resource_warn
     ai_cfg = AIConfig(live_chunk_seconds=1.0, live_overlap_seconds=0.2, live_max_buffer_seconds=2.5)
     rb = FixedRingBuffer(aud_cfg)
     rm = ResourceManager(ResourceLimits())
-    rm.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    rm.set_simulation_overrides(
+        SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0)
+    )
 
     live = ExperimentalLiveSeparator(rb, rm, ai_config=ai_cfg, audio_config=aud_cfg)
     assert live.is_active is False  # Strictly disabled by default
@@ -269,7 +271,9 @@ def test_live_output_open_mutes_and_discards_if_capture_changes(live_output_ring
 
 def test_live_ignores_duplicate_results_and_drops_overlap_across_gap(live_output_ring, monkeypatch) -> None:
     live = live_output_ring
-    live.resource_manager.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+    live.resource_manager.set_simulation_overrides(
+        SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0)
+    )
     responses = Queue()
     for seq, sample in ((0, 0.125), (0, 0.25), (2, 0.375), (1, 0.5)):
         pcm = np.full((live._chunk_frames, 2), sample, dtype=np.float32)

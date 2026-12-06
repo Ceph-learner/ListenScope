@@ -565,12 +565,17 @@ def test_er_12_13_14_windows_font_assert_win11_wording_and_notices() -> None:
     script_src = (REPO_ROOT / "scripts" / "make_screenshots.py").read_text("utf-8")
     assert "QFontDatabase.families()" in script_src and "QT_QPA_FONTDIR" in script_src
 
-    for fn in ("docs/FAQ.md", "docs/FAQ.en.md", "ui/main_window.py"):
+    for fn in ("docs/FAQ.md", "docs/FAQ.en.md"):
         txt = (REPO_ROOT / fn).read_text("utf-8")
         assert "Windows 11" in txt and "20348" in txt
         assert "Windows 10 Build" not in txt
+    mw_txt = (REPO_ROOT / "ui" / "main_window.py").read_text("utf-8")
+    key_txt = (REPO_ROOT / "core" / "i18n_named_keys_batch3.py").read_text("utf-8")
+    assert "Windows 11" in mw_txt + key_txt and "20348" in key_txt
+    assert "Windows 10 Build" not in mw_txt and "Windows 10 Build" not in key_txt
     sd_txt = (REPO_ROOT / "ui" / "settings_dialog.py").read_text("utf-8")
-    assert "Windows 11" in sd_txt and "min_windows_build_for_process_loopback" in sd_txt
+    assert "min_windows_build_for_process_loopback" in sd_txt
+    assert "Windows 11" in sd_txt + key_txt
     assert "Windows 10/11" not in sd_txt
 
     notices = (REPO_ROOT / "THIRD_PARTY_NOTICES.md").read_text("utf-8")

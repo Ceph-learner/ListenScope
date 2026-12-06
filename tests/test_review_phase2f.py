@@ -735,10 +735,11 @@ def test_round5_launch_detached_retries_without_breakaway_on_winerror_5(monkeypa
 
 def test_round5_restart_application_keeps_window_and_skips_shutdown_on_failure(monkeypatch, tmp_path) -> None:
     import main as main_mod
-    from core.i18n import translate_text
+    from core.i18n import set_current_language, translate_text
 
     for lang in ("en", "ko", "ja"):
         assert translate_text("重启失败，请手动重新打开", lang) != "重启失败，请手动重新打开"
+    set_current_language("zh")
 
     called = {"shutdown": 0, "force_quit": 0, "banners": []}
 

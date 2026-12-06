@@ -33,6 +33,11 @@ _KEY_PROFILES: dict[str, tuple[np.ndarray, np.ndarray]] = {
         np.array([5.0, 2.0, 3.5, 2.0, 4.5, 4.0, 2.0, 4.5, 2.0, 3.5, 1.5, 4.0], dtype=np.float32),
         np.array([5.0, 2.0, 3.5, 4.5, 2.0, 4.0, 2.0, 4.5, 3.5, 2.0, 1.5, 4.0], dtype=np.float32),
     ),
+    # Original diatonic weights (tonic / mediant / dominant emphasized; chromatic degrees attenuated).
+    "diatonic": (
+        np.array([6.0, 1.0, 3.5, 1.0, 5.5, 3.5, 1.0, 6.0, 1.0, 3.5, 1.0, 3.0], dtype=np.float32),
+        np.array([6.0, 1.5, 3.5, 5.0, 1.0, 3.5, 1.0, 5.5, 4.0, 1.0, 4.0, 1.0], dtype=np.float32),
+    ),
 }
 
 _PROFILE_ALIASES: dict[str, str] = {
@@ -61,6 +66,22 @@ def _build_key_templates(profile: str = "shaath") -> tuple[list[str], np.ndarray
         names.append(f"{root} minor")
         rows.append(_zscore(np.roll(minor_prof, root_idx)))
     return names, np.stack(rows, axis=0)
+
+
+def _build_hmm_transition_log(num_states: int = 24) -> np.ndarray:
+    """24-state key HMM: stay (high), relative major/minor (medium), other keys (low)."""
+    trans = np.full((num_states, num_states), 0.0008, dtype=np.float64)
+    for s in range(num_states):
+        trans[s, s] = 0.90
+        root = s // 2
+        if s % 2 == 0:
+            rel = 2 * ((root + 9) % 12) + 1
+        else:
+            rel = 2 * ((root + 3) % 12)
+        trans[s, rel] = 0.07
+        trans[s, s ^ 1] = 0.02
+    trans /= np.sum(trans, axis=1, keepdims=True)
+    return np.log(trans)
 
 
 class KeyDetector:
@@ -177,6 +198,72 @@ class KeyDetector:
         margin = float(final_scores[best_idx] - final_scores[second_idx])
         return best_idx, second_idx, float(corrs[best_idx]), margin
 
+    def _observation_log_likelihoods(self, chroma_frames: np.ndarray) -> np.ndarray:
+        """Per-frame log emission vectors (T, 24) from template correlation on short windows."""
+        n = chroma_frames.shape[0]
+        win = max(3, min(9, n // 4 if n >= 8 else 3))
+        half = win // 2
+        out = np.zeros((n, 24), dtype=np.float64)
+        for t in range(n):
+            a = max(0, t - half)
+            b = min(n, t - half + win)
+            chunk = chroma_frames[a:b]
+            norms = np.linalg.norm(chunk, axis=1)
+            active = chunk[norms > 1e-5]
+            if active.shape[0] == 0:
+                out[t] = np.log(1.0 / 24.0)
+                continue
+            mean_chroma = np.mean(active, axis=0).astype(np.float32)
+            z = _zscore(mean_chroma)
+            corrs = (self._templates @ z) / 12.0
+            shifted = corrs - float(np.max(corrs))
+            exp_c = np.exp(shifted)
+            probs = exp_c / (float(np.sum(exp_c)) + 1e-12)
+            out[t] = np.log(np.maximum(probs, 1e-12))
+        return out
+
+    def track_key_modulations(
+        self,
+        chroma_frames: np.ndarray,
+    ) -> list[tuple[int, int, str]]:
+        """Viterbi key tracking over chroma frames; returns contiguous (start, end, key_name) segments."""
+        if chroma_frames.size == 0 or chroma_frames.ndim != 2 or chroma_frames.shape[1] != 12:
+            return []
+        clean = chroma_frames[np.all(np.isfinite(chroma_frames), axis=1)]
+        if clean.shape[0] < 2:
+            if clean.shape[0] == 1:
+                idx, _, _, _ = self._score_mean_chroma(clean)
+                return [(0, 1, self._names[idx])]
+            return []
+
+        log_trans = _build_hmm_transition_log(24)
+        log_emit = self._observation_log_likelihoods(clean)
+        n_states = 24
+        t_len = log_emit.shape[0]
+        log_delta = np.zeros((t_len, n_states), dtype=np.float64)
+        psi = np.zeros((t_len, n_states), dtype=np.int32)
+        log_delta[0] = log_emit[0] - np.log(n_states)
+        for t in range(1, t_len):
+            for s in range(n_states):
+                scores = log_delta[t - 1] + log_trans[:, s]
+                psi[t, s] = int(np.argmax(scores))
+                log_delta[t, s] = scores[psi[t, s]] + log_emit[t, s]
+        path = np.zeros(t_len, dtype=np.int32)
+        path[-1] = int(np.argmax(log_delta[-1]))
+        for t in range(t_len - 2, -1, -1):
+            path[t] = psi[t + 1, path[t + 1]]
+
+        segments: list[tuple[int, int, str]] = []
+        start = 0
+        cur = int(path[0])
+        for t in range(1, t_len):
+            if int(path[t]) != cur:
+                segments.append((start, t, self._names[cur]))
+                start = t
+                cur = int(path[t])
+        segments.append((start, t_len, self._names[cur]))
+        return segments
+
     def estimate(
         self,
         chroma_window: np.ndarray,
@@ -184,6 +271,7 @@ class KeyDetector:
         frame_weights: Optional[np.ndarray] = None,
         bass_window: Optional[np.ndarray] = None,
         bass_root_prior: Optional[np.ndarray] = None,
+        tuning_cents: float = 0.0,
     ) -> KeyEstimate:
         if chroma_window.size == 0 or chroma_window.ndim != 2 or chroma_window.shape[1] != 12:
             return KeyEstimate(
@@ -306,4 +394,5 @@ class KeyDetector:
             margin=margin,
             relation_note="；".join(relation_notes) if relation_notes else "调性中心稳定",
             modulation_hint=modulation,
+            tuning_cents=float(tuning_cents),
         )
