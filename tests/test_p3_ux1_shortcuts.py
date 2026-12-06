@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 from pathlib import Path
 
@@ -313,3 +314,106 @@ def test_apply_shortcut_bindings_drops_later_conflict(qapp: QtWidgets.QApplicati
     finally:
         mw.close()
         mw.deleteLater()
+
+
+def test_multiple_main_windows_share_single_text_input_guard_and_cleanup_on_close(
+    qapp: QtWidgets.QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from audio.playback import StemMixerEngine
+    from ui.main_window import ListenScopeMainWindow
+
+    for w in list(qapp.topLevelWidgets()):
+        if isinstance(w, ListenScopeMainWindow):
+            w.prepare_for_shutdown()
+            w.close()
+            w.deleteLater()
+    qapp.processEvents()
+    gc.collect()
+    qapp.processEvents()
+
+    orig_install = qapp.installEventFilter
+    orig_remove = qapp.removeEventFilter
+    install_calls: list[QtCore.QObject] = []
+    remove_calls: list[QtCore.QObject] = []
+    active_filters: list[QtCore.QObject] = []
+
+    def spy_install(obj: QtCore.QObject) -> None:
+        if type(obj).__name__ == "_TextInputGuard":
+            install_calls.append(obj)
+            active_filters.append(obj)
+        orig_install(obj)
+
+    def spy_remove(obj: QtCore.QObject) -> None:
+        if type(obj).__name__ == "_TextInputGuard":
+            remove_calls.append(obj)
+            while obj in active_filters:
+                active_filters.remove(obj)
+        orig_remove(obj)
+
+    monkeypatch.setattr(qapp, "installEventFilter", spy_install)
+    monkeypatch.setattr(qapp, "removeEventFilter", spy_remove)
+
+    windows: list[ListenScopeMainWindow] = []
+    try:
+        for _ in range(3):
+            mw = ListenScopeMainWindow(
+                hardware_report=probe_system(),
+                resource_limits=ResourceLimits(),
+                ai_config=AIConfig(),
+                mixer_engine=StemMixerEngine(),
+            )
+            windows.append(mw)
+            mw.show()
+        qapp.processEvents()
+
+        assert len(install_calls) == 1
+        assert len(active_filters) == 1
+        assert windows[0]._text_input_guard is windows[1]._text_input_guard is windows[2]._text_input_guard
+
+        windows[0].activateWindow()
+        qapp.processEvents()
+        windows[0].bookmark_label_edit.setFocus()
+        qapp.processEvents()
+        ev1 = QtGui.QKeyEvent(
+            QtCore.QEvent.Type.ShortcutOverride,
+            QtCore.Qt.Key.Key_1,
+            QtCore.Qt.KeyboardModifier.NoModifier,
+        )
+        ev1.setAccepted(False)
+        assert qapp.sendEvent(windows[0], ev1)
+        assert ev1.isAccepted()
+
+        for mw in windows[:2]:
+            mw.close()
+            mw.deleteLater()
+        qapp.processEvents()
+        assert len(active_filters) == 1
+        assert len(remove_calls) == 0
+
+        windows[2].activateWindow()
+        qapp.processEvents()
+        windows[2].bookmark_label_edit.setFocus()
+        qapp.processEvents()
+        ev2 = QtGui.QKeyEvent(
+            QtCore.QEvent.Type.ShortcutOverride,
+            QtCore.Qt.Key.Key_1,
+            QtCore.Qt.KeyboardModifier.NoModifier,
+        )
+        ev2.setAccepted(False)
+        assert qapp.sendEvent(windows[2], ev2)
+        assert ev2.isAccepted()
+
+        windows[2].close()
+        windows[2].deleteLater()
+        qapp.processEvents()
+        assert len(remove_calls) == 1
+        assert len(active_filters) == 0
+    finally:
+        for mw in windows:
+            mw.prepare_for_shutdown()
+            mw.close()
+            mw.deleteLater()
+        qapp.processEvents()
+        gc.collect()
+        qapp.processEvents()
