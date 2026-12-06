@@ -1,8 +1,12 @@
 # ListenScope 最近开发交接（HANDOFF）
 
 - **日期**：2026-12-03（Asia/Shanghai）
-- **当前分支与基线**：`cursor/p3-ux-2-ab-speed-8c27`（同步合并 `main` @ `9fea5ff`；Issue #78 A/B 连续变速与步长微调，语义接入 #77 快捷键体系）
+- **当前分支与基线**：`cursor/p3-ux-4-piano-spectrum-8c27`（同步合并 `main` @ `055c341`；Issue #80 钢琴键盘、选区平均谱与 MIDI 对数刻度）
 - **验证环境**：Linux + `QT_QPA_PLATFORM=offscreen` 与 GitHub Actions `windows-latest` offscreen CI（**非** Windows 11 RTX 5060 Ti 真机音频实测）
+
+## 本轮已完成内容（Issue #80，P3-UX-4）
+
+- **功能**：FFT 下方与色度图下方接入单行 `PianoSpectrumKeyboard`（按半音能量着色，点击播放本地正弦参考音）；时频图与总览 `LinearRegionItem` 联动驱动环形缓冲选区平均 FFT；新增可持久化设置项 `fft_freq_scale_mode`（`hz_log` / `midi_log`，保持 `schema_version` 2）及四语命名键接入。
 
 ## 本轮已完成内容（Issue #78，P3-UX-2）
 

@@ -581,4 +581,28 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
         'ko': '배속',
         'ja': '倍速',
     },
+    'spectrum.fft_scale.hz_log': {
+        'zh': 'Hz 对数',
+        'en': 'Hz log',
+        'ko': 'Hz 로그',
+        'ja': 'Hz 対数',
+    },
+    'spectrum.fft_scale.midi_log': {
+        'zh': 'MIDI 等距',
+        'en': 'MIDI equal',
+        'ko': 'MIDI 등간격',
+        'ja': 'MIDI 等間隔',
+    },
+    'spectrum.fft_scale_tip': {
+        'zh': 'FFT 横轴刻度：传统 Hz 对数或 MIDI 等距半音',
+        'en': 'FFT horizontal axis: classic log-Hz or equal-spaced MIDI semitones.',
+        'ko': 'FFT 가로축: 기존 Hz 로그 또는 MIDI 반음 등간격.',
+        'ja': 'FFT 横軸: 従来の Hz 対数または MIDI 半音等間隔。',
+    },
+    'spectrum.axis.freq_midi_equal': {
+        'zh': '频率 (MIDI 等距)',
+        'en': 'Frequency (MIDI equal)',
+        'ko': '주파수 (MIDI 등간격)',
+        'ja': '周波数 (MIDI 等間隔)',
+    },
 }

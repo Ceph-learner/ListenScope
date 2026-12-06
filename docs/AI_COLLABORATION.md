@@ -138,6 +138,16 @@
 - **下轮调度调整**：
   - 实机复测 `W1, W2, W3, W5, W11, W12, W13, W14` 通过后再关闭 #31/#32/#40 并进入 #37 发布准备；已在 #37 `R4-1` 备注同步修改 `pyproject.toml`、`scripts/installer.iss` 与 `core/version.py` 的 `_FALLBACK_BASE_VERSION` 为 `1.1.0`。
 
+## 2026-12-03｜Issue #80 P3-UX-4 钢琴键盘与 MIDI 对数频谱（实现 → 复审）
+
+- **任务范围**：只做 GitHub Issue #80。
+- **协同分工**：
+  - **修改者（Composer 2.5，模型 ID `composer-2.5`）**：钢琴键、选区平均谱、MIDI 对数刻度、本地正弦试听。工具未回报用量或耗时。
+  - **复审者（Grok 4.7）**：核对截图和测试，未再改功能代码。证据提交 `0d1da8122c6c6fc00d260851c5657b47930a5f40`。
+- **建议采纳与误报**：截图能看到钢琴键和「MIDI 等距」。`FALSE_POSITIVE`：0。
+- **测试结果（Linux/offscreen）**：`tests/test_p3_ux4_piano_spectrum.py` 与 `test_g1`：`9 passed, 1 warning in 1.40s`。未重跑全量。
+- **下轮调度调整**：本分支改 `main.py`、`ui/spectrum_widget.py`、`core/settings_store.py`，和 #121/#122/#125 合并时会冲突。
+
 ## 2026-12-03｜Issue #78 P3-UX-2 A/B 微调与连续变速（实现 → 复审 → 与 #121 语义集成）
 
 - **任务范围**：GitHub Issue #78；合并 `main` @ `9fea5ff` 后将 `#124` 的播放头设点（`[`/`]`）、按步长微调（`Alt+方向键`/`Shift+Alt+方向键`）、连续变速（`-`/`=`、`Ctrl+-`/`Ctrl+=`、`0`）完整接入 `#121` 的 `core/shortcut_bindings.py` 与设置页自定义快捷键体系。

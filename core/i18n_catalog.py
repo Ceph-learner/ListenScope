@@ -133,6 +133,28 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
     "最近时频图": {"en": "Recent Spectrogram", "ko": "최근 스펙트로그램", "ja": "直近スペクトログラム"},
     "时间 (s)": {"en": "Time (s)", "ko": "시간 (s)", "ja": "時間 (s)"},
     "频率 (Hz)": {"en": "Frequency (Hz)", "ko": "주파수 (Hz)", "ja": "周波数 (Hz)"},
+    "频率 (MIDI 等距)": {
+        "en": "Frequency (MIDI equal)",
+        "ko": "주파수 (MIDI 등간격)",
+        "ja": "周波数 (MIDI 等間隔)",
+    },
+    "Hz 对数": {"en": "Hz log", "ko": "Hz 로그", "ja": "Hz 対数"},
+    "MIDI 等距": {"en": "MIDI equal", "ko": "MIDI 등간격", "ja": "MIDI 等間隔"},
+    "FFT 横轴刻度：传统 Hz 对数或 MIDI 等距半音": {
+        "en": "FFT horizontal axis: classic log-Hz or equal-spaced MIDI semitones.",
+        "ko": "FFT 가로축: 기존 Hz 로그 또는 MIDI 반음 등간격.",
+        "ja": "FFT 横軸: 従来の Hz 対数または MIDI 半音等間隔。",
+    },
+    "频谱钢琴键盘": {
+        "en": "Spectrum piano keyboard",
+        "ko": "스펙트럼 피아노 건반",
+        "ja": "スペクトル ピアノ鍵盤",
+    },
+    "按当前频谱/色度能量高亮琴键；单击播放简短参考音。": {
+        "en": "Keys highlight from current spectrum/chroma energy; click for a short reference tone.",
+        "ko": "현재 스펙트럼/크로마 에너지로 건반을 강조합니다. 클릭하면 짧은 기준음이 재생됩니다.",
+        "ja": "現在のスペクトル/クロマエネルギーで鍵を強調します。クリックで短い基準音を再生します。",
+    },
     "平均电平 · RMS": {"en": "AVG LEVEL · RMS", "ko": "평균 레벨 · RMS", "ja": "平均レベル · RMS"},
     "峰值电平": {"en": "PEAK LEVEL", "ko": "피크 레벨", "ja": "ピークレベル"},
     "主音高": {"en": "MAIN PITCH", "ko": "기본 음고", "ja": "基本ピッチ"},

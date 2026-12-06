@@ -45,6 +45,7 @@ class PersistedSettings:
     update_mirror_prefix: str = ""
     skipped_update_version: str = ""
     last_update_check_ts: float = 0.0
+    fft_freq_scale_mode: str = "hz_log"
     shortcut_bindings: dict[str, str] = field(default_factory=dict)
 
 
@@ -209,6 +210,8 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
             last_update_check_ts = 0.0
     except Exception:
         last_update_check_ts = 0.0
+    raw_fft_scale = payload.get("fft_freq_scale_mode", "hz_log")
+    fft_freq_scale_mode = "midi_log" if str(raw_fft_scale).strip().lower() == "midi_log" else "hz_log"
     shortcut_bindings = sanitize_persisted_overrides(payload.get("shortcut_bindings"))
     return PersistedSettings(
         resource_limits=limits,
@@ -226,6 +229,7 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         update_mirror_prefix=update_mirror_prefix,
         skipped_update_version=skipped_update_version,
         last_update_check_ts=last_update_check_ts,
+        fft_freq_scale_mode=fft_freq_scale_mode,
         shortcut_bindings=shortcut_bindings,
         **practice,
     )
@@ -267,6 +271,11 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "update_mirror_prefix": str(getattr(settings, "update_mirror_prefix", "") or "").strip(),
         "skipped_update_version": str(getattr(settings, "skipped_update_version", "") or "").strip(),
         "last_update_check_ts": float(getattr(settings, "last_update_check_ts", 0.0) or 0.0),
+        "fft_freq_scale_mode": (
+            "midi_log"
+            if str(getattr(settings, "fft_freq_scale_mode", "hz_log") or "hz_log").strip().lower() == "midi_log"
+            else "hz_log"
+        ),
         **practice,
     }
     if shortcut_bindings:
