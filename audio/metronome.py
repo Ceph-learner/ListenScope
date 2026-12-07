@@ -106,6 +106,7 @@ class PracticeMetronome:
         self._count_in_beats_started: int = 0
         self._standalone_playing: bool = False
         self._stream: Any = None
+        self._last_output_error: Optional[str] = None
 
         # Pre-synthesized immutable clicks (~46 KB total)
         self._accent_click = _synthesize_click(
@@ -147,6 +148,11 @@ class PracticeMetronome:
     def volume(self) -> float:
         with self._lock:
             return self._volume
+
+    @property
+    def last_output_error(self) -> Optional[str]:
+        with self._lock:
+            return self._last_output_error
 
     @property
     def overlay_enabled(self) -> bool:
@@ -401,12 +407,14 @@ class PracticeMetronome:
         np.clip(pcm_block, -1.0, 1.0, out=pcm_block)
         return pcm_block
 
-    def start_standalone(self, *, open_audio_device: bool = True) -> None:
+    def start_standalone(self, *, open_audio_device: bool = True) -> bool:
         with self._lock:
+            self._last_output_error = None
             self._reset_phase_locked()
             self._standalone_playing = True
         if open_audio_device:
-            self._ensure_output_stream()
+            return self._ensure_output_stream()
+        return True
 
     def stop_standalone(self) -> None:
         self._closing.set()
@@ -414,16 +422,21 @@ class PracticeMetronome:
             self._standalone_playing = False
         self._close_output_stream()
 
-    def _ensure_output_stream(self) -> None:
+    def _ensure_output_stream(self) -> bool:
         with self._lock:
-            if self._stream is not None or not self._standalone_playing:
-                return
+            self._last_output_error = None
+            if self._stream is not None:
+                return True
+            if not self._standalone_playing:
+                return False
         try:
             import sounddevice as sd  # type: ignore[import-not-found]
-        except (ImportError, OSError):
+        except (ImportError, OSError) as exc:
+            logger.warning("Failed to import sounddevice for metronome: %s", exc)
             with self._lock:
                 self._standalone_playing = False
-            return
+                self._last_output_error = str(exc)
+            return False
 
         self._closing.clear()
 
@@ -456,8 +469,9 @@ class PracticeMetronome:
             if discard:
                 stream.stop()
                 stream.close()
+            return True
         except Exception as exc:
-            logger.warning("Metronome output stream unavailable (pull-only mode): %s", exc)
+            logger.warning("Metronome output stream unavailable: %s", exc)
             if stream is not None:
                 try:
                     stream.stop()
@@ -466,6 +480,9 @@ class PracticeMetronome:
                     pass  # intentional cleanup: stop/close metronome stream
             with self._lock:
                 self._stream = None
+                self._standalone_playing = False
+                self._last_output_error = str(exc)
+            return False
 
     def _close_output_stream(self) -> None:
         with self._lock:
