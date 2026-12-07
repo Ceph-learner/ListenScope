@@ -52,26 +52,30 @@
 
 | 模块 | 功能说明 |
 | :--- | :--- |
-| **实时捕获与频谱** | 按进程捕获指定播放器的声音，或使用系统环回捕获整机输出；提供波形、FFT / 对数频谱、基频 `F0` 与 `-50 ~ +50 cents` 音准刻度条 |
-| **和弦、调性与 Capo** | 12-bin Chroma 热图、大 / 小三和弦与构成音识别、罗马级数、和弦轨迹、纯 CPU **Capo 移调联动**，以及 24 调和弦练习窗（支持合成试听与 `.mid` 导出） |
-| **120 秒回溯与 A/B 练习** | 始终保留最近 120 秒音频（`48 kHz / Stereo`）；拖拽框选 A/B 区间，`0.5x–1.25x` 变速不变调回放，配合练习书签、Tap 定速节拍器与练习 WAV 导出 |
-| **本地 AI 分轨与混音** | 按需运行 2 轨（人声 / 伴奏）或 4 轨（人声 / 鼓组 / 贝斯 / 其他）分离，默认 6 秒分块并可随时急停释放显存；支持 **`0–24 dB` 贝斯独听增益**与贝斯最低音检测 |
-| **MIDI 导出** | 分轨后的单轨或本地 WAV 均可转写为 MIDI，统一导出为 **Cubase 兼容 SMF Type-0（`480 TPB`）** |
-| **主题与多语言** | 亮 / 暗模式一键切换，内置多套配色；界面支持 **简体中文 / English / 한국어 / 日本語** 实时切换 |
+| **实时捕获与频谱** | 按进程捕获指定播放器的声音，或使用系统环回捕获整机输出；提供实时波形、FFT / 对数频谱、**MIDI 等距刻度**与**频谱钢琴键盘视图**、**选区平均频谱**、**8192 点 FFT 低频精度模式**、基频 `F0` 与 `-50 ~ +50 cents` / **频闪音准模式** |
+| **和弦、调性与 Capo** | 升级的节拍跟踪、和弦识别、音高检测与调性检测引擎；12-bin Chroma 热图、三和弦与构成音、罗马级数、**调性锁定**、**实时和弦跑道**、纯 CPU **Capo 移调联动**，以及 24 调和弦练习窗（支持合成试听与 `.mid` 导出） |
+| **120 秒回溯与 A/B 练习** | 始终保留最近 120 秒音频（`48 kHz / Stereo`）；拖拽框选 A/B 区间，**`0.25x–1.5x` 连续变速不变调滑块**、边界微调与渐进变速训练，配合练习书签、**相位对齐节拍器与视觉拍灯**、练习 WAV 导出 |
+| **练习反馈与新手引导** | 提供**和弦跟弹实时打分**、**音准练习评分**、本地**练习时长与连续天数统计**，以及可关闭的**首次运行三步引导** |
+| **本地 AI 分轨与混音** | 按需运行 2 轨（人声 / 伴奏）或 4 轨（人声 / 鼓组 / 贝斯 / 其他）分离，默认 6 秒分块并可随时急停释放显存；支持**可编辑和弦时间轴**、**`0–24 dB` 贝斯独听增益**与贝斯最低音检测 |
+| **MIDI 与钢琴卷帘** | 分轨后的单轨或本地 WAV 均可转写为 MIDI，统一导出为 **Cubase 兼容 SMF Type-0（`480 TPB`）**；MIDI 钢琴卷帘支持**叠加贝斯 `F0` 曲线**对比音高 |
+| **快捷键、主题与多语言** | 支持**自定义全局快捷键**（设置页重新绑定并提示冲突）；亮 / 暗模式与多套配色一键切换，界面支持 **简体中文 / English / 한국어 / 日本語** 实时切换 |
 
 ---
 
 ## 界面预览
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="实时频谱与波形（浅色主题）" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="实时频谱、8192 FFT 与钢琴键盘视图（浅色主题）" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="深色主题" /><br /><sub>深色主题</sub></td>
-<td align="center" width="33%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="和弦与调性" /><br /><sub>和弦 · 调性 · 节拍</sub></td>
-<td align="center" width="33%"><img src="docs/images/listenscope_light_mixer_empty_1366x768.png" alt="分轨混音" /><br /><sub>分轨混音与 MIDI</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="深色主题与英文界面（频谱钢琴键盘 · 0.25x–1.5x 变速滑块）" /><br /><sub>深色主题（8192 FFT · 频谱钢琴键盘 · 连续 A/B 变速）</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="和弦跑道、调性锁定、视觉拍灯、频闪音准与练习统计" /><br /><sub>和弦跑道 · 调性锁定 · 视觉拍灯 · 频闪音准 · 跟弹反馈</sub></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/images/listenscope_light_mixer_midi_1366x768.png" alt="4 轨分轨混音、MIDI 钢琴卷帘与贝斯 F0 曲线叠加" /><br /><sub>分轨混音 · MIDI 钢琴卷帘 · 叠加贝斯 F0 曲线</sub></td>
+<td align="center" width="50%"><img src="docs/images/settings_shortcuts.png" alt="设置页自定义全局快捷键绑定" /><br /><sub>设置页 · 自定义全局快捷键与冲突提示</sub></td>
 </tr>
 </table>
 
@@ -85,11 +89,11 @@
 | :--- | :--- |
 | 操作系统 | Windows 10 / 11（64 位） |
 | 按进程捕获 | 需要 Windows 11；Windows 10 可使用系统环回捕获整机声音 |
+| 窗口布局 | 支持 Windows 11 贴靠布局（Snap Layouts，悬停最大化按钮可用），最小宽度 500 px |
 | 显卡 | 可选，仅 AI 分轨使用（推荐 NVIDIA 显卡） |
 | 主要验证环境 | Windows 11 · NVIDIA RTX 5060 Ti 8 GB · 16 GB 内存 |
 
 - 默认的 6 秒分块与三级内存保护阈值均按上述验证环境保守设定。其他显卡、核显或系统配置尚未全面测试，如遇到兼容或性能问题，欢迎在 [Issues](https://github.com/Ceph-learner/ListenScope/issues) 反馈硬件信息与诊断包。
-- 无边框主窗口暂不支持 Windows 11 贴靠布局（Snap Layouts，即悬停最大化按钮时弹出的布局菜单），已列入后续计划。
 - 发行包暂未进行代码签名，首次运行时 Windows 可能弹出 SmartScreen 提示，点击「更多信息 → 仍要运行」即可。可对照 Release 中的 `SHA256SUMS.txt` 校验文件完整性。
 
 ---

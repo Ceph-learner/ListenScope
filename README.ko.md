@@ -52,26 +52,30 @@
 
 | 모듈 | 설명 |
 | :--- | :--- |
-| **실시간 캡처와 스펙트럼** | 프로세스 단위로 특정 플레이어를, 또는 시스템 루프백으로 PC 전체 출력을 캡처합니다. 파형, FFT / 로그 스펙트럼, 기본 주파수 `F0`, `-50 ~ +50 cents` 튜닝 미터 제공 |
-| **코드, 조성, Capo** | 12-bin Chroma 히트맵, 장 / 단3화음과 구성음, 로마 숫자 표기, 코드 기록, CPU만으로 동작하는 **Capo 이조 연동**, 24개 조 코드 연습 창(합성음 미리 듣기와 `.mid` 내보내기 지원) |
-| **120초 되돌려 듣기와 A/B 연습** | 최근 120초(`48 kHz / Stereo`)를 항상 보관합니다. 드래그로 A/B 구간을 지정하고 `0.5x–1.25x` 음정 유지 속도 변경 재생, 연습 북마크, 탭 템포 메트로놈, 연습용 WAV 내보내기 제공 |
-| **로컬 AI 스템 분리와 믹서** | 필요할 때만 2스템(보컬 / 반주) 또는 4스템(보컬 / 드럼 / 베이스 / 기타) 분리를 실행합니다. 기본 6초 단위로 처리하며 긴급 정지로 VRAM을 즉시 해제. **`0–24 dB` 베이스 솔로 부스트**와 최저음 검출 지원 |
-| **MIDI 내보내기** | 분리된 스템이나 로컬 WAV를 MIDI로 변환하여 **Cubase 호환 SMF Type-0(`480 TPB`)**으로 내보냅니다 |
-| **테마와 다국어** | 라이트 / 다크 모드 원클릭 전환과 여러 기본 색상 테마를 제공하며, UI는 **简体中文 / English / 한국어 / 日本語** 실시간 전환을 지원합니다 |
+| **실시간 캡처와 스펙트럼** | 프로세스 단위로 특정 플레이어를, 또는 시스템 루프백으로 PC 전체 출력을 캡처합니다. 파형, FFT / 로그 스펙트럼, **MIDI 등간격 눈금** 및 **스펙트럼 피아노 건반 뷰**, **선택 구간 평균 스펙트럼**, **8192포인트 FFT 저역 정밀 모드**, 기본 주파수 `F0`, `-50 ~ +50 cents` / **스트로브 튜너 모드** 제공 |
+| **코드, 조성, Capo** | 향상된 비트 트래킹·코드 인식·음고 검출·조성 판별 엔진 적용. 12-bin Chroma 히트맵, 장/단3화음과 구성음, 로마 숫자 표기, **조성 고정(Key Lock)**, **실시간 코드 런웨이**, CPU만으로 동작하는 **Capo 이조 연동**, 24개 조 코드 연습 창(합성음 미리 듣기 및 `.mid` 내보내기) |
+| **120초 되돌려 듣기와 A/B 연습** | 최근 120초(`48 kHz / Stereo`)를 항상 보관합니다. 드래그로 A/B 구간을 지정하고 **연속 `0.25x–1.5x` 음정 유지 배속 슬라이더**, 경계 미세 조정과 점진적 배속 훈련, 연습 북마크, **위상 정렬 메트로놈과 시각 비트 라이트**, 연습용 WAV 내보내기 제공 |
+| **연습 피드백과 첫 실행 가이드** | **코드 따라 치기 비트 피드백**, **음정 연습 점수**, 로컬 **연습 시간·연속 일수 통계** 및 닫을 수 있는 **첫 실행 3단계 가이드** 제공 |
+| **로컬 AI 스템 분리와 믹서** | 필요할 때만 2스템(보컬 / 반주) 또는 4스템(보컬 / 드럼 / 베이스 / 기타) 분리를 실행합니다. 기본 6초 단위로 처리하며 긴급 정지로 VRAM을 즉시 해제. **편집 가능한 코드 타임라인**, **`0–24 dB` 베이스 솔로 부스트**, 최저음 검출 지원 |
+| **MIDI 및 피아노 롤** | 분리된 스템이나 로컬 WAV를 MIDI로 변환하여 **Cubase 호환 SMF Type-0(`480 TPB`)**으로 내보냅니다. 피아노 롤에서는 **베이스 `F0` 곡선 오버레이**를 지원 |
+| **단축키, 테마, 다국어** | **사용자 정의 전역 단축키**(설정 화면에서 재지정 및 충돌 안내) 지원. 라이트 / 다크 모드와 여러 기본 색상 테마 원클릭 전환, UI는 **简体中文 / English / 한국어 / 日本語** 실시간 전환 지원 |
 
 ---
 
 ## 스크린샷
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="실시간 스펙트럼과 파형(라이트 테마)" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="실시간 스펙트럼, 8192 FFT, 피아노 건반 뷰(라이트 테마)" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="다크 테마" /><br /><sub>다크 테마</sub></td>
-<td align="center" width="33%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="코드 · 조성 · 템포" /><br /><sub>코드 · 조성 · 템포</sub></td>
-<td align="center" width="33%"><img src="docs/images/listenscope_light_mixer_empty_1366x768.png" alt="스템 믹서와 MIDI" /><br /><sub>스템 믹서와 MIDI</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="다크 테마와 피아노 건반 뷰 및 연속 배속 슬라이더" /><br /><sub>다크 테마 (8192 FFT · 피아노 건반 · 0.25x–1.5x A/B 배속)</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="코드 런웨이, 조성 고정, 시각 비트 라이트, 스트로브 튜너, 연습 통계" /><br /><sub>코드 런웨이 · 조성 고정 · 비트 라이트 · 스트로브 튜너 · 연습 통계</sub></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/images/listenscope_light_mixer_midi_1366x768.png" alt="4스템 믹서, MIDI 피아노 롤, 베이스 F0 곡선 오버레이" /><br /><sub>스템 믹서 · MIDI 피아노 롤 · 베이스 F0 곡선 오버레이</sub></td>
+<td align="center" width="50%"><img src="docs/images/settings_shortcuts.png" alt="설정 화면의 사용자 정의 전역 단축키" /><br /><sub>설정 · 사용자 정의 전역 단축키와 충돌 안내</sub></td>
 </tr>
 </table>
 
@@ -85,11 +89,11 @@
 | :--- | :--- |
 | 운영체제 | Windows 10 / 11(64비트) |
 | 프로세스 단위 캡처 | Windows 11이 필요합니다. Windows 10에서는 시스템 루프백으로 PC 전체 소리를 캡처할 수 있습니다 |
+| 창 레이아웃 | Windows 11 스냅 레이아웃(Snap Layouts: 최대화 버튼 마우스 오버 메뉴) 지원, 최소 너비 500 px |
 | GPU | 선택 사항이며 AI 스템 분리에만 사용합니다(NVIDIA 권장) |
 | 주요 검증 환경 | Windows 11 · NVIDIA RTX 5060 Ti 8 GB · 메모리 16 GB |
 
 - 기본 6초 청크와 3단계 메모리 보호 임계값은 위 검증 환경에 맞춰 보수적으로 설정되어 있습니다. 다른 GPU, 내장 그래픽, 시스템 구성은 아직 충분히 테스트되지 않았습니다. 호환성이나 성능 문제가 있다면 하드웨어 정보와 진단 패키지를 첨부하여 [Issues](https://github.com/Ceph-learner/ListenScope/issues)에 알려 주세요.
-- 프레임리스 메인 창은 아직 Windows 11 스냅 레이아웃(Snap Layouts: 최대화 버튼에 마우스를 올리면 나타나는 메뉴)을 지원하지 않으며, 향후 지원할 예정입니다.
 - 배포 패키지는 아직 코드 서명이 되어 있지 않아 처음 실행할 때 SmartScreen 경고가 표시될 수 있습니다. 「추가 정보 → 실행」을 선택하세요. 각 릴리스의 `SHA256SUMS.txt`로 파일 무결성을 확인할 수 있습니다.
 
 ---
