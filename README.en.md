@@ -52,26 +52,30 @@ See the [User Guide](docs/USER_GUIDE.en.md) for detailed instructions and typica
 
 | Module | Description |
 | :--- | :--- |
-| **Live Capture & Spectrum** | Capture a specific player per process, or the whole system via loopback; waveform, FFT / log spectrum, `F0` pitch, and a `-50 ~ +50 cents` tuning bar |
-| **Chords, Key & Capo** | 12-bin Chroma heatmap, major / minor triads with chord tones, Roman numerals, chord trail, CPU-only **Capo transposition**, and a 24-key chord practice window (synth preview and `.mid` export) |
-| **120s History & A/B Practice** | Always keeps the last 120 seconds (`48 kHz / Stereo`); drag to set an A/B loop, `0.5x–1.25x` pitch-preserving playback, practice bookmarks, Tap-tempo metronome, and practice WAV export |
-| **Local AI Stems & Mixer** | On-demand 2-stem (vocals / accompaniment) or 4-stem (vocals / drums / bass / other) separation with 6-second chunks and an emergency stop that frees VRAM; **`0–24 dB` bass solo boost** and lowest-bass-note detection |
-| **MIDI Export** | Transcribe a separated stem or any local WAV to MIDI, exported as **Cubase-compatible SMF Type-0 (`480 TPB`)** |
-| **Themes & Languages** | One-click light / dark mode and several built-in palettes; UI switches live between **简体中文 / English / 한국어 / 日本語** |
+| **Live Capture & Spectrum** | Capture a specific player per process, or the whole system via loopback; waveform, FFT / log spectrum, **MIDI-log scale**, **piano keyboard view**, **selection-averaged spectrum**, **8192-point FFT low-frequency precision mode**, `F0` pitch, and a `-50 ~ +50 cents` / **strobe tuner mode** |
+| **Chords, Key & Capo** | Upgraded beat tracking, chord recognition, pitch, and key detection; 12-bin Chroma heatmap, major / minor triads with chord tones, Roman numerals, **key lock**, **realtime chord runway**, CPU-only **Capo transposition**, and a 24-key chord practice window (synth preview and `.mid` export) |
+| **120s History & A/B Practice** | Always keeps the last 120 seconds (`48 kHz / Stereo`); drag to set an A/B loop, continuous **`0.25x–1.5x` pitch-preserving speed slider**, boundary nudge and gradual speed training, practice bookmarks, **downbeat-aligned metronome with visual beat lights**, and practice WAV export |
+| **Practice Feedback & Onboarding** | **Chord-follow beat feedback**, **intonation practice score**, local **practice time and streak statistics**, plus a dismissible **first-run 3-step guide** |
+| **Local AI Stems & Mixer** | On-demand 2-stem (vocals / accompaniment) or 4-stem (vocals / drums / bass / other) separation with 6-second chunks and an emergency stop that frees VRAM; **editable chord timeline**, **`0–24 dB` bass solo boost**, and lowest-bass-note detection |
+| **MIDI & Piano Roll** | Transcribe a separated stem or any local WAV to **Cubase-compatible SMF Type-0 (`480 TPB`)**; the piano roll supports **overlaying the Bass `F0` curve** |
+| **Shortcuts, Themes & Languages** | **Customizable global shortcuts** (rebindable in Settings with conflict hints); one-click light / dark mode and built-in palettes; UI switches live between **简体中文 / English / 한국어 / 日本語** |
 
 ---
 
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="Live spectrum and waveform (light theme)" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="Live spectrum, waveform, and 8192 FFT low-frequency precision mode (light theme)" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="Dark theme" /><br /><sub>Dark theme</sub></td>
-<td align="center" width="33%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="Chords · Key · Tempo" /><br /><sub>Chords · Key · Tempo</sub></td>
-<td align="center" width="33%"><img src="docs/images/listenscope_light_mixer_empty_1366x768.png" alt="Stem mixer & MIDI" /><br /><sub>Stem mixer & MIDI</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="Dark theme with 8192 FFT low-frequency precision mode and continuous speed slider" /><br /><sub>Dark theme (8192 FFT low-frequency mode · 0.25x–1.5x A/B speed)</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="Chord runway, key lock, beat lights, strobe tuner, and practice stats" /><br /><sub>Chord runway · Key lock · Beat lights · Strobe tuner · Practice stats</sub></td>
+</tr>
+<tr>
+<td align="center" width="50%"><img src="docs/images/listenscope_light_mixer_midi_1366x768.png" alt="4-stem mixer, MIDI piano roll, and Bass F0 curve overlay" /><br /><sub>Stem mixer · MIDI piano roll · Bass F0 curve overlay</sub></td>
+<td align="center" width="50%"><img src="docs/images/settings_shortcuts.png" alt="Customizable global shortcuts in Settings" /><br /><sub>Settings · Customizable global shortcuts & conflict hints</sub></td>
 </tr>
 </table>
 
@@ -85,11 +89,11 @@ See the [User Guide](docs/USER_GUIDE.en.md) for detailed instructions and typica
 | :--- | :--- |
 | OS | Windows 10 / 11 (64-bit) |
 | Per-process capture | Requires Windows 11; on Windows 10, use system loopback to capture all output |
+| Window layout | Supports Windows 11 Snap Layouts (hover maximize button), down to 500 px minimum width |
 | GPU | Optional, used only for AI stem separation (NVIDIA recommended) |
 | Primary test machine | Windows 11 · NVIDIA RTX 5060 Ti 8 GB · 16 GB RAM |
 
 - The default 6-second chunking and three-level memory thresholds are conservatively tuned for the machine above. Other GPUs, integrated graphics, and system configurations have not been broadly tested yet; if you run into compatibility or performance issues, please report your hardware and a diagnostic bundle in [Issues](https://github.com/Ceph-learner/ListenScope/issues).
-- The frameless main window does not yet support Windows 11 Snap Layouts (the layout menu shown when hovering the maximize button); this is planned for a future release.
 - Release builds are not code-signed yet, so Windows SmartScreen may appear on first launch — click **More info → Run anyway**. You can verify downloads against `SHA256SUMS.txt` in each release.
 
 ---
