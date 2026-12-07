@@ -18,6 +18,10 @@ from core.models import OOMRecoveryAction
 
 logger = logging.getLogger(__name__)
 
+# Minimum input peak (~-120 dBFS) eligible for unit-peak gain staging before audio-separator.
+# Below this floor (digital silence or denormal noise), pass through unscaled.
+_GAIN_STAGE_MIN_PEAK = 1e-6
+
 
 class SeparationOOMError(RuntimeError):
     """Raised when GPU OOM persists after bounded recovery attempts."""
@@ -46,6 +50,23 @@ def _write_pcm16_wav(path: Path, pcm_f32: np.ndarray, sample_rate: int) -> None:
         wf.setframerate(sample_rate)
         i16 = (np.clip(pcm_f32, -1.0, 1.0) * 32767.0).astype(np.int16)
         wf.writeframes(i16.tobytes())
+
+
+def _write_temp_wav(path: Path, pcm_f32: np.ndarray, sample_rate: int) -> None:
+    """Write temporary chunk WAV as float32 via soundfile when available, falling back to PCM16."""
+    arr = np.asarray(pcm_f32, dtype=np.float32)
+    if arr.size > 0 and not np.all(np.isfinite(arr)):
+        arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0).astype(np.float32, copy=False)
+    if arr.ndim == 2 and arr.shape[1] > 2:
+        arr = arr[:, :2]
+    try:
+        import soundfile as sf  # type: ignore[import-untyped]
+
+        sf.write(str(path), arr, int(sample_rate), subtype="FLOAT")
+        return
+    except Exception as exc:
+        logger.debug("soundfile FLOAT WAV write unavailable (%s); falling back to PCM16", exc)
+    _write_pcm16_wav(path, arr, sample_rate)
 
 
 def _read_wav_f32(path: Path, target_frames: Optional[int] = None) -> tuple[np.ndarray, int]:
@@ -279,8 +300,15 @@ class MDXSeparatorBackend(SeparationBackend):
         for leftover in out_dir.glob("*"):
             cleanup_temp_outputs(leftover)
 
-        _write_pcm16_wav(in_wav, chunk_f32, sample_rate)
-        target_frames = int(chunk_f32.shape[0])
+        work = np.asarray(chunk_f32, dtype=np.float32)
+        if work.size > 0 and not np.all(np.isfinite(work)):
+            work = np.nan_to_num(work, nan=0.0, posinf=1.0, neginf=-1.0).astype(np.float32, copy=False)
+        orig_peak = float(np.max(np.abs(work))) if work.size > 0 else 0.0
+        gain_staged = np.isfinite(orig_peak) and orig_peak >= _GAIN_STAGE_MIN_PEAK
+        staged_chunk = (work / np.float32(orig_peak)).astype(np.float32, copy=False) if gain_staged else work
+
+        _write_temp_wav(in_wav, staged_chunk, sample_rate)
+        target_frames = int(work.shape[0])
 
         try:
             output_names = (
@@ -307,7 +335,10 @@ class MDXSeparatorBackend(SeparationBackend):
                 arr, out_sr = _read_wav_f32(mapped[stem_name])
                 if out_sr != sample_rate:
                     arr = _resample_chunk(arr, out_sr, sample_rate)
-                stems[stem_name] = _fit_frames(arr, target_frames)
+                fitted = _fit_frames(arr, target_frames)
+                if gain_staged:
+                    fitted = (fitted * np.float32(orig_peak)).astype(np.float32, copy=False)
+                stems[stem_name] = fitted
             return stems
         except Exception as exc:
             release_torch_and_memory()
