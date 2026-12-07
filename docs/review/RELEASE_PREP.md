@@ -20,6 +20,13 @@
 | **R1-8** | `DONE` | 比对 `ACKNOWLEDGMENTS.md` 修改前后内容 | 完整保留原有致谢内容，补充 Temperley (1999)/Shaath/Albrecht 引用及模型权重条款说明。 |
 | **R1-9** | `DONE` | `analysis/key_detection.py` 更名 + A-BENCH / `realistic_mix` / `test_key_detection_accuracy.py` 前后对比 + 定稿 `docs/PROVENANCE.md` | `"keyfinder"` 已更名为 `"temperley1999"`（保留别名）；`algo_benchmark.py` 与 `realistic_mix.py` 前后 `diff -u` 完全一致，`test_key_detection_accuracy.py` 5 passed；`docs/PROVENANCE.md` 已定稿。 |
 | **R1-10** | `DONE` | 检查四语言 README 商标声明 | 四语言 README 均已补齐 QQ 音乐、Cubase、NVIDIA/RTX、Windows 商标归属与无关联声明。 |
+| **R2-1** | `DONE` | 核对 `core/updater.py` 版本检查实现与离线 mock 单元测试 | 已在 PR `#66`（合并提交 `dfd08ea`）实现 GitHub Releases 最新版本检查、语义化版本比较、`User-Agent`、5 s 超时、后台线程执行、默认 24 h 节流、prerelease 开关与 schema 2 追加字段；离线失败静默记日志。 |
+| **R2-2** | `DONE` | 核对更新提示横幅/对话框 UI、四语言 i18n 与测试 | 已在 PR `#66`（`dfd08ea`）及 PR `#106`（`5d130e1`）实现新版本提示界面与发布说明渲染，提供「立即安装更新并重启 / 稍后 / 跳过此版本」选项并完成 zh/en/ko/ja 四语覆盖。 |
+| **R2-3** | `DONE` | 核对下载资产匹配、断点续传、镜像回退与 `SHA256SUMS.txt` 校验 mock 测试 | 已在 PR `#66`（`dfd08ea`）实现安装版/便携版资产匹配、下载至 `workspace_outputs/updates/`、取消/进度与 `SHA256SUMS.txt` 强校验及镜像前缀回退；并在 PR `#98`（`cb8361e`，修复 Issue `#97`）补充 `release-assets.githubusercontent.com` 重定向白名单。 |
+| **R2-4** | `DONE` | 核对 `scripts/installer.iss` 与 `launch_installer_update()` 实现及测试 | 已在 PR `#68`（`27ef968`）为 `scripts/installer.iss` 补充 `CloseApplications=yes`、AppMutex 检测与静默升级退出并保留 `exports\`；在 PR `#106`（`5d130e1`，修复 Issue `#105`）增加 `/LAUNCHAPP` 条件自启，确保安装版升级完成后自动拉起新版。 |
+| **R2-5** | `DONE` | 临时目录便携版结构与失败回滚 mock 测试 + Windows 冻结模式校验 | 已在 PR `#68`（`27ef968`）实现独立便携版更新脚本（等待主进程退出→备份→替换→保留 `settings.json`/`exports/`/`workspace_outputs/`/`runtime/ai`/`m/`/`.venv-*`/`tools/ffmpeg`/`logs/`→失败回滚→重启）；在 PR `#106`（`5d130e1`，修复 Issue `#105`）显式传入 `CREATE_NO_WINDOW` 修复冻结版静默退出问题；同期 PR `#95`（`191a036`）完成发布前环回设备启动重试与稳定性加固。 |
+| **R2-6** | `DONE` | 核对域名白名单、隐私声明与四语言 README 校验说明 | 已在 PR `#66`（`dfd08ea`）与 PR `#98`（`cb8361e`，Issue `#97`）限制更新仅访问 `api.github.com`、`github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` 及用户配置镜像，不上传任何数据；四语言 README 与 `PRIVACY.md` 已注明无签名 SmartScreen 提示及 `SHA256SUMS.txt` 校验方式。 |
+| **R2-7** | `DONE` | Windows 11 目标机多轮真实在线升级实测（安装版与便携版） | 已在目标机完成 `v1.1.0-rc.1 → v1.1.0-rc.2`、`v1.1.0-rc.3 → v1.1.0` 及 `v1.1.0 → v1.1.1` 多轮真实升级实测（覆盖安装版静默升级自启与便携版覆盖保留用户数据），实测中暴露的 `#97`/`#98` 与 `#105`/`#106` 均已修复并复测闭环。 |
 | **R3-1** | `DONE` | 检查 `README.md`、`README.en.md`、`README.ja.md`、`README.ko.md` | 四语言 README 已按 12 段结构重排，语气谦虚，仅列已实测功能，截图位置留 `TODO` 占位（待 #42 合并）。 |
 | **R3-2** | `DONE` | `rg` 检查 `docs/` 硬编码旧版本号 | 已移除 `docs/ARCHITECTURE.md`（`0.2.1`）与 `docs/DEVELOPMENT.md`（`0.2.4`）硬编码，统一引用 `pyproject.toml`。 |
 | **R3-4** | `DONE` | 检查社区治理与模板文件 | 已更新 `CONTRIBUTING.md`，新增 `CODE_OF_CONDUCT.md`、`SECURITY.md`、`CHANGELOG.md`、YAML Issue 表单与 `PULL_REQUEST_TEMPLATE.md`。 |
@@ -27,9 +34,15 @@
 | **R3-6** | `DONE` | 检查用户文档与双语覆盖 | 已新增中英双语 [`docs/USER_GUIDE.md`](../USER_GUIDE.md)/[`.en.md`](../USER_GUIDE.en.md)、[`docs/FAQ.md`](../FAQ.md)/[`.en.md`](../FAQ.en.md)、[`docs/GLOSSARY.md`](../GLOSSARY.md)/[`.en.md`](../GLOSSARY.en.md)。 |
 | **R3-7** | `DONE` | 检查开发者文档与配置 | 已更新 `docs/DEVELOPMENT.md` 与 `CONTRIBUTING.md`（含 AI 辅助开发说明），新增 [`docs/TESTING.md`](../TESTING.md)、[`docs/I18N.md`](../I18N.md)、[`ROADMAP.md`](../../ROADMAP.md)、[`.editorconfig`](../../.editorconfig)。 |
 | **R3-8** | `DONE (ACTION FOR OWNER)` | 检查 `.github/` 配置文件与操作指南 | 已新增 YAML Issue 表单、`PULL_REQUEST_TEMPLATE.md`、`CODEOWNERS`、`dependabot.yml`、`PRIVACY.md`、`SUPPORT.md`；仓库网页设置已写入 [`REPO_SETTINGS_GUIDE.md`](REPO_SETTINGS_GUIDE.md) 待主人操作，未改动任何仓库设置。 |
+| **R4-1** | `DONE` | 核对版本号源、HUD、`CHANGELOG.md` 与 `tests/test_release_prep_v110.py` | 已在 PR `#103`（合并提交 `3868dd2`）统一 `pyproject.toml`、`scripts/installer.iss`、`core/version.py`、HUD 与四语言 README 版本为 `1.1.0` 并定稿 `CHANGELOG.md`（后续 PR `#107` / `eddd87d` 同步发布 `1.1.1`）。 |
+| **R4-2** | `DONE` | 核对 `.github/workflows/release-windows.yml` SHA 锁定、`env` 传参及产物哈希 | 已在 PR `#69`（`2d86627`）、PR `#93`（`47faba8`）及 PR `#103`（`3868dd2`）按 Phase 1 E20 完成加固：Actions 全量按 commit SHA 锁定，输入参数通过 `env` 传入，发布产物附 `SHA256SUMS.txt` 与校验说明。 |
+| **R4-3** | `DONE` | 核对仓库主人授权与 GitHub Releases 正式发行记录 | 经仓库主人明确授权后推送 `v1.1.0` 标签并正式发布 [`v1.1.0`](https://github.com/Ceph-learner/ListenScope/releases/tag/v1.1.0)（随后发布修复更新体验的 [`v1.1.1`](https://github.com/Ceph-learner/ListenScope/releases/tag/v1.1.1)）。 |
 | **R5-1** | `AUDITED (CLEAN)` | 遍历 `git rev-list --objects --all` 共 1,737 个唯一对象（覆盖全 39 个远程分支与全部 tag），匹配 PAT / AWS / Google / OpenAI / Slack / Private Key 及 `.env`/`.pem`/`.key` | **0 个密钥命中**，**0 个敏感文件名**。 |
 | **R5-2** | `AUDITED (ACTION FOR OWNER)` | 全历史 `git log --all` 作者邮箱汇总 + `HEAD`/`archive/internal-docs`/全历史 1,737 对象路径与邮箱扫描 | `HEAD` 与全历史文件 **0 处真实个人 Windows 路径**（仅有 `tests/test_review_phase1.py` 的合成占位 `C:\Users\Alice` 及 `archive/internal-docs` 中云端沙盒 `/home/antigravity`）；但 **Git 提交历史中有 39 次提交包含主人个人 Gmail 邮箱**（含 GitHub merge commit），需主人按 R1-11 操作启用 GitHub noreply 隐私设置并决定是否接受历史记录。 |
 | **R5-3** | `AUDITED (AWAITING OWNER)` | 统计 `origin` 全部 39 个远程分支与 `origin/main` 合并关系 | 共 39 个远程分支：**建议删除 25 个已合并分支**、**必须保留 4 个**（`main` + 3 个 `backup/*`）、**待主人审查决定 10 个**（1 个 `archive/internal-docs` + 1 个活跃 `feature/ui-polish-p2e` + 8 个历史未合并 `design/*`/`feature/*`/`fix/*`）。 |
+| **R6-1** | `DONE` | 核对 GitHub Project #2 状态列与卡片配置 | 已建立公开项目看板 [ListenScope Roadmap (Project #2)](https://github.com/users/Ceph-learner/projects/2)（`PVT_kwHOFRRsMM4Btczv`），配置 `Backlog` / `Next` / `In progress` 状态列（Phase 3 收尾时追加 `Done` 列）。 |
+| **R6-2** | `DONE` | 核对 `#33` 与子 Issue `#71`–`#90` 清单及标签 | 已将 `#33` 拆分为 20 个独立 Phase 3 子 Issue（`#71`–`#90`），逐项注明背景、验收标准与涉及文件并加标签；`#33` 保留作总目录（Phase 3 全部完成后已关闭）。 |
+| **R6-3** | `DONE` | `gh label list` 核对仓库标签体系 | 已建立完整仓库标签体系（当前共 18 个标签，涵盖 `bug`、`enhancement`、`good first issue`、`help wanted`、`algorithm`、`ui`、`i18n`、`windows-only`、`docs`、`release`、`accessibility`、`dependencies`、`github_actions`、`python` 等）。 |
 
 ---
 
