@@ -7,12 +7,31 @@ import threading
 from typing import Any, Optional
 
 
+def _clean_bookmark_color(value: str) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("#") and len(raw) in (4, 7):
+        hexd = raw[1:]
+        if all(c in "0123456789abcdefABCDEF" for c in hexd):
+            if len(hexd) == 3:
+                return "#" + "".join(c * 2 for c in hexd).upper()
+            return "#" + hexd.upper()
+    return raw[:32]
+
+
+def _clean_section_name(value: str) -> str:
+    return " ".join(str(value or "").strip().split())[:40]
+
+
 @dataclass(frozen=True)
 class ABBookmark:
     bookmark_id: int
     label: str
     start_abs_frame: int
     end_abs_frame: int
+    color: str = ""
+    section_name: str = ""
 
 
 class ABBookmarkManager:
@@ -42,6 +61,8 @@ class ABBookmarkManager:
         end_abs_frame: int,
         *,
         label: str = "",
+        color: str = "",
+        section_name: str = "",
         oldest_abs_frame: int = 0,
     ) -> ABBookmark:
         s = int(start_abs_frame)
@@ -62,6 +83,8 @@ class ABBookmarkManager:
                 label=clean_label,
                 start_abs_frame=s,
                 end_abs_frame=e,
+                color=_clean_bookmark_color(color),
+                section_name=_clean_section_name(section_name),
             )
             self._items.append(bm)
             return bm
@@ -113,6 +136,8 @@ class ABBookmarkManager:
                     {
                         "bookmark_id": bm.bookmark_id,
                         "label": bm.label,
+                        "color": bm.color,
+                        "section_name": bm.section_name,
                         "start_abs_frame": clamped_s,
                         "end_abs_frame": clamped_e,
                         "duration_sec": dur,

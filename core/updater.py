@@ -22,6 +22,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -70,6 +71,7 @@ _NON_UNWRAP_TOP_DIRS: frozenset[str] = frozenset(
     {"exports", "workspace_outputs", "runtime", "m", "tools", "logs", "_internal"}
 )
 _ERROR_ALREADY_EXISTS = 183
+_WIN_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
 _APP_MUTEX_LOCK = threading.Lock()
 _APP_MUTEX_HANDLE: Optional[int] = None
 
@@ -761,13 +763,13 @@ def launch_installer_update(
     launch_fn: Callable[..., Any] = launch_detached,
     release_mutex_fn: Callable[[], Any] = release_app_mutex,
 ) -> Any:
-    """Release the single-instance mutex and launch the Inno Setup silent installer."""
+    """Release the single-instance mutex and launch the Inno Setup silent installer with auto-relaunch."""
     exe_path = Path(installer_path)
     if not exe_path.is_file():
         raise FileNotFoundError(f"Installer package not found: {exe_path}")
     release_mutex_fn()
     return launch_fn(
-        [str(exe_path), "/SILENT", "/NORESTART"],
+        [str(exe_path), "/SILENT", "/NORESTART", "/LAUNCHAPP"],
         cwd=str(exe_path.parent),
         allow_job_relax=True,
     )
@@ -1267,6 +1269,7 @@ def launch_portable_update(
                 ],
                 cwd=str(temp_root),
                 allow_job_relax=True,
+                creationflags=_WIN_CREATE_NO_WINDOW,
             )
             return temp_root, proc
 
@@ -1299,12 +1302,15 @@ def launch_portable_update(
         if repo_root not in pp_parts:
             child_env["PYTHONPATH"] = os.pathsep.join([repo_root, *pp_parts]) if pp_parts else repo_root
 
-        proc = launch_fn(
-            cmd,
-            cwd=str(temp_root),
-            env=child_env,
-            allow_job_relax=True,
-        )
+        launch_kw: dict[str, Any] = {
+            "cwd": str(temp_root),
+            "env": child_env,
+            "allow_job_relax": True,
+        }
+        if sys.platform == "win32":
+            launch_kw["creationflags"] = _WIN_CREATE_NO_WINDOW
+
+        proc = launch_fn(cmd, **launch_kw)
         return temp_root, proc
     except Exception:
         shutil.rmtree(temp_root, ignore_errors=True)

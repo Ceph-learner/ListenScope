@@ -458,7 +458,9 @@ def test_live_separator_survives_ring_clear_and_controller_stops_on_reset(tmp_pa
         assert emitted[-1][1] == "bs_roformer_experimental"
         assert emitted[-1][2] == MODEL_REGISTRY["bs_roformer_experimental"].default_segment_sec
 
-        ctrl.resource_manager.set_simulation_overrides(SimulationOverrides(system_ram_available_mb=12000.0))
+        ctrl.resource_manager.set_simulation_overrides(
+            SimulationOverrides(system_ram_available_mb=12000.0, main_ram_mb=256.0)
+        )
         # 2. Direct ExperimentalLiveSeparator unit resiliency across ring_buffer.clear()
         rb = FixedRingBuffer(audio_config=AudioConfig(ring_buffer_seconds=10))
         t = np.arange(48000 * 3, dtype=np.float32) / 48000.0

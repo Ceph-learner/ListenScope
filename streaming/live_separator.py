@@ -12,7 +12,6 @@ Strict safeguards:
 from __future__ import annotations
 
 import argparse
-import base64
 from collections import deque
 from dataclasses import asdict
 import json
@@ -39,8 +38,17 @@ from ai.models import MODEL_REGISTRY
 from ai.resource_guard import release_torch_and_memory
 from audio.ring_buffer import FixedRingBuffer
 from core.config import AIConfig, AudioConfig, TargetHardwareSpec
+from core.worker_lifecycle import BackgroundThreadLifecycle
 from core.models import LiveSeparationMetrics, ResourceStatus
 from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
+from core.pcm_transport import (
+    PcmSharedBuffer,
+    chunk_control_from_array,
+    read_chunk_control,
+    read_stem_reply,
+    release_all,
+    stem_reply_control,
+)
 from core.resource_manager import ResourceManager
 from core.system_probe import (
     _probe_gpus_nvml,
@@ -127,19 +135,19 @@ def _live_worker_entry(
         try:
             res_q.put({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
         except Exception:
-            pass
+            logger.debug("Failed to enqueue live worker error", exc_info=True)
     finally:
         if backend is not None:
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: unload model in worker finally
             del backend
         release_torch_and_memory()
 
 
 def _external_worker_cli(config_json: Path) -> int:
-    """External `.venv-ai` live 2-stem worker communicating via JSON + base64 over stdin/stdout."""
+    """External `.venv-ai` live 2-stem worker: JSON control + shared-memory PCM over stdin/stdout."""
     sys.stdout.flush()
     sys.stderr.flush()
     ipc_fd = os.dup(1)
@@ -151,6 +159,16 @@ def _external_worker_cli(config_json: Path) -> int:
         print(json.dumps(obj), file=ipc_out, flush=True)
 
     backend = None
+    held_stems: list[PcmSharedBuffer] = []
+
+    def _drop_held_stems() -> None:
+        while held_stems:
+            buf = held_stems.pop()
+            try:
+                buf.close(unlink=False)
+            except Exception:
+                pass  # intentional cleanup: close worker-held stem shared memory
+
     try:
         cfg_payload = json.loads(config_json.read_text(encoding="utf-8"))
         ai_cfg = AIConfig(**(cfg_payload.get("ai_config") or {}))
@@ -186,6 +204,10 @@ def _external_worker_cli(config_json: Path) -> int:
         _send({"type": "ready"})
 
         for line in sys.stdin:
+            # Windows drops a named mapping when the last handle closes.
+            # Close the previous reply only after the parent has moved on,
+            # which happens after it has copied the segment.
+            _drop_held_stems()
             text = line.strip()
             if not text:
                 continue
@@ -199,35 +221,33 @@ def _external_worker_cli(config_json: Path) -> int:
             if mtype != "chunk":
                 continue
 
+            if "shm" not in req:
+                continue
+            try:
+                chunk = read_chunk_control(req)
+            except Exception:
+                continue
             seq = int(req["seq"])
-            shape = tuple(int(x) for x in req["shape"])
-            raw = base64.b64decode(req["pcm_b64"])
-            chunk = np.frombuffer(raw, dtype=np.float32).reshape(shape)
             t0 = time.monotonic()
             stems = backend.separate_chunk(chunk, sample_rate)
             infer_sec = time.monotonic() - t0
             voc = np.asarray(stems["vocals"], dtype=np.float32)
             inst = np.asarray(stems["instrumental"], dtype=np.float32)
-            _send(
-                {
-                    "type": "chunk",
-                    "seq": seq,
-                    "shape": list(voc.shape),
-                    "infer_sec": infer_sec,
-                    "vocals_b64": base64.b64encode(voc.tobytes()).decode("ascii"),
-                    "instrumental_b64": base64.b64encode(inst.tobytes()).decode("ascii"),
-                }
-            )
+            ctrl, voc_buf, inst_buf = stem_reply_control(seq, voc, inst, infer_sec)
+            held_stems.extend((voc_buf, inst_buf))
+            _send(ctrl)
+        _drop_held_stems()
         return 0
     except Exception as exc:
         _send({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
         return 1
     finally:
+        _drop_held_stems()
         if backend is not None:
             try:
                 backend.unload_model()
             except Exception:
-                pass
+                pass  # intentional cleanup: unload model in external worker finally
             del backend
         release_torch_and_memory()
         sys.stdout = ipc_out
@@ -274,8 +294,10 @@ class ExperimentalLiveSeparator:
         self._starting = False
         self._cancel_start_requested = False
         self._stop_event = threading.Event()
+        self._feed_lifecycle = BackgroundThreadLifecycle()
         self._feed_thread: Optional[threading.Thread] = None
         self._stream: Any = None
+        self._output_stream_error: Optional[str] = None
 
         # Spawn multiprocessing worker handles
         self._proc: Optional[multiprocessing.Process] = None
@@ -324,6 +346,11 @@ class ExperimentalLiveSeparator:
     def is_starting(self) -> bool:
         with self._lock:
             return self._starting
+
+    @property
+    def output_stream_error(self) -> Optional[str]:
+        with self._lock:
+            return self._output_stream_error
 
     def latest_metrics(self) -> LiveSeparationMetrics:
         snap = self.resource_manager.sample()
@@ -444,6 +471,19 @@ class ExperimentalLiveSeparator:
         req_q: queue.Queue[Any] = queue.Queue(maxsize=2)
         res_q: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=4)
         run_stop = self._stop_event
+        pending_inputs_lock = threading.Lock()
+        pending_inputs: dict[int, PcmSharedBuffer] = {}
+        # Parent must finish copying a stem reply before the next stdin line,
+        # or the worker would close that mapping while Windows still needs it.
+        stem_reply_copied = threading.Event()
+        stem_reply_copied.set()
+
+        def _wait_stem_reply_copied() -> bool:
+            while not stem_reply_copied.is_set():
+                if run_stop.is_set() or proc.poll() is not None:
+                    return False
+                stem_reply_copied.wait(timeout=0.2)
+            return True
 
         def _write_stdin() -> None:
             pipe = proc.stdin
@@ -455,28 +495,34 @@ class ExperimentalLiveSeparator:
                         item = req_q.get(timeout=0.08)
                     except queue.Empty:
                         continue
+                    if not _wait_stem_reply_copied():
+                        break
                     if item is None:
                         pipe.write(json.dumps({"type": "stop"}) + "\n")
                         pipe.flush()
                         break
                     seq, chunk_bytes, shape = item
-                    line = json.dumps(
-                        {
-                            "type": "chunk",
-                            "seq": int(seq),
-                            "shape": list(shape),
-                            "pcm_b64": base64.b64encode(chunk_bytes).decode("ascii"),
-                        }
-                    )
-                    pipe.write(line + "\n")
+                    pcm = np.frombuffer(chunk_bytes, dtype=np.float32).reshape(shape)
+                    ctrl, buf = chunk_control_from_array(int(seq), pcm)
+                    with pending_inputs_lock:
+                        pending_inputs[int(seq)] = buf
+                    # Drop the local frame reference so only pending_inputs holds the creator handle.
+                    del buf
+                    stem_reply_copied.clear()
+                    pipe.write(json.dumps(ctrl) + "\n")
                     pipe.flush()
             except Exception:
-                pass
+                logger.debug("Live external stdin writer failed", exc_info=True)
             finally:
+                with pending_inputs_lock:
+                    leftover_bufs = list(pending_inputs.values())
+                    pending_inputs.clear()
+                for leftover_buf in leftover_bufs:
+                    leftover_buf.close(unlink=True)
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stdin pipe
 
         def _read_stdout() -> None:
             pipe = proc.stdout
@@ -502,21 +548,34 @@ class ExperimentalLiveSeparator:
                     mtype = msg.get("type")
                     if mtype == "chunk":
                         try:
-                            raw_shape = msg["shape"]
-                            decoded = {
-                                "type": "chunk",
-                                "seq": msg.get("seq"),
-                                "vocals": base64.b64decode(msg["vocals_b64"]),
-                                "instrumental": base64.b64decode(msg["instrumental_b64"]),
-                                "shape": tuple(int(x) for x in raw_shape),
-                                "infer_sec": float(msg.get("infer_sec", 0.0)),
-                            }
+                            if "vocals_shm" in msg and "instrumental_shm" in msg:
+                                voc, inst, seq, infer_sec = read_stem_reply(msg)
+                                with pending_inputs_lock:
+                                    input_buf = pending_inputs.pop(seq, None)
+                                if input_buf is not None:
+                                    input_buf.close(unlink=True)
+                                stem_reply_copied.set()
+                                decoded = {
+                                    "type": "chunk",
+                                    "seq": seq,
+                                    "vocals": voc.tobytes(),
+                                    "instrumental": inst.tobytes(),
+                                    "shape": voc.shape,
+                                    "infer_sec": infer_sec,
+                                }
+                            else:
+                                logger.warning("Ignoring malformed external live stdout chunk JSON")
+                                stem_reply_copied.set()
+                                continue
                         except Exception:
                             logger.warning("Ignoring malformed external live stdout chunk JSON")
+                            stem_reply_copied.set()
                             continue
                         out_item = decoded
                     else:
                         out_item = msg
+                        if mtype == "error":
+                            stem_reply_copied.set()
                     try:
                         res_q.put_nowait(out_item)
                     except queue.Full:
@@ -530,12 +589,13 @@ class ExperimentalLiveSeparator:
                             except queue.Full:
                                 pass
             except Exception:
-                pass
+                logger.debug("Live external stdout reader failed", exc_info=True)
             finally:
+                stem_reply_copied.set()
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stdout pipe
 
         def _read_stderr() -> None:
             pipe = proc.stderr
@@ -547,12 +607,12 @@ class ExperimentalLiveSeparator:
                     if text:
                         self._subproc_stderr_tail.append(text[-400:])
             except Exception:
-                pass
+                logger.debug("Live external stderr drain failed", exc_info=True)
             finally:
                 try:
                     pipe.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close stderr pipe
 
         self._subproc = proc
         self._subproc_tmp = tmp_dir
@@ -627,6 +687,7 @@ class ExperimentalLiveSeparator:
 
             self._starting = True
             self._cancel_start_requested = False
+            self._output_stream_error = None
             self._stop_event.set()
             run_stop = threading.Event()
             self._stop_event = run_stop
@@ -773,13 +834,11 @@ class ExperimentalLiveSeparator:
                         ai_worker_pid=worker_pid or self._worker_pid,
                         ai_buffer_seconds=0.0,
                     )
-                    self._feed_thread = threading.Thread(
-                        target=self._run_loop,
-                        args=(run_stop,),
-                        name="ListenScope-LiveSepCoordinator",
-                        daemon=True,
-                    )
-                    self._feed_thread.start()
+                    def _feed_run(_lc_stop: threading.Event) -> None:
+                        self._run_loop(run_stop)
+
+                    self._feed_lifecycle.begin_run(_feed_run, name="ListenScope-LiveSepCoordinator")
+                    self._feed_thread = self._feed_lifecycle.thread
 
             if not ready_ok:
                 self._cleanup_worker_only()
@@ -1091,16 +1150,22 @@ class ExperimentalLiveSeparator:
             )
             self._stop_event.wait(timeout=0.05)
 
-    def _ensure_output_stream(self, source_is_current: Optional[Callable[[], bool]] = None) -> None:
+    def _ensure_output_stream(self, source_is_current: Optional[Callable[[], bool]] = None) -> bool:
         with self._lock:
-            if self._stream is not None or self._stop_event.is_set() or not self._active:
-                return
+            self._output_stream_error = None
+            if self._stream is not None:
+                return True
+            if self._stop_event.is_set() or not self._active:
+                return False
             if source_is_current is not None and not source_is_current():
-                return
+                return False
         try:
             import sounddevice as sd  # type: ignore[import-not-found]
-        except ImportError:
-            return
+        except (ImportError, OSError) as exc:
+            logger.warning("Live separator monitor audio unavailable (sounddevice import failed): %s", exc)
+            with self._lock:
+                self._output_stream_error = str(exc)
+            return False
 
         def _callback(outdata, _frames, _time_info, _status) -> None:
             if self._stop_event.is_set() or (source_is_current is not None and not source_is_current()):
@@ -1128,15 +1193,20 @@ class ExperimentalLiveSeparator:
             if discard:
                 stream.stop()
                 stream.close()
-        except Exception:
+                return False
+            return True
+        except Exception as exc:
+            logger.warning("Failed to open live separator monitor output stream: %s", exc)
             if stream is not None:
                 try:
                     stream.stop()
                     stream.close()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: close live output stream after open failure
             with self._lock:
                 self._stream = None
+                self._output_stream_error = str(exc)
+            return False
 
     def close_output_stream(self) -> None:
         with self._lock:
@@ -1147,19 +1217,19 @@ class ExperimentalLiveSeparator:
                 stream.stop()
                 stream.close()
             except Exception:
-                pass
+                pass  # intentional cleanup: close live output stream
 
     def _cleanup_worker_only(self) -> None:
         if self._proc_stop_ev is not None:
             try:
                 self._proc_stop_ev.set()
             except Exception:
-                pass
+                logger.debug("Failed to signal live worker stop event", exc_info=True)
         if self._req_q is not None:
             try:
                 self._req_q.put_nowait(None)
             except Exception:
-                pass
+                logger.debug("Failed to enqueue live worker stop sentinel", exc_info=True)
         if self._proc is not None:
             proc = self._proc
             proc.join(timeout=1.0)
@@ -1167,13 +1237,13 @@ class ExperimentalLiveSeparator:
                 try:
                     proc.terminate()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: terminate spawn worker
                 proc.join(timeout=0.5)
             if proc.is_alive():
                 try:
                     proc.kill()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: kill spawn worker
                 proc.join(timeout=0.3)
             self._proc = None
 
@@ -1191,14 +1261,14 @@ class ExperimentalLiveSeparator:
                             sub.kill()
                             sub.wait(timeout=0.3)
                         except Exception:
-                            pass
+                            pass  # intentional cleanup: kill subprocess after failed terminate
             for pipe_name in ("stdin", "stdout", "stderr"):
                 pipe = getattr(sub, pipe_name, None)
                 if pipe is not None:
                     try:
                         pipe.close()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close subprocess pipe
             self._subproc = None
 
         for attr in ("_subproc_writer_thread", "_subproc_reader_thread", "_subproc_stderr_thread"):
@@ -1207,11 +1277,15 @@ class ExperimentalLiveSeparator:
                 th.join(timeout=0.4)
             setattr(self, attr, None)
 
+        # Wait until worker processes and IPC reader/writer threads have closed their
+        # handles before sweeping remaining registered segments (Windows handle lifetime).
+        release_all()
+
         if self._subproc_tmp is not None:
             try:
                 self._subproc_tmp.cleanup()
             except Exception:
-                pass
+                pass  # intentional cleanup: remove live subprocess temp dir
             self._subproc_tmp = None
 
         for q in (self._req_q, self._res_q):
@@ -1220,13 +1294,13 @@ class ExperimentalLiveSeparator:
                     while True:
                         q.get_nowait()
                 except Exception:
-                    pass
+                    pass  # intentional cleanup: drain IPC queue before close
                 close_fn = getattr(q, "close", None)
                 if callable(close_fn):
                     try:
                         close_fn()
                     except Exception:
-                        pass
+                        pass  # intentional cleanup: close IPC queue
         self._req_q = None
         self._res_q = None
         self._proc_stop_ev = None

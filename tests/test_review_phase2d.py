@@ -183,7 +183,7 @@ def test_w9_dev_build_displays_real_version_with_git_short_sha() -> None:
 
     pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))
     base_ver = pyproj["project"]["version"]
-    assert base_ver == "1.1.0"
+    assert base_ver == "1.1.1"
 
     from core import paths as paths_mod
 
@@ -487,8 +487,10 @@ def test_w14_idle_low_ram_shows_amber_not_red_critical_and_records_report() -> N
     for token in ("1830", "3893", "0.435"):
         assert token in report_txt, f"docs/WINDOWS_TEST_REPORT.md missing measurement {token!r}"
 
-    rw_src = (REPO_ROOT / "ui" / "resource_widget.py").read_text("utf-8")
-    assert "内存偏低" in rw_src, "ui/resource_widget.py missing amber '内存偏低' state when AI is idle"
+    from core.i18n import set_current_language, tr_key
+
+    set_current_language("zh")
+    assert tr_key("resource.status.low") == "内存偏低", "amber low-RAM label missing from the key table"
     rm_src = (REPO_ROOT / "core" / "resource_manager.py").read_text("utf-8")
     assert "pause_ram_before_ai_mb" in rm_src, (
         "AI rejection notice missing pause_ram_before_ai_mb setting guidance"

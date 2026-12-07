@@ -10,10 +10,10 @@
 
 #define MyAppName "ListenScope"
 #ifndef MyAppVersion
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #endif
 #ifndef MyAppNumericVersion
-#define MyAppNumericVersion "1.1.0.100"
+#define MyAppNumericVersion "1.1.1.100"
 #endif
 #define MyAppPublisher "ListenScope Project"
 #define MyAppExeName "ListenScope.exe"
@@ -66,6 +66,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDi
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "立即启动 ListenScope"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Flags: nowait skipifnotsilent; Check: ShouldRelaunchAfterSilentUpdate
 
 [Code]
 function GetDefaultInstallDir(Param: string): string;
@@ -76,4 +77,24 @@ begin
     Result := 'E:\ListenScope'
   else
     Result := ExpandConstant('{userpf}\ListenScope');
+end;
+
+function HasCmdLineSwitch(const SwitchName: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+  begin
+    if CompareText(ParamStr(I), SwitchName) = 0 then
+    begin
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
+function ShouldRelaunchAfterSilentUpdate: Boolean;
+begin
+  Result := WizardSilent and (HasCmdLineSwitch('/LAUNCHAPP') or ((not HasCmdLineSwitch('/VERYSILENT')) and (not HasCmdLineSwitch('/NORELAUNCH'))));
 end;

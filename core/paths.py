@@ -213,7 +213,7 @@ def kill_all_active_subprocesses() -> None:
             if proc.poll() is None:
                 proc.kill()
         except Exception:
-            pass
+            pass  # intentional cleanup: kill tracked subprocess
 
 
 def terminate_all_active_subprocesses(timeout: float = 1.0) -> None:
@@ -226,7 +226,7 @@ def terminate_all_active_subprocesses(timeout: float = 1.0) -> None:
             if proc.poll() is None:
                 proc.terminate()
         except Exception:
-            pass
+            pass  # intentional cleanup: terminate tracked subprocess
     for proc in procs:
         try:
             if proc.poll() is None:
@@ -237,7 +237,7 @@ def terminate_all_active_subprocesses(timeout: float = 1.0) -> None:
                     proc.kill()
                     proc.wait(timeout=0.1)
             except Exception:
-                pass
+                pass  # intentional cleanup: wait/kill tracked subprocess
 
 
 def launch_detached(cmd: Any, *, allow_job_relax: bool = False, **kwargs: Any) -> subprocess.Popen[Any]:
