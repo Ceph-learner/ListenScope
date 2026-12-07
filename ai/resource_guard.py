@@ -7,6 +7,7 @@ import gc
 import logging
 from pathlib import Path
 import shutil
+import sys
 from typing import Callable, Optional
 import wave
 
@@ -92,9 +93,10 @@ def inspect_wav_header(wav_path: Path | str, ai_config: Optional[AIConfig] = Non
 def release_torch_and_memory() -> None:
     """Best-effort tensor + CUDA cache release inside worker process."""
     gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is None:
+        return
     try:
-        import torch  # type: ignore[import-not-found]
-
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
             if hasattr(torch.cuda, "ipc_collect"):

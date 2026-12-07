@@ -256,6 +256,8 @@ def _external_worker_cli(config_json: Path) -> int:
 class ExperimentalLiveSeparator:
     """Near-real-time 2-stem processor reading recent chunks from FixedRingBuffer."""
 
+    _EXTERNAL_GRACEFUL_STOP_TIMEOUT_SEC = 3.0
+
     def __init__(
         self,
         ring_buffer: FixedRingBuffer,
@@ -313,6 +315,8 @@ class ExperimentalLiveSeparator:
         self._subproc_stderr_thread: Optional[threading.Thread] = None
         self._subproc_stderr_tail: deque[str] = deque(maxlen=30)
         self._worker_pid: Optional[int] = None
+        self._last_worker_exitcode: Optional[int] = None
+        self._last_worker_terminated_forcibly: bool = False
 
         self._model_id = "mdx_low_vram_2stem"
         self._last_read_abs_frame = 0
@@ -351,6 +355,14 @@ class ExperimentalLiveSeparator:
     def output_stream_error(self) -> Optional[str]:
         with self._lock:
             return self._output_stream_error
+
+    @property
+    def last_worker_exitcode(self) -> Optional[int]:
+        return self._last_worker_exitcode
+
+    @property
+    def last_worker_terminated_forcibly(self) -> bool:
+        return self._last_worker_terminated_forcibly
 
     def latest_metrics(self) -> LiveSeparationMetrics:
         snap = self.resource_manager.sample()
@@ -449,6 +461,8 @@ class ExperimentalLiveSeparator:
         env = prepend_ffmpeg_path_env(os.environ.copy())
 
         self._subproc_stderr_tail.clear()
+        self._last_worker_exitcode = None
+        self._last_worker_terminated_forcibly = False
         proc = popen_external_python(
             [
                 self.ai_python_executable,
@@ -482,17 +496,18 @@ class ExperimentalLiveSeparator:
             while not stem_reply_copied.is_set():
                 if run_stop.is_set() or proc.poll() is not None:
                     return False
-                stem_reply_copied.wait(timeout=0.2)
+                stem_reply_copied.wait(timeout=0.05)
             return True
 
         def _write_stdin() -> None:
             pipe = proc.stdin
             if pipe is None:
                 return
+            sent_stop = False
             try:
                 while not run_stop.is_set() and proc.poll() is None:
                     try:
-                        item = req_q.get(timeout=0.08)
+                        item = req_q.get(timeout=0.05)
                     except queue.Empty:
                         continue
                     if not _wait_stem_reply_copied():
@@ -500,6 +515,7 @@ class ExperimentalLiveSeparator:
                     if item is None:
                         pipe.write(json.dumps({"type": "stop"}) + "\n")
                         pipe.flush()
+                        sent_stop = True
                         break
                     seq, chunk_bytes, shape = item
                     pcm = np.frombuffer(chunk_bytes, dtype=np.float32).reshape(shape)
@@ -514,6 +530,13 @@ class ExperimentalLiveSeparator:
             except Exception:
                 logger.debug("Live external stdin writer failed", exc_info=True)
             finally:
+                if not sent_stop and proc.poll() is None:
+                    try:
+                        pipe.write(json.dumps({"type": "stop"}) + "\n")
+                        pipe.flush()
+                        sent_stop = True
+                    except Exception:
+                        pass  # intentional cleanup: send stop control before closing stdin pipe
                 with pending_inputs_lock:
                     leftover_bufs = list(pending_inputs.values())
                     pending_inputs.clear()
@@ -568,7 +591,10 @@ class ExperimentalLiveSeparator:
                                 stem_reply_copied.set()
                                 continue
                         except Exception:
-                            logger.warning("Ignoring malformed external live stdout chunk JSON")
+                            if run_stop.is_set():
+                                logger.debug("Ignoring external live stdout chunk error during shutdown", exc_info=True)
+                            else:
+                                logger.warning("Ignoring malformed external live stdout chunk JSON")
                             stem_reply_copied.set()
                             continue
                         out_item = decoded
@@ -735,6 +761,8 @@ class ExperimentalLiveSeparator:
                 self._device_underflows = 0
                 self._overlap_add.reset()
                 self._last_read_abs_frame = self.ring_buffer.total_written_frames
+                self._last_worker_exitcode = None
+                self._last_worker_terminated_forcibly = False
 
                 if self._uses_external_python():
                     req_q, res_q, worker_pid = self._launch_external_worker_locked(
@@ -1219,7 +1247,13 @@ class ExperimentalLiveSeparator:
             except Exception:
                 pass  # intentional cleanup: close live output stream
 
-    def _cleanup_worker_only(self) -> None:
+    def _cleanup_worker_only(self, *, graceful_timeout: Optional[float] = None) -> None:
+        wait_timeout = (
+            self._EXTERNAL_GRACEFUL_STOP_TIMEOUT_SEC
+            if graceful_timeout is None
+            else max(0.05, float(graceful_timeout))
+        )
+        self._stop_event.set()
         if self._proc_stop_ev is not None:
             try:
                 self._proc_stop_ev.set()
@@ -1228,12 +1262,22 @@ class ExperimentalLiveSeparator:
         if self._req_q is not None:
             try:
                 self._req_q.put_nowait(None)
+            except queue.Full:
+                try:
+                    self._req_q.get_nowait()
+                except Exception:
+                    pass  # intentional cleanup: free queue slot for stop sentinel
+                try:
+                    self._req_q.put_nowait(None)
+                except Exception:
+                    logger.debug("Failed to enqueue live worker stop sentinel", exc_info=True)
             except Exception:
                 logger.debug("Failed to enqueue live worker stop sentinel", exc_info=True)
         if self._proc is not None:
             proc = self._proc
-            proc.join(timeout=1.0)
+            proc.join(timeout=max(1.0, wait_timeout))
             if proc.is_alive():
+                self._last_worker_terminated_forcibly = True
                 try:
                     proc.terminate()
                 except Exception:
@@ -1245,14 +1289,36 @@ class ExperimentalLiveSeparator:
                 except Exception:
                     pass  # intentional cleanup: kill spawn worker
                 proc.join(timeout=0.3)
+            self._last_worker_exitcode = proc.exitcode
             self._proc = None
 
         if self._subproc is not None:
             sub = self._subproc
+            writer = self._subproc_writer_thread
+            if writer is not None and writer.is_alive() and writer is not threading.current_thread():
+                writer.join(timeout=0.5)
+            self._subproc_writer_thread = None
+
             if sub.poll() is None:
+                stdin_pipe = getattr(sub, "stdin", None)
+                if stdin_pipe is not None and not getattr(stdin_pipe, "closed", False):
+                    try:
+                        stdin_pipe.write(json.dumps({"type": "stop"}) + "\n")
+                        stdin_pipe.flush()
+                    except Exception:
+                        pass  # intentional cleanup: send stop control before graceful wait
+                    try:
+                        stdin_pipe.close()
+                    except Exception:
+                        pass  # intentional cleanup: close stdin pipe before waiting for exit
                 try:
-                    sub.wait(timeout=0.5)
+                    sub.wait(timeout=wait_timeout)
                 except Exception:
+                    logger.warning(
+                        "Live external worker did not exit within %.2fs after stop; terminating",
+                        wait_timeout,
+                    )
+                    self._last_worker_terminated_forcibly = True
                     try:
                         sub.terminate()
                         sub.wait(timeout=0.5)
@@ -1262,6 +1328,14 @@ class ExperimentalLiveSeparator:
                             sub.wait(timeout=0.3)
                         except Exception:
                             pass  # intentional cleanup: kill subprocess after failed terminate
+            self._last_worker_exitcode = sub.poll()
+
+            for attr in ("_subproc_reader_thread", "_subproc_stderr_thread"):
+                th = getattr(self, attr, None)
+                if th is not None and th.is_alive() and th is not threading.current_thread():
+                    th.join(timeout=0.5)
+                setattr(self, attr, None)
+
             for pipe_name in ("stdin", "stdout", "stderr"):
                 pipe = getattr(sub, pipe_name, None)
                 if pipe is not None:
@@ -1306,7 +1380,7 @@ class ExperimentalLiveSeparator:
         self._proc_stop_ev = None
         self._worker_pid = None
 
-    def stop(self, *, status_message: str = "实验功能已停止") -> None:
+    def stop(self, *, status_message: str = "实验功能已停止", graceful_timeout: Optional[float] = None) -> None:
         with self._lock:
             self._cancel_start_requested = True
             self._stop_event.set()
@@ -1315,7 +1389,7 @@ class ExperimentalLiveSeparator:
         self.close_output_stream()
         if thread is not None and thread.is_alive() and thread is not threading.current_thread():
             thread.join(timeout=2.0)
-        self._cleanup_worker_only()
+        self._cleanup_worker_only(graceful_timeout=graceful_timeout)
         with self._lock:
             self._active = False
             self._status_message = status_message
