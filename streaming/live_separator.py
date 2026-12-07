@@ -297,6 +297,7 @@ class ExperimentalLiveSeparator:
         self._feed_lifecycle = BackgroundThreadLifecycle()
         self._feed_thread: Optional[threading.Thread] = None
         self._stream: Any = None
+        self._output_stream_error: Optional[str] = None
 
         # Spawn multiprocessing worker handles
         self._proc: Optional[multiprocessing.Process] = None
@@ -345,6 +346,11 @@ class ExperimentalLiveSeparator:
     def is_starting(self) -> bool:
         with self._lock:
             return self._starting
+
+    @property
+    def output_stream_error(self) -> Optional[str]:
+        with self._lock:
+            return self._output_stream_error
 
     def latest_metrics(self) -> LiveSeparationMetrics:
         snap = self.resource_manager.sample()
@@ -681,6 +687,7 @@ class ExperimentalLiveSeparator:
 
             self._starting = True
             self._cancel_start_requested = False
+            self._output_stream_error = None
             self._stop_event.set()
             run_stop = threading.Event()
             self._stop_event = run_stop
@@ -1143,16 +1150,22 @@ class ExperimentalLiveSeparator:
             )
             self._stop_event.wait(timeout=0.05)
 
-    def _ensure_output_stream(self, source_is_current: Optional[Callable[[], bool]] = None) -> None:
+    def _ensure_output_stream(self, source_is_current: Optional[Callable[[], bool]] = None) -> bool:
         with self._lock:
-            if self._stream is not None or self._stop_event.is_set() or not self._active:
-                return
+            self._output_stream_error = None
+            if self._stream is not None:
+                return True
+            if self._stop_event.is_set() or not self._active:
+                return False
             if source_is_current is not None and not source_is_current():
-                return
+                return False
         try:
             import sounddevice as sd  # type: ignore[import-not-found]
-        except ImportError:
-            return
+        except (ImportError, OSError) as exc:
+            logger.warning("Live separator monitor audio unavailable (sounddevice import failed): %s", exc)
+            with self._lock:
+                self._output_stream_error = str(exc)
+            return False
 
         def _callback(outdata, _frames, _time_info, _status) -> None:
             if self._stop_event.is_set() or (source_is_current is not None and not source_is_current()):
@@ -1180,7 +1193,10 @@ class ExperimentalLiveSeparator:
             if discard:
                 stream.stop()
                 stream.close()
-        except Exception:
+                return False
+            return True
+        except Exception as exc:
+            logger.warning("Failed to open live separator monitor output stream: %s", exc)
             if stream is not None:
                 try:
                     stream.stop()
@@ -1189,6 +1205,8 @@ class ExperimentalLiveSeparator:
                     pass  # intentional cleanup: close live output stream after open failure
             with self._lock:
                 self._stream = None
+                self._output_stream_error = str(exc)
+            return False
 
     def close_output_stream(self) -> None:
         with self._lock:

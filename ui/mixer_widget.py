@@ -231,6 +231,7 @@ class StemMixerWidget(QtWidgets.QWidget):
     quick_2stem_requested = QtCore.Signal()
     quick_recent_30_requested = QtCore.Signal()
     start_capture_requested = QtCore.Signal()
+    banner_message_requested = QtCore.Signal(str)
 
     def __init__(self, mixer_engine: StemMixerEngine, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1084,7 +1085,11 @@ class StemMixerWidget(QtWidgets.QWidget):
 
     def _on_play_clicked(self) -> None:
         self.before_play_requested.emit()
-        self.mixer_engine.play(open_audio_device=bool(getattr(self, "_open_audio_device", True)))
+        ok = self.mixer_engine.play(open_audio_device=bool(getattr(self, "_open_audio_device", True)))
+        if not ok and self.mixer_engine.last_output_error:
+            self.banner_message_requested.emit(
+                tr_key("mixer.playback_failed", v0=self.mixer_engine.last_output_error)
+            )
 
     def _on_speed_changed(self) -> None:
         speed = float(self.speed_combo.currentData() or 1.0)

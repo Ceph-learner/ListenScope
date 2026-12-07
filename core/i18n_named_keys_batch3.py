@@ -947,4 +947,40 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
         'ko': '빨강',
         'ja': '赤',
     },
+    'mixer.playback_failed': {
+        'zh': '❌ 分轨播放失败: {v0}',
+        'en': '❌ Stem playback failed: {v0}',
+        'ko': '❌ 스템 재생 실패: {v0}',
+        'ja': '❌ ステム再生に失敗しました: {v0}',
+    },
+    'chroma.export_progression_ok': {
+        'zh': '✅ 已导出和弦轨迹: {v0}',
+        'en': '✅ Exported chord progression: {v0}',
+        'ko': '✅ 코드 진행 내보내기 완료: {v0}',
+        'ja': '✅ コード進行を書き出しました: {v0}',
+    },
+    'chroma.export_progression_failed': {
+        'zh': '❌ 导出和弦轨迹失败: {v0}',
+        'en': '❌ Failed to export chord progression: {v0}',
+        'ko': '❌ 코드 진행 내보내기 실패: {v0}',
+        'ja': '❌ コード進行の書き出しに失敗しました: {v0}',
+    },
+    'main.piano_preview_failed': {
+        'zh': '❌ 钢琴试听播放失败: {v0}',
+        'en': '❌ Piano reference tone playback failed: {v0}',
+        'ko': '❌ 피아노 참고음 재생 실패: {v0}',
+        'ja': '❌ ピアノ参照音の再生に失敗しました: {v0}',
+    },
+    'main.metronome_play_failed': {
+        'zh': '❌ 节拍器启动失败，无法打开音频输出: {v0}',
+        'en': '❌ Failed to start metronome; audio output unavailable: {v0}',
+        'ko': '❌ 메트로놈 시작 실패, 오디오 출력을 열 수 없음: {v0}',
+        'ja': '❌ メトロノームを開始できませんでした（音声出力エラー）: {v0}',
+    },
+    'live.monitor_stream_unavailable': {
+        'zh': '⚠️ 实时分轨监听输出不可用: {v0}',
+        'en': '⚠️ Live separator monitor output unavailable: {v0}',
+        'ko': '⚠️ 실시간 분리 모니터 출력 사용 불가: {v0}',
+        'ja': '⚠️ リアルタイム分離のモニター出力が利用できません: {v0}',
+    },
 }

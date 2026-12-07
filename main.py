@@ -1120,7 +1120,11 @@ class ListenScopeController:
         )
         if pcm.size == 0:
             return
-        self.tone_preview.play(pcm)
+        try:
+            self.tone_preview.play(pcm)
+        except Exception as exc:
+            logger.warning("Piano reference tone playback failed: %s", exc)
+            self.window.show_banner_message(tr_key("main.piano_preview_failed", v0=exc))
 
     def _on_fft_scale_persist(self, _idx: int = 0) -> None:
         try:
@@ -1430,11 +1434,16 @@ class ListenScopeController:
             self.ab_player.pause()
             self.mixer_engine.pause()
             self.live_separator.close_output_stream()
-            self.metronome.start_standalone(open_audio_device=not self.use_mock_ai_for_demo)
-            self.window.chroma_widget.sync_metronome_ui(standalone_playing=True)
-            self.window.show_banner_message(
-                tr_key('main.RJ1201', v0=self.metronome.bpm, v1=self.metronome.beats_per_bar)
-            )
+            ok = self.metronome.start_standalone(open_audio_device=not self.use_mock_ai_for_demo)
+            if ok:
+                self.window.chroma_widget.sync_metronome_ui(standalone_playing=True)
+                self.window.show_banner_message(
+                    tr_key('main.RJ1201', v0=self.metronome.bpm, v1=self.metronome.beats_per_bar)
+                )
+            else:
+                self.window.chroma_widget.sync_metronome_ui(standalone_playing=False)
+                err = self.metronome.last_output_error or ""
+                self.window.show_banner_message(tr_key("main.metronome_play_failed", v0=err))
         else:
             self.metronome.stop_standalone()
             self.window.chroma_widget.sync_metronome_ui(standalone_playing=False)
@@ -1571,7 +1580,11 @@ class ListenScopeController:
                 self.mixer_engine.pause()
             elif self.mixer_engine.max_frames > 0:
                 self._on_mixer_before_play()
-                self.mixer_engine.play(open_audio_device=not self.use_mock_ai_for_demo)
+                ok = self.mixer_engine.play(open_audio_device=not self.use_mock_ai_for_demo)
+                if not ok and self.mixer_engine.last_output_error:
+                    self.window.show_banner_message(
+                        tr_key("mixer.playback_failed", v0=self.mixer_engine.last_output_error)
+                    )
         else:
             if self.ab_player.is_playing:
                 self.ab_player.pause()
@@ -2339,7 +2352,14 @@ class ListenScopeController:
                     source_is_current=lambda: self._capture_backend is backend,
                 )
                 if self._capture_backend is backend:
-                    self._put_latest(self._ui_banner_q, msg if not ok else f"✅ {msg}")
+                    if ok and self.live_separator.output_stream_error:
+                        banner_msg = tr_key(
+                            "live.monitor_stream_unavailable",
+                            v0=self.live_separator.output_stream_error,
+                        )
+                    else:
+                        banner_msg = msg if not ok else f"✅ {msg}"
+                    self._put_latest(self._ui_banner_q, banner_msg)
             finally:
                 self._put_latest(self._ui_live_pending_q, False)
 

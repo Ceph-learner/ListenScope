@@ -138,6 +138,11 @@ class HistoryABPlayer:
             return self._is_playing
 
     @property
+    def last_output_error(self) -> Optional[str]:
+        with self._lock:
+            return self._last_output_error
+
+    @property
     def loop_enabled(self) -> bool:
         with self._lock:
             return self._loop_enabled
@@ -589,6 +594,7 @@ class StemMixerEngine:
         self._loop_start_frame: Optional[int] = None
         self._loop_end_frame: Optional[int] = None
         self._stream: Any = None
+        self._last_output_error: Optional[str] = None
         self._stretcher = StreamingTimeStretcher(sample_rate=sample_rate, channels=channels)
 
     @property
@@ -600,6 +606,11 @@ class StemMixerEngine:
     def is_playing(self) -> bool:
         with self._lock:
             return self._is_playing
+
+    @property
+    def last_output_error(self) -> Optional[str]:
+        with self._lock:
+            return self._last_output_error
 
     @property
     def loop_enabled(self) -> bool:
@@ -801,10 +812,11 @@ class StemMixerEngine:
                 if self.metronome.overlay_enabled:
                     self.metronome.reset_phase()
 
-    def play(self, *, open_audio_device: bool = True) -> None:
+    def play(self, *, open_audio_device: bool = True) -> bool:
         with self._lock:
+            self._last_output_error = None
             if self._max_frames <= 0:
-                return
+                return False
             ws, we = self._active_window_locked()
             if self._position_frame < ws or self._position_frame >= we:
                 self._position_frame = ws
@@ -816,7 +828,8 @@ class StemMixerEngine:
                 elif self.metronome.overlay_enabled:
                     self.metronome.reset_phase()
         if open_audio_device:
-            self._ensure_output_stream()
+            return self._ensure_output_stream()
+        return True
 
     def pause(self) -> None:
         with self._lock:
@@ -1230,16 +1243,21 @@ class StemMixerEngine:
                 maxs[i] = float(np.max(mono))
             return mins, maxs
 
-    def _ensure_output_stream(self) -> None:
+    def _ensure_output_stream(self) -> bool:
         with self._lock:
-            if self._stream is not None or not self._is_playing:
-                return
+            self._last_output_error = None
+            if self._stream is not None:
+                return True
+            if not self._is_playing:
+                return False
         try:
             import sounddevice as sd  # type: ignore[import-not-found]
-        except (ImportError, OSError):
+        except (ImportError, OSError) as exc:
+            logger.warning("Failed to import sounddevice for stem mixer: %s", exc)
             with self._lock:
                 self._is_playing = False
-            return
+                self._last_output_error = str(exc)
+            return False
 
         self._closing.clear()
 
@@ -1267,8 +1285,9 @@ class StemMixerEngine:
             if discard:
                 stream.stop()
                 stream.close()
+            return True
         except Exception as exc:
-            logger.warning("Failed to open stem mixer output stream (pull-only mode): %s", exc)
+            logger.warning("Failed to open stem mixer output stream: %s", exc)
             if stream is not None:
                 try:
                     stream.stop()
@@ -1277,6 +1296,9 @@ class StemMixerEngine:
                     pass  # intentional cleanup: close stem mixer stream after open failure
             with self._lock:
                 self._stream = None
+                self._is_playing = False
+                self._last_output_error = str(exc)
+            return False
 
     def _close_output_stream(self) -> None:
         with self._lock:

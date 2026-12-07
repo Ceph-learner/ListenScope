@@ -461,6 +461,7 @@ class ChromaAndHarmonyWidget(QtWidgets.QWidget):
     key_lock_changed = QtCore.Signal(bool)
     key_locked_label_changed = QtCore.Signal(str)
     show_runway_fingering_changed = QtCore.Signal(bool)
+    banner_message_requested = QtCore.Signal(str)
 
     def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1144,12 +1145,20 @@ tr_key("chroma.help.progression_body"),
         )
         if not path:
             return
-        if path.lower().endswith(".txt"):
-            dest = Path(path)
-            dest.write_text(self._chord_history.export_plain_text(), encoding="utf-8")
-        else:
-            out = path if path.lower().endswith(".csv") else f"{path}.csv"
-            self._chord_history.export_csv(out)
+        try:
+            if path.lower().endswith(".txt"):
+                dest = Path(path)
+                dest.write_text(self._chord_history.export_plain_text(), encoding="utf-8")
+                saved_path = str(dest)
+            else:
+                out = path if path.lower().endswith(".csv") else f"{path}.csv"
+                self._chord_history.export_csv(out)
+                saved_path = str(out)
+        except Exception as exc:
+            logger.warning("Failed to export chord progression to %s: %s", path, exc)
+            self.banner_message_requested.emit(tr_key("chroma.export_progression_failed", v0=exc))
+            return
+        self.banner_message_requested.emit(tr_key("chroma.export_progression_ok", v0=saved_path))
 
     def _render_recent_progression(self) -> None:
         hist = self._chord_history.recent_chords()
