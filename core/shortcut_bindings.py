@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from PySide6 import QtGui
-
 # Stable action ids persisted in settings.json["shortcut_bindings"] (optional).
 DEFAULT_SHORTCUT_BINDINGS: dict[str, str] = {
     "play_ctrl_space": "Ctrl+Space",
@@ -79,6 +77,15 @@ SHORTCUT_ACTION_LABELS: dict[str, str] = {
 }
 
 
+def _load_qt_key_sequence() -> Any | None:
+    try:
+        from PySide6 import QtGui  # type: ignore[import-not-found]
+
+        return QtGui.QKeySequence
+    except ImportError:
+        return None
+
+
 def normalize_key_sequence_string(raw: Any) -> str:
     """Return portable sequence string, or empty if invalid / no keys."""
     if raw is None:
@@ -86,10 +93,13 @@ def normalize_key_sequence_string(raw: Any) -> str:
     text = str(raw).strip()
     if not text:
         return ""
-    seq = QtGui.QKeySequence(text)
+    qkeyseq = _load_qt_key_sequence()
+    if qkeyseq is None:
+        return text
+    seq = qkeyseq(text)
     if seq.isEmpty():
         return ""
-    portable = seq.toString(QtGui.QKeySequence.SequenceFormat.PortableText)
+    portable = seq.toString(qkeyseq.SequenceFormat.PortableText)
     return portable.strip()
 
 
@@ -98,7 +108,10 @@ def sequence_portable_key(seq_text: str) -> str:
     norm = normalize_key_sequence_string(seq_text)
     if not norm:
         return ""
-    return QtGui.QKeySequence(norm).toString(QtGui.QKeySequence.SequenceFormat.PortableText)
+    qkeyseq = _load_qt_key_sequence()
+    if qkeyseq is None:
+        return norm.lower()
+    return qkeyseq(norm).toString(qkeyseq.SequenceFormat.PortableText)
 
 
 def effective_bindings(overrides: dict[str, str] | None) -> dict[str, str]:
