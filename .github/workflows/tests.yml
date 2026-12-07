@@ -95,6 +95,36 @@ jobs:
           python -m pytest -q --tb=short
           tests/test_review_phase2g.py::test_g1_ast_static_chinese_strings_covered_by_i18n
           tests/test_review_phase2h.py::test_h3_ast_expanded_packages_chinese_strings_covered_by_i18n
+      - name: Verify clean .venv-ai-shape imports (no PySide6)
+        run: |
+          python -m venv /tmp/venv-ai-shape
+          /tmp/venv-ai-shape/bin/pip install --prefer-binary numpy scipy psutil nvidia-ml-py soundfile mido
+          /tmp/venv-ai-shape/bin/python - <<'PY'
+          import importlib, importlib.util, sys
+          assert importlib.util.find_spec("PySide6") is None, "PySide6 unexpectedly present in .venv-ai-shape"
+          sys.path.insert(0, ".")
+          for mod in (
+              "core.config",
+              "core.settings_store",
+              "core.pcm_transport",
+              "ai.backend",
+              "ai.worker",
+              "ai.job_manager",
+              "ai.resource_guard",
+              "separation.mdx_backend",
+              "separation.demucs_backend",
+              "streaming.live_separator",
+              "streaming.benchmark",
+              "analysis.midi_common",
+              "analysis.midi_transcription",
+              "scripts.check_env",
+          ):
+              importlib.import_module(mod)
+          from core.config import AIConfig
+          cfg = AIConfig()
+          assert cfg.mdx_overlap >= 0.0
+          print("CLEAN_AI_SHAPE_IMPORTS_OK")
+          PY
       - name: Pip install dry-run
         run: python -m pip install . --dry-run
 
