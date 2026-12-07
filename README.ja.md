@@ -65,12 +65,12 @@
 ## スクリーンショット
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="リアルタイムスペクトラム・8192 FFT・ピアノ鍵盤ビュー（ライトテーマ）" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="リアルタイムスペクトラム・波形と 8192 FFT 低域高精度モード（ライトテーマ）" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="ダークテーマとピアノ鍵盤ビュー・連続速度スライダー" /><br /><sub>ダークテーマ（8192 FFT · ピアノ鍵盤 · 0.25x–1.5x A/B 速度調整）</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="ダークテーマと 8192 FFT 低域高精度モード・連続速度スライダー" /><br /><sub>ダークテーマ（8192 FFT 低域高精度モード · 0.25x–1.5x A/B 速度調整）</sub></td>
 <td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="コードランウェイ・調の固定・視覚拍灯・ストロボチューナー・練習統計" /><br /><sub>コードランウェイ · 調の固定 · 視覚拍灯 · ストロボ · 練習統計</sub></td>
 </tr>
 <tr>

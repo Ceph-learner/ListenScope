@@ -65,12 +65,12 @@
 ## 스크린샷
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="실시간 스펙트럼, 8192 FFT, 피아노 건반 뷰(라이트 테마)" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="실시간 스펙트럼, 파형 및 8192 FFT 저역 정밀 모드(라이트 테마)" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="다크 테마와 피아노 건반 뷰 및 연속 배속 슬라이더" /><br /><sub>다크 테마 (8192 FFT · 피아노 건반 · 0.25x–1.5x A/B 배속)</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="다크 테마, 8192 FFT 저역 정밀 모드 및 연속 배속 슬라이더" /><br /><sub>다크 테마 (8192 FFT 저역 정밀 모드 · 0.25x–1.5x A/B 배속)</sub></td>
 <td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="코드 런웨이, 조성 고정, 시각 비트 라이트, 스트로브 튜너, 연습 통계" /><br /><sub>코드 런웨이 · 조성 고정 · 비트 라이트 · 스트로브 튜너 · 연습 통계</sub></td>
 </tr>
 <tr>

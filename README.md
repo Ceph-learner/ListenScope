@@ -65,12 +65,12 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="实时频谱、8192 FFT 与钢琴键盘视图（浅色主题）" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="实时频谱、波形与 8192 FFT 低频精度模式（浅色主题）" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="深色主题与英文界面（频谱钢琴键盘 · 0.25x–1.5x 变速滑块）" /><br /><sub>深色主题（8192 FFT · 频谱钢琴键盘 · 连续 A/B 变速）</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="深色主题与英文界面（8192 FFT 低频精度模式 · 0.25x–1.5x 变速滑块）" /><br /><sub>深色主题（8192 FFT 低频精度模式 · 连续 A/B 变速）</sub></td>
 <td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="和弦跑道、调性锁定、视觉拍灯、频闪音准与练习统计" /><br /><sub>和弦跑道 · 调性锁定 · 视觉拍灯 · 频闪音准 · 跟弹反馈</sub></td>
 </tr>
 <tr>

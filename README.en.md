@@ -65,12 +65,12 @@ See the [User Guide](docs/USER_GUIDE.en.md) for detailed instructions and typica
 ## Screenshots
 
 <p align="center">
-  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="Live spectrum, 8192 FFT, and piano keyboard view (light theme)" width="860" />
+  <img src="docs/images/listenscope_light_spectrum_1366x768.png" alt="Live spectrum, waveform, and 8192 FFT low-frequency precision mode (light theme)" width="860" />
 </p>
 
 <table>
 <tr>
-<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="Dark theme with piano keyboard and continuous speed slider" /><br /><sub>Dark theme (8192 FFT · Piano keyboard · 0.25x–1.5x A/B speed)</sub></td>
+<td align="center" width="50%"><img src="docs/images/listenscope_dark_en_spectrum_1366x768.png" alt="Dark theme with 8192 FFT low-frequency precision mode and continuous speed slider" /><br /><sub>Dark theme (8192 FFT low-frequency mode · 0.25x–1.5x A/B speed)</sub></td>
 <td align="center" width="50%"><img src="docs/images/listenscope_light_chord_1366x768.png" alt="Chord runway, key lock, beat lights, strobe tuner, and practice stats" /><br /><sub>Chord runway · Key lock · Beat lights · Strobe tuner · Practice stats</sub></td>
 </tr>
 <tr>
