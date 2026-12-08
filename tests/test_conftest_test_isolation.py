@@ -94,3 +94,36 @@ def test_isolate_ai_python_discovery_blocks_sibling_venv(
     assert isolate_ai_python_discovery.is_dir()
     assert main_mod._discover_ai_python_executable(allow_broad_scan=False) is None
     assert main_mod._discover_midi_python_executable() is None
+
+
+def test_fake_ample_resources_is_opt_in_and_overrides_low_host_ram(
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    """Explicit fake_ample_resources shields AI tests under 800 MiB RAM without masking threshold tests."""
+    from types import SimpleNamespace
+    import psutil
+    from core.config import ResourceLimits
+    from core.resource_manager import ResourceManager
+
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(total=16 * 1024**3, available=800 * 1024**2, percent=95.0, used=15 * 1024**3),
+    )
+
+    rm_real = ResourceManager(ResourceLimits())
+    try:
+        ok_low, reason_low = rm_real.can_start_ai_job("2stem", require_gpu=False)
+        assert ok_low is False
+        assert "3072" in (reason_low or "")
+    finally:
+        rm_real.close()
+
+    request.getfixturevalue("fake_ample_resources")
+    rm_iso = ResourceManager(ResourceLimits())
+    try:
+        ok_iso, _ = rm_iso.can_start_ai_job("2stem", require_gpu=False)
+        assert ok_iso is True
+    finally:
+        rm_iso.close()

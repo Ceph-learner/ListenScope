@@ -1475,7 +1475,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         act_show = menu.addAction(tr_key("main.show_listenscope"))
         act_show.triggered.connect(self.show_from_tray)
         act_settings = menu.addAction(tr_key("main.open_settings"))
-        act_settings.triggered.connect(lambda: (self.show_from_tray(), self.open_settings_dialog()))
+        act_settings.triggered.connect(self._open_settings_from_tray)
         menu.addSeparator()
         act_quit = menu.addAction(tr_key("main.quit_listenscope"))
         act_quit.triggered.connect(self.force_quit)
@@ -1498,6 +1498,10 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self.show()
         self.raise_()
         self.activateWindow()
+
+    def _open_settings_from_tray(self) -> None:
+        self.show_from_tray()
+        self.open_settings_dialog()
 
     def force_quit(self) -> None:
         self._force_quit = True
@@ -3079,6 +3083,12 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
 
         self._uninstall_text_input_guard()
 
+        if hasattr(self, "chroma_widget") and _is_qt_valid(self.chroma_widget):
+            self.chroma_widget.configure_chord_practice(preview_player=None, before_play=None)
+            self.chroma_widget.connect_piano_preview(None)
+        if hasattr(self, "spectrum_widget") and _is_qt_valid(self.spectrum_widget):
+            self.spectrum_widget.connect_piano_preview(None)
+
         for anim in list(getattr(self, "__dict__", {}).values()):
             if hasattr(anim, "teardown") and callable(getattr(anim, "teardown")):
                 try:
@@ -3116,15 +3126,31 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     pass
 
         if self._tray_icon is not None:
+            menu = None
+            if hasattr(self._tray_icon, "contextMenu"):
+                try:
+                    menu = self._tray_icon.contextMenu()
+                except Exception:
+                    menu = None  # intentional cleanup: inspect tray menu during shutdown
             if hasattr(self._tray_icon, "setContextMenu"):
                 try:
                     self._tray_icon.setContextMenu(None)
                 except Exception:
                     pass  # intentional cleanup: clear tray context menu during shutdown
+            if hasattr(self._tray_icon, "activated"):
+                try:
+                    self._tray_icon.activated.disconnect(self._on_tray_activated)
+                except (RuntimeError, TypeError):
+                    pass
             try:
                 self._tray_icon.hide()
             except Exception:
                 pass  # intentional cleanup: hide tray icon during shutdown
+            if menu is not None:
+                try:
+                    menu.deleteLater()
+                except Exception:
+                    pass  # intentional cleanup: release tray menu during shutdown
 
         if self._style_hints_connected:
             app_inst = QtGui.QGuiApplication.instance()

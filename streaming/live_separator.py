@@ -1402,6 +1402,10 @@ class ExperimentalLiveSeparator:
             ai_buffer_seconds=0.0,
         )
 
+    def clear_callbacks(self) -> None:
+        """Clear controller callback hooks to break shutdown reference cycles."""
+        self._is_offline_job_busy_fn = None
+
 
 def _cli_main() -> int:
     parser = argparse.ArgumentParser(description="ListenScope Isolated Live 2-Stem Worker")

@@ -65,7 +65,9 @@ def test_release_all_after_worker_exit_without_unlink() -> None:
         shared_memory.SharedMemory(name=name)
 
 
-def test_ai_job_manager_emergency_stop_clears_pcm_registry(tmp_path: Path) -> None:
+def test_ai_job_manager_emergency_stop_clears_pcm_registry(
+    tmp_path: Path, fake_ample_resources
+) -> None:
     from core.logging import PerformanceLogger
     from core.models import AIJobRequest
     from core.resource_manager import ResourceManager

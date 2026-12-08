@@ -72,7 +72,9 @@ def _run_2stem_and_get_input_wav(app: QtWidgets.QApplication, ctrl) -> Path:
     return input_wav
 
 
-def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(tmp_path: Path) -> None:
+def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(
+    tmp_path: Path, fake_ample_resources
+) -> None:
     import main as main_mod
 
     app = _ensure_qapp()

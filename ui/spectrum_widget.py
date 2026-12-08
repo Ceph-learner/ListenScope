@@ -1034,5 +1034,5 @@ class SpectrumAnalysisWidget(QtWidgets.QWidget):
             self._fft_ballistics.set_target(y_sel)
         self._fft_curve.setData(self._fft_x, y_sel, skipFiniteCheck=True)
 
-    def connect_piano_preview(self, callback) -> None:
+    def connect_piano_preview(self, callback: Optional[Callable[[int], None]]) -> None:
         self._piano_keyboard._on_preview = callback

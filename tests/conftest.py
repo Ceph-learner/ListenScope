@@ -112,3 +112,46 @@ def isolate_ai_python_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(Path, "home", lambda: iso_root)
     monkeypatch.setattr(sys, "executable", str(fake_exe))
     return iso_root
+
+
+@pytest.fixture
+def fake_ample_resources(monkeypatch: pytest.MonkeyPatch):
+    """Provide deterministic ample RAM/VRAM overrides so AI tests do not flake on low-RAM hosts.
+
+    Intentionally NOT ``autouse`` so real resource-threshold tests continue to verify
+    memory guardrails. Opt in explicitly for functional tests that submit AI separation
+    jobs unrelated to host free RAM.
+    """
+    from types import SimpleNamespace
+
+    import psutil
+
+    from core.resource_manager import ResourceManager, SimulationOverrides
+
+    overrides = SimulationOverrides(
+        system_ram_total_mb=16384.0,
+        system_ram_available_mb=12000.0,
+        main_ram_mb=256.0,
+        ai_worker_ram_mb=0.0,
+        vram_total_mb=8192.0,
+        vram_used_mb=1024.0,
+        vram_free_mb=7168.0,
+    )
+    monkeypatch.setattr(
+        psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(
+            total=16 * 1024**3,
+            available=12 * 1024**3,
+            percent=25.0,
+            used=4 * 1024**3,
+        ),
+    )
+    orig_init = ResourceManager.__init__
+
+    def _wrapped_init(rm_self: ResourceManager, *args, **kwargs) -> None:
+        orig_init(rm_self, *args, **kwargs)
+        rm_self.set_simulation_overrides(overrides)
+
+    monkeypatch.setattr(ResourceManager, "__init__", _wrapped_init)
+    return overrides
