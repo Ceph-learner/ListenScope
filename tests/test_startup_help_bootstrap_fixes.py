@@ -41,7 +41,9 @@ def _get_app() -> QtWidgets.QApplication:
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
-def test_help_badge_parentless_hidden_and_zero_stray_toplevel_flashes(tmp_path: Path) -> None:
+def test_help_badge_parentless_hidden_and_zero_stray_toplevel_flashes(
+    tmp_path: Path, isolate_ai_python_discovery: Path
+) -> None:
     """HelpBadge without a parent stays hidden; constructing MainWindow/SettingsDialog shows zero stray tiny top-level windows."""
     app = _get_app()
     set_help_mode_enabled(True)
@@ -120,7 +122,9 @@ def test_focus_ring_animator_never_shows_overlay_preshow() -> None:
         host.close()
 
 
-def test_tooltip_guard_strictly_allows_help_badges_only(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tooltip_guard_strictly_allows_help_badges_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolate_ai_python_discovery: Path
+) -> None:
     """Native Qt ToolTip events never pop up on non-HelpBadge widgets (even chord_progression_lbl), only on `[?]` HelpBadges."""
     app = _get_app()
     set_help_mode_enabled(True)
@@ -203,7 +207,7 @@ def test_no_unexpected_settooltip_calls_in_ui_source() -> None:
 
 
 def test_nonblocking_startup_pytorch_scan_and_ui_tick_drain(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolate_ai_python_discovery: Path
 ) -> None:
     """Startup discovery avoids blocking scan in __init__ and drains async discovery result cleanly on _on_ui_tick."""
     app = _get_app()

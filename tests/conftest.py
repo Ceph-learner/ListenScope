@@ -1,8 +1,30 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+_WINDOWS_FONTS_DIR = r"C:\Windows\Fonts"
+
+
+def _ensure_windows_qt_fontdir(
+    *,
+    platform: str | None = None,
+    fonts_dir: str = _WINDOWS_FONTS_DIR,
+) -> None:
+    """Ensure Windows offscreen Qt can locate system fonts before any Qt import.
+
+    Only populates ``QT_QPA_FONTDIR`` when running on ``win32``, the variable is
+    not already set, and ``C:\\Windows\\Fonts`` exists. Never overwrites an
+    explicit user/CI value.
+    """
+    eff_platform = sys.platform if platform is None else platform
+    if eff_platform == "win32" and "QT_QPA_FONTDIR" not in os.environ and os.path.isdir(fonts_dir):
+        os.environ.setdefault("QT_QPA_FONTDIR", fonts_dir)
+
+
+_ensure_windows_qt_fontdir()
 
 
 def _restore_zh_ui_language() -> None:
@@ -62,3 +84,31 @@ def stub_worker_cli(monkeypatch, external_python):
         return external_python
 
     return configure
+
+
+@pytest.fixture
+def isolate_ai_python_discovery(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep external AI/MIDI Python auto-discovery strictly inside ``tmp_path``.
+
+    Intentionally NOT ``autouse`` so dedicated auto-discovery tests keep full
+    control. Use explicitly in GUI smoke and startup tests so a real sibling
+    ``.venv-ai`` (found via ``main.ROOT``, ``sys.executable`` ancestors up to
+    ``exe_dir.parent.parent``, ``Path.home()``, or ``LISTENSCOPE_*_PYTHON``)
+    cannot leak into tests or spawn ``ListenScope-ExtAIProbe`` threads.
+    """
+    import main as main_mod
+
+    iso_root = tmp_path / "_isolated_ai_env"
+    if sys.platform == "win32":
+        fake_exe = iso_root / "venv" / "Scripts" / "python.exe"
+    else:
+        fake_exe = iso_root / "venv" / "bin" / "python"
+    fake_exe.parent.mkdir(parents=True, exist_ok=True)
+    fake_exe.write_text("", encoding="utf-8")
+
+    monkeypatch.delenv("LISTENSCOPE_AI_PYTHON", raising=False)
+    monkeypatch.delenv("LISTENSCOPE_MIDI_PYTHON", raising=False)
+    monkeypatch.setattr(main_mod, "ROOT", iso_root)
+    monkeypatch.setattr(Path, "home", lambda: iso_root)
+    monkeypatch.setattr(sys, "executable", str(fake_exe))
+    return iso_root

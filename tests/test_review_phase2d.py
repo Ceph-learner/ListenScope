@@ -45,7 +45,9 @@ def test_w1_system_loopback_follows_default_device_change_without_stream_error()
     )
 
 
-def test_w2_force_quit_from_hidden_tray_quits_app_hides_tray_and_has_exit_watchdog(tmp_path: Path) -> None:
+def test_w2_force_quit_from_hidden_tray_quits_app_hides_tray_and_has_exit_watchdog(
+    tmp_path: Path, isolate_ai_python_discovery: Path
+) -> None:
     """W2: force_quit() from hidden tray must hide tray, invoke app.quit(), and main.py must have exit watchdog."""
     from main import ListenScopeController
 
@@ -323,7 +325,9 @@ def test_w10_ast_guard_all_enum_references_exist() -> None:
     assert bad == [], f"Invalid Enum member references found: {bad}"
 
 
-def test_w10_ui_tick_isolates_queue_handler_exceptions(tmp_path: Path) -> None:
+def test_w10_ui_tick_isolates_queue_handler_exceptions(
+    tmp_path: Path, isolate_ai_python_discovery: Path
+) -> None:
     """W10: each queue handler in _on_ui_tick must be isolated with try/except + logger.exception."""
     from core.models import AIJobResult, AIJobState
     from main import ListenScopeController
