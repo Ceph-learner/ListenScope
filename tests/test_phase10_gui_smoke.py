@@ -21,7 +21,9 @@ from core.resource_manager import SimulationOverrides
 from main import ListenScopeController
 
 
-def test_desktop_gui_headless_smoke_capture_settings_and_emergency_stop(tmp_path, monkeypatch) -> None:
+def test_desktop_gui_headless_smoke_capture_settings_and_emergency_stop(
+    tmp_path, monkeypatch, isolate_ai_python_discovery
+) -> None:
     import psutil
 
     monkeypatch.setattr(
@@ -72,7 +74,9 @@ def test_desktop_gui_headless_smoke_capture_settings_and_emergency_stop(tmp_path
         app.processEvents()
 
 
-def test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path, monkeypatch) -> None:
+def test_gui_refuses_live_monitor_when_process_capture_falls_back(
+    tmp_path, monkeypatch, isolate_ai_python_discovery
+) -> None:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "ws")
     button = None
@@ -103,7 +107,9 @@ def test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path, monk
         app.processEvents()
 
 
-def test_stopping_capture_invalidates_and_stops_live_before_backend(tmp_path, monkeypatch) -> None:
+def test_stopping_capture_invalidates_and_stops_live_before_backend(
+    tmp_path, monkeypatch, isolate_ai_python_discovery
+) -> None:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "ws")
     calls = []
@@ -130,7 +136,9 @@ def test_stopping_capture_invalidates_and_stops_live_before_backend(tmp_path, mo
         app.processEvents()
 
 
-def test_startup_storage_janitor_deferred_until_after_main_window_init(tmp_path, monkeypatch) -> None:
+def test_startup_storage_janitor_deferred_until_after_main_window_init(
+    tmp_path, monkeypatch, isolate_ai_python_discovery
+) -> None:
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     app.processEvents()
 
@@ -199,7 +207,9 @@ def test_startup_storage_janitor_deferred_until_after_main_window_init(tmp_path,
     assert events.count("janitor_thread_start") == 1
 
 
-def test_gui_smoke_tests_leave_no_uncollected_controller_or_window_cycle(tmp_path, monkeypatch) -> None:
+def test_gui_smoke_tests_leave_no_uncollected_controller_or_window_cycle(
+    tmp_path, monkeypatch, isolate_ai_python_discovery
+) -> None:
     created: list[tuple[weakref.ReferenceType, weakref.ReferenceType]] = []
     orig_init = ListenScopeController.__init__
 
@@ -209,12 +219,16 @@ def test_gui_smoke_tests_leave_no_uncollected_controller_or_window_cycle(tmp_pat
 
     monkeypatch.setattr(ListenScopeController, "__init__", _tracking_init)
 
-    test_gui_refuses_live_monitor_when_process_capture_falls_back(tmp_path / "t2", monkeypatch)
+    test_gui_refuses_live_monitor_when_process_capture_falls_back(
+        tmp_path / "t2", monkeypatch, isolate_ai_python_discovery
+    )
     assert len(created) == 1
     assert created[-1][0]() is None
     assert created[-1][1]() is None
 
-    test_stopping_capture_invalidates_and_stops_live_before_backend(tmp_path / "t3", monkeypatch)
+    test_stopping_capture_invalidates_and_stops_live_before_backend(
+        tmp_path / "t3", monkeypatch, isolate_ai_python_discovery
+    )
     assert len(created) == 2
     assert created[-1][0]() is None
     assert created[-1][1]() is None

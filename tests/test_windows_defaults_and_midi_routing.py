@@ -427,7 +427,9 @@ def test_p0_defaults_mdx_segment_preserved_and_legacy_settings_compat(tmp_path: 
         app.processEvents()
 
 
-def test_p0_ram_guardrail_refusal_shows_available_ram_and_reason(tmp_path: Path) -> None:
+def test_p0_ram_guardrail_refusal_shows_available_ram_and_reason(
+    tmp_path: Path, isolate_ai_python_discovery: Path
+) -> None:
     app = _get_app()
     work_dir = tmp_path / "work"
     ctrl = main_mod.ListenScopeController(
