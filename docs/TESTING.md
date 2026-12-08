@@ -84,4 +84,15 @@ $env:PYTHONUTF8 = "1"
 - [`tests/test_review_phase2d.py`](../tests/test_review_phase2d.py)（`test_w2_force_quit_from_hidden_tray_quits_app_hides_tray_and_has_exit_watchdog`、`test_w10_ui_tick_isolates_queue_handler_exceptions`）
 - [`tests/test_windows_defaults_and_midi_routing.py`](../tests/test_windows_defaults_and_midi_routing.py)（`test_p0_ram_guardrail_refusal_shows_available_ram_and_reason`）
 
+### 4. `git` PATH 要求与低空闲内存资源隔离
+
+- **`git` 须在 `PATH` 上**：[`tests/test_review_phase2d.py`](../tests/test_review_phase2d.py) 中的 `test_w9_dev_build_displays_real_version_with_git_short_sha` 会调用 `git` 获取未打 tag 开发版的短 SHA（如 `1.1.1-dev+ad81196`），Windows 本机运行全量测试前需确认 `git --version` 在当前终端 `PATH` 可用。
+- **低空闲内存时的资源隔离**：AI 分轨启动门槛默认要求可用 RAM ≥ 3072 MiB。为避免本机剩余内存紧张时（如仅余 0.5–1.2 GB）误触发非内存门槛测试失败，[`tests/conftest.py`](../tests/conftest.py) 提供了显式 fixture **`fake_ample_resources`**（刻意不设为全局 `autouse`，不掩盖 `test_resource_manager.py`、`test_resource_leaks.py`、`test_review_phase2f.py::test_f11`、`test_windows_defaults_and_midi_routing.py::test_p0` 等内存门槛回归），子进程用例亦显式注入了 `SimulationOverrides`。目前已隔离以下 AI 提交与流程用例：
+  - `tests/test_p3_5_ab_absolute_frame_lock.py::test_append_a_nudge_during_live_capture_does_not_shift_locked_selection`
+  - `tests/test_p3_5_mixer_empty_selection_ux.py::test_p3_5_idle_hides_zero_progress_and_separates_selected_vs_recent30_and_4lang_i18n`
+  - `tests/test_p3_5_mixer_empty_selection_ux.py::test_p3_5_narrow_1093x566_at_125_scale_both_flows_visible_and_actionable`（子进程脚本内显式设置 `SimulationOverrides`）
+  - `tests/test_p3_arch3_pcm_transport.py::test_ai_job_manager_emergency_stop_clears_pcm_registry`
+  - `tests/test_audit3_regressions.py::test_ab_player_rejects_rolled_out_range_and_controller_syncs_stems`
+
+
 

@@ -513,13 +513,28 @@ class ListenScopeController:
         self._res_stop_event = threading.Event()
         self._shutdown_done = False
 
+        _sampler_ctrl_ref = weakref.ref(self)
+        _sampler_rm = self.resource_manager
+        _sampler_stop = self._res_stop_event
+
         def _resource_sampler_loop() -> None:
-            while not self._res_stop_event.is_set() and not self._shutdown_done:
+            while not _sampler_stop.is_set():
+                ctrl_obj = _sampler_ctrl_ref()
+                if ctrl_obj is None or ctrl_obj._shutdown_done:
+                    break
+                ctrl_obj = None
                 try:
-                    self._latest_rsnap = self.resource_manager.sample()
+                    snap = _sampler_rm.sample()
                 except Exception:
                     logger.debug("background resource sample failed", exc_info=True)
-                self._res_stop_event.wait(1.2)
+                else:
+                    ctrl_obj = _sampler_ctrl_ref()
+                    if ctrl_obj is None or ctrl_obj._shutdown_done:
+                        ctrl_obj = None
+                        break
+                    ctrl_obj._latest_rsnap = snap
+                    ctrl_obj = None
+                _sampler_stop.wait(1.2)
 
         threading.Thread(
             target=_resource_sampler_loop,
@@ -672,7 +687,7 @@ class ListenScopeController:
         w.appearance_applied.connect(self._on_appearance_applied)
         w.close_behavior_changed.connect(self._on_close_behavior_changed)
         w.shortcut_bindings_changed.connect(self._on_shortcut_bindings_changed)
-        w.check_updates_requested.connect(lambda: self.check_for_updates(manual=True))
+        w.check_updates_requested.connect(self._on_check_updates_manual)
         w.ab_bookmark_save_requested.connect(self._on_ab_bookmark_save)
         w.ab_bookmark_select_requested.connect(self._on_ab_bookmark_select)
         w.ab_bookmark_delete_requested.connect(self._on_ab_bookmark_delete)
@@ -694,6 +709,9 @@ class ListenScopeController:
         w.restart_requested.connect(self.restart_application)
         get_bootstrap_manager().completed.connect(self._on_bootstrap_completed)
         w.first_run_coach_dismissed.connect(self._on_first_run_coach_dismissed)
+
+    def _on_check_updates_manual(self) -> None:
+        self.check_for_updates(manual=True)
 
     def _on_first_run_coach_dismissed(self) -> None:
         self._first_run_coach_dismissed = True
@@ -3013,6 +3031,10 @@ class ListenScopeController:
                 logger.debug("save practice settings during shutdown failed", exc_info=True)
         if hasattr(self, "_timer"):
             self._timer.stop()
+            try:
+                self._timer.timeout.disconnect(self._on_ui_tick)
+            except (RuntimeError, TypeError):
+                pass
         _run_bounded("previews", lambda: (self._stop_drum_preview(), self._stop_chord_preview()), max_timeout_s=0.15)
         _run_bounded("capture", self.stop_capture, max_timeout_s=0.35)
         _run_bounded("playback", lambda: (self.metronome.stop_standalone(), self.ab_player.stop(), self.mixer_engine.clear()), max_timeout_s=0.20)
@@ -3020,6 +3042,10 @@ class ListenScopeController:
         if self.live_separator.is_active or self.live_separator.is_starting:
             _run_bounded("live_separator", self.live_separator.stop, max_timeout_s=0.20)
         _run_bounded("ai_job_manager", self.ai_job_manager.shutdown, max_timeout_s=0.20)
+        if hasattr(self, "ai_job_manager"):
+            self.ai_job_manager.clear_callbacks()
+        if hasattr(self, "live_separator"):
+            self.live_separator.clear_callbacks()
         _run_bounded(
             "subprocesses",
             lambda: terminate_all_active_subprocesses(timeout=0.18),
@@ -3032,6 +3058,14 @@ class ListenScopeController:
         teardown_application_file_logging()
         if hasattr(self, "window") and self.window is not None:
             self.window.set_closing_handler(None)
+            try:
+                self.window.check_updates_requested.disconnect(self._on_check_updates_manual)
+            except (RuntimeError, TypeError):
+                pass
+            try:
+                self.window.spectrum_widget._fft_scale_combo.currentIndexChanged.disconnect(self._on_fft_scale_persist)
+            except (RuntimeError, TypeError, AttributeError):
+                pass
             try:
                 self.window.prepare_for_shutdown()
             except Exception:

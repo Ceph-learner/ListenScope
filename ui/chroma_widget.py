@@ -2033,7 +2033,7 @@ tr_key("chroma.help.progression_body"),
         if hasattr(self, "_chroma_piano"):
             self._chroma_piano.set_pitch_class_energies(cur)
 
-    def connect_piano_preview(self, callback: Callable[[int], None]) -> None:
+    def connect_piano_preview(self, callback: Callable[[int], None] | None) -> None:
         if hasattr(self, "_chroma_piano"):
             self._chroma_piano._on_preview = callback
 

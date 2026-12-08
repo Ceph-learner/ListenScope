@@ -52,7 +52,9 @@ def _pump_until(app: QtWidgets.QApplication, ctrl, pred, *, timeout_sec: float =
     raise AssertionError("Timed out waiting for controller condition")
 
 
-def test_p3_5_idle_hides_zero_progress_and_separates_selected_vs_recent30_and_4lang_i18n(tmp_path: Path) -> None:
+def test_p3_5_idle_hides_zero_progress_and_separates_selected_vs_recent30_and_4lang_i18n(
+    tmp_path: Path, fake_ample_resources
+) -> None:
     import main as main_mod
     from core.appearance import Appearance
     from core.models import AIJobProgress, AIJobState
@@ -186,6 +188,7 @@ import numpy as np
 from PySide6 import QtCore, QtWidgets
 import main as main_mod
 from core.appearance import Appearance
+from core.resource_manager import SimulationOverrides
 
 def _png_dim(p: Path):
     with open(p, "rb") as f:
@@ -198,6 +201,16 @@ ctrl = main_mod.ListenScopeController(
     midi_python_executable="",
     work_dir=Path({str(tmp_path / f"work_{mode}")!r}),
     settings_path=Path({str(tmp_path / f"settings_{mode}.json")!r}),
+)
+ctrl.resource_manager.set_simulation_overrides(
+    SimulationOverrides(
+        system_ram_total_mb=16384.0,
+        system_ram_available_mb=12000.0,
+        main_ram_mb=256.0,
+        vram_total_mb=8192.0,
+        vram_used_mb=1024.0,
+        vram_free_mb=7168.0,
+    )
 )
 try:
     ctrl._timer.stop()

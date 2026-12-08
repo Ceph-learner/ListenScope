@@ -155,6 +155,13 @@ class AIJobManager:
         with self._lock:
             self._completion_callbacks.append(cb)
 
+    def clear_callbacks(self) -> None:
+        """Clear registered progress/completion callbacks and readiness provider."""
+        with self._lock:
+            self._progress_callbacks.clear()
+            self._completion_callbacks.clear()
+            self._gpu_readiness_provider = None
+
     def _dispatch_progress(self, prog: AIJobProgress) -> None:
         with self._lock:
             self._latest_progress = prog
@@ -804,5 +811,8 @@ class AIJobManager:
             return self._last_result
 
     def shutdown(self) -> None:
-        if self.is_busy:
-            self.emergency_stop("ListenScope 关闭，清理 AI Worker")
+        try:
+            if self.is_busy:
+                self.emergency_stop("ListenScope 关闭，清理 AI Worker")
+        finally:
+            self.clear_callbacks()
