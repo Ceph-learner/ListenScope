@@ -73,8 +73,11 @@ def _run_2stem_and_get_input_wav(app: QtWidgets.QApplication, ctrl) -> Path:
 
 
 def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(
-    tmp_path: Path, fake_ample_resources
+    tmp_path: Path,
+    fake_ample_resources,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     app = _ensure_qapp()
@@ -151,7 +154,11 @@ def test_append_a_nudge_during_live_capture_does_not_shift_locked_selection(
         app.processEvents()
 
 
-def test_append_a_all_nudge_directions_and_shortcuts_preserve_locked_frames(tmp_path: Path) -> None:
+def test_append_a_all_nudge_directions_and_shortcuts_preserve_locked_frames(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
     from PySide6 import QtCore
 

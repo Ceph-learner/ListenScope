@@ -50,7 +50,9 @@ def test_p1_stem_mixer_play_failure_shows_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     wav_path = tmp_path / "vocals.wav"
@@ -104,7 +106,9 @@ def test_e1_chroma_export_progression_failure_shows_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     ctrl = main_mod.ListenScopeController(
@@ -162,7 +166,9 @@ def test_p2_piano_reference_tone_failure_shows_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     ctrl = main_mod.ListenScopeController(
@@ -198,7 +204,9 @@ def test_p3_metronome_standalone_failure_shows_error_not_success_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     ctrl = main_mod.ListenScopeController(
@@ -285,7 +293,9 @@ def test_p1_stem_mixer_play_success_with_device_and_pull_only(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     wav_path = tmp_path / "vocals.wav"
@@ -327,7 +337,9 @@ def test_e1_chroma_export_progression_success_writes_files_and_shows_ok_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     ctrl = main_mod.ListenScopeController(
@@ -377,7 +389,9 @@ def test_p3_metronome_standalone_success_with_device_shows_ok_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     ctrl = main_mod.ListenScopeController(
@@ -413,7 +427,9 @@ def test_p4_live_separator_output_stream_success_and_controller_banner(
     qapp: QtWidgets.QApplication,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     audio_cfg = AudioConfig(sample_rate=48000, channels=2, ring_buffer_seconds=4)

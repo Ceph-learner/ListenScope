@@ -462,7 +462,11 @@ def test_ab_and_mixer_stretched_metronome_exports(tmp_path: Path) -> None:
         mixer.clear()
 
 
-def test_settings_v2_backward_compat_ui_transposition_and_stale_generation_guard(tmp_path: Path) -> None:
+def test_settings_v2_backward_compat_ui_transposition_and_stale_generation_guard(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     settings_path = tmp_path / "cfg" / "settings.json"
     settings_path.parent.mkdir(parents=True, exist_ok=True)

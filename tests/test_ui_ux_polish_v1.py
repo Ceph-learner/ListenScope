@@ -226,7 +226,11 @@ def test_drum_preview_player_progress_and_mixer_16step_highlight(tmp_path: Path,
         mixer.close()
 
 
-def test_small_window_1280x720_mixer_geometry_and_quick_midi_selectors(tmp_path: Path) -> None:
+def test_small_window_1280x720_mixer_geometry_and_quick_midi_selectors(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     app = _get_app()
     ctrl = main_mod.ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path)
     try:

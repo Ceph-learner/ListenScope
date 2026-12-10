@@ -243,8 +243,11 @@ def test_process_loopback_watchdog_stops_when_tap_disconnects() -> None:
 
 
 def test_ab_player_rejects_rolled_out_range_and_controller_syncs_stems(
-    tmp_path: Path, fake_ample_resources
+    tmp_path: Path,
+    fake_ample_resources,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(
         use_mock_ai_for_demo=True,

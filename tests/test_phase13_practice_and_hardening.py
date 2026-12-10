@@ -357,7 +357,11 @@ def test_analysis_worker_reset_harmony() -> None:
     assert not aw.analyze_latest_once().chord.is_silent
 
 
-def test_phase13_headless_gui_practice_shortcut_and_hud_integration(tmp_path: Path) -> None:
+def test_phase13_headless_gui_practice_shortcut_and_hud_integration(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(
         use_mock_ai_for_demo=True,

@@ -288,7 +288,11 @@ def test_stem_mixer_engine_count_in_and_advance_false(tmp_path: Path) -> None:
     mixer.clear()
 
 
-def test_ab_quick_nudge_clamping_and_controller_metronome_wiring(tmp_path: Path) -> None:
+def test_ab_quick_nudge_clamping_and_controller_metronome_wiring(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     _ensure_qapp()
     ctrl = ListenScopeController(
         use_mock_ai_for_demo=True,

@@ -273,7 +273,11 @@ def test_diagnostic_bundle_export_sanitized_and_bounded(tmp_path: Path) -> None:
         test_logger.removeHandler(log_handler)
 
 
-def test_controller_phase14_integration_bookmarks_metronome_and_diag(tmp_path: Path) -> None:
+def test_controller_phase14_integration_bookmarks_metronome_and_diag(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(
         use_mock_ai_for_demo=True,

@@ -138,7 +138,13 @@ print(json.dumps({
         rm.close()
 
 
-def test_bug2_external_probe_report_merge_and_live_ui_sync(tmp_path: Path, monkeypatch, external_python) -> None:
+def test_bug2_external_probe_report_merge_and_live_ui_sync(
+    tmp_path: Path,
+    monkeypatch,
+    external_python,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     core_report = SystemHardwareReport(
         timestamp_utc="2026-01-01 00:00:00 UTC",
         os_system="Windows",
@@ -573,8 +579,12 @@ def test_bug8_midi_fallback_splits_notes_across_unpitched_noise_gap(tmp_path: Pa
     assert a2_notes[-1].start_sec >= 0.85
 
 
-def test_phase12_overview_ab_drag_wav_export_sevenths_and_table_seek(tmp_path: Path) -> None:
+def test_phase12_overview_ab_drag_wav_export_sevenths_and_table_seek(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
     # 1. FixedRingBuffer.snapshot_envelope chronological accuracy across wrap-around
+    del isolate_ai_python_discovery
     rb = FixedRingBuffer(AudioConfig(sample_rate=48000, channels=2, ring_buffer_seconds=4))
     # Write 3s quiet + 3s loud (capacity=4s -> retains 1s quiet followed by 3s loud)
     rb.write(np.full((48000 * 3, 2), 0.1, dtype=np.float32))

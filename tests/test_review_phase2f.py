@@ -20,6 +20,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+# isolate_ai_python_discovery swaps sys.executable for a fake file during a test.
+# Keep the real interpreter for the subprocess that must actually run.
+_REAL_PYTHON = sys.executable
+
 
 def _get_app() -> QtWidgets.QApplication:
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
@@ -446,7 +450,11 @@ def test_f8_chroma_heatmap_readable_height_and_ticks() -> None:
         mixer.close()
 
 
-def test_f9_quit_completes_within_2s_with_blocking_thread_and_subprocess(tmp_path: Path) -> None:
+def test_f9_quit_completes_within_2s_with_blocking_thread_and_subprocess(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     from core.paths import register_active_subprocess, unregister_active_subprocess
     from main import ListenScopeController
 
@@ -466,7 +474,7 @@ def test_f9_quit_completes_within_2s_with_blocking_thread_and_subprocess(tmp_pat
     # Launch a real subprocess that ignores SIGTERM to verify terminate -> kill within 2s
     sub = subprocess.Popen(
         [
-            sys.executable,
+            _REAL_PYTHON,
             "-c",
             "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)",
         ],

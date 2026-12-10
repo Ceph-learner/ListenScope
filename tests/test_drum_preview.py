@@ -1,5 +1,6 @@
 """Deterministic coverage for local drum audition without an audio device."""
 
+from pathlib import Path
 import sys
 from types import SimpleNamespace
 
@@ -88,7 +89,12 @@ def test_preview_stream_writes_silent_tail_and_closes_after_device_finishes(monk
     assert not player.stop()
 
 
-def test_preview_button_stops_for_mixer_clear_and_natural_end(tmp_path, monkeypatch):
+def test_preview_button_stops_for_mixer_clear_and_natural_end(
+    tmp_path,
+    monkeypatch,
+    isolate_ai_python_discovery: Path,
+):
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     controller = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path)
     streams = []

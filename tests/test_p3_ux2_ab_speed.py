@@ -155,7 +155,11 @@ def test_nudge_step_seconds_ms_and_beats() -> None:
     assert nudge_step_seconds("1beat", None) == pytest.approx(0.5)
 
 
-def test_bracket_keys_mark_ab_at_playhead_while_playing(tmp_path: Path) -> None:
+def test_bracket_keys_mark_ab_at_playhead_while_playing(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     app = _ensure_qapp()
@@ -302,7 +306,11 @@ def test_onset_or_beat_snap_picks_closest_candidate() -> None:
     assert snapped == pytest.approx(1.0, abs=1e-9)
 
 
-def test_alt_arrow_uses_selected_nudge_step(tmp_path: Path) -> None:
+def test_alt_arrow_uses_selected_nudge_step(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     app = _ensure_qapp()
@@ -335,8 +343,12 @@ def test_alt_arrow_uses_selected_nudge_step(tmp_path: Path) -> None:
         app.processEvents()
 
 
-def test_ux1_settings_panel_exposes_and_rebinds_ux2_shortcuts(tmp_path: Path) -> None:
+def test_ux1_settings_panel_exposes_and_rebinds_ux2_shortcuts(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
     """Verify P3-UX-2 actions are exposed in P3-UX-1 Settings -> Shortcuts and trigger live after rebinding."""
+    del isolate_ai_python_discovery
     import main as main_mod
     from core.config import AIConfig, ResourceLimits
     from core.settings_store import load_settings

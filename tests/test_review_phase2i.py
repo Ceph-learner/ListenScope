@@ -572,7 +572,12 @@ def test_i2_rapid_five_switches_and_mid_retry_pivot() -> None:
         backend.stop()
 
 
-def test_i2_manual_recovery_after_permanent_unexpected_disconnect(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_i2_manual_recovery_after_permanent_unexpected_disconnect(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     from PySide6 import QtWidgets
     from audio.system_loopback import WasapiSystemLoopbackBackend
     from main import ListenScopeController

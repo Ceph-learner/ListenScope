@@ -75,7 +75,12 @@ def test_streak_increments_new_day_same_day_stable_schema_v2(tmp_path: Path) -> 
     assert loaded.schema_version == 2
 
 
-def test_dismissed_coach_stays_dismissed_after_reload(tmp_path: Path, qapp: QtWidgets.QApplication) -> None:
+def test_dismissed_coach_stays_dismissed_after_reload(
+    tmp_path: Path,
+    qapp: QtWidgets.QApplication,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     settings_path = tmp_path / "settings.json"
     save_settings(
         PersistedSettings(
@@ -111,7 +116,12 @@ def _luminance(img: QtGui.QImage, x: int, y: int) -> float:
     return 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
 
 
-def test_screenshots_practice_coach_and_feedback(qapp: QtWidgets.QApplication, tmp_path: Path) -> None:
+def test_screenshots_practice_coach_and_feedback(
+    qapp: QtWidgets.QApplication,
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     repo = Path(__file__).resolve().parents[1]
