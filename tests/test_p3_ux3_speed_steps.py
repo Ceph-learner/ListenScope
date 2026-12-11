@@ -179,7 +179,11 @@ def test_player_loop_completion_drain() -> None:
     assert player.drain_loop_completions() >= 1
 
 
-def test_p3_ux3_review_screenshots_trainer_controls(tmp_path: Path) -> None:
+def test_p3_ux3_review_screenshots_trainer_controls(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     app = _ensure_qapp()

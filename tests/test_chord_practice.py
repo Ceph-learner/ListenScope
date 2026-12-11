@@ -229,7 +229,12 @@ def test_practice_dialog_applies_capo_once_exports_sounding_midi_and_handles_can
     app.processEvents()
 
 
-def test_practice_preview_lifecycle_and_controller_mutual_exclusion(tmp_path: Path, monkeypatch):
+def test_practice_preview_lifecycle_and_controller_mutual_exclusion(
+    tmp_path: Path,
+    monkeypatch,
+    isolate_ai_python_discovery: Path,
+):
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     streams: list[FakeStream] = []
 

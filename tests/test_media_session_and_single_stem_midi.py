@@ -315,7 +315,9 @@ def test_single_stem_wav_direct_midi_export_and_guards(
 def test_smtc_tracker_guards_and_controller_auto_reset(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     app = _get_app()
 
     # Process matching against desktop & AUMID styles

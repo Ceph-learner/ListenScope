@@ -420,7 +420,11 @@ print(json.dumps({
     rm.close()
 
 
-def test_main_window_does_not_clobber_transient_banner_and_controller_bridges(tmp_path) -> None:
+def test_main_window_does_not_clobber_transient_banner_and_controller_bridges(
+    tmp_path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     from core.system_probe import probe_system
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

@@ -72,8 +72,11 @@ def _pump_until(app: QtWidgets.QApplication, ctrl, pred, *, timeout_sec: float =
 
 
 def test_p0_1_rapid_cross_stem_clicks_keep_last_clicked_preview_and_save_target(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
     from core.models import MidiNoteCandidate, MidiTranscriptionResult
 
@@ -183,8 +186,11 @@ def test_p0_1_rapid_cross_stem_clicks_keep_last_clicked_preview_and_save_target(
 
 
 def test_p0_1_single_stem_and_sequential_stems_isolate_preview_and_save(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
     from core.models import MidiNoteCandidate, MidiTranscriptionResult
 
@@ -248,8 +254,11 @@ def test_p0_1_single_stem_and_sequential_stems_isolate_preview_and_save(
 
 
 def test_p0_1_busy_ui_lock_guards_and_stale_generation_rejection(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
     from core.models import MidiNoteCandidate, MidiTranscriptionResult
 

@@ -234,7 +234,12 @@ def test_cubase_smf_normalization_across_all_midi_exporters(tmp_path: Path):
     assert len([e for e in clean_ev if e[1] == "on"]) == len([e for e in clean_ev if e[1] == "off"]) == 1
 
 
-def test_theme_modes_font_scanning_live_preview_and_system_follow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_theme_modes_font_scanning_live_preview_and_system_follow(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
+):
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     families = list_installed_font_families()
     assert isinstance(families, tuple)
@@ -406,8 +411,11 @@ def test_settings_dialog_turnkey_storage_and_help_badges():
 
 
 def test_acid_telemetry_v2_preset_integration_topbar_sync_persistence_and_packaging(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import re
     from core.appearance import PRESETS
     from core.models import AnalysisSnapshot, ChordEstimate, PitchEstimate
@@ -703,8 +711,11 @@ def test_acid_telemetry_v2_preset_integration_topbar_sync_persistence_and_packag
 
 
 def test_home_feedback_i18n_bass_boost_export_singleline_chords_pytorch_scan_and_frameless(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    isolate_ai_python_discovery: Path,
 ) -> None:
+    del isolate_ai_python_discovery
     import json
     from types import SimpleNamespace
     from core.i18n import LANGUAGES, tr_telemetry, translate_text
@@ -894,8 +905,12 @@ def test_help_mode_focus_animations_and_hybrid_gpu_persistence(tmp_path) -> None
     assert loaded.ai_config.offload_gui_to_igpu is True
 
 
-def test_mixer_ms_alignment_help_mode_toggle_theme_dialog_and_zero_i18n_leaks(tmp_path) -> None:
+def test_mixer_ms_alignment_help_mode_toggle_theme_dialog_and_zero_i18n_leaks(
+    tmp_path,
+    isolate_ai_python_discovery: Path,
+) -> None:
     """Verify M/S vertical alignment, Help Mode global toggle, themed AppearanceDialog, Hybrid GPU UI, and 0 EN/KO Chinese leaks."""
+    del isolate_ai_python_discovery
     import re
     import wave
 

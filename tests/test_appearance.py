@@ -1,5 +1,6 @@
 """Appearance settings and rendering regressions for the Qt desktop."""
 
+from pathlib import Path
 import json
 from dataclasses import replace
 
@@ -61,7 +62,8 @@ def test_appearance_sample_isolated_from_parent_and_scopes_are_painted_only():
     app.processEvents()
 
 
-def test_native_layouts_keep_ab_selection_and_zoom(tmp_path):
+def test_native_layouts_keep_ab_selection_and_zoom(tmp_path, isolate_ai_python_discovery: Path):
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     controller = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path)
     try:
@@ -96,7 +98,11 @@ def test_native_layouts_keep_ab_selection_and_zoom(tmp_path):
         app.processEvents()
 
 
-def test_analysis_views_keep_live_plot_data_and_show_real_frequency(tmp_path):
+def test_analysis_views_keep_live_plot_data_and_show_real_frequency(
+    tmp_path,
+    isolate_ai_python_discovery: Path,
+):
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     controller = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path)
     try:

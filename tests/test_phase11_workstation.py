@@ -12,6 +12,10 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+# isolate_ai_python_discovery swaps sys.executable for a fake file during a test.
+# Keep the real interpreter for the AI-environment probes that must actually run it.
+_REAL_PYTHON = sys.executable
+
 import mido
 import numpy as np
 import pyqtgraph as pg
@@ -143,7 +147,11 @@ def test_weak_stems_are_analyzed_without_turning_silence_into_notes(tmp_path: Pa
     assert noise.signal_detected is True and not noise.notes
 
 
-def test_clear_stem_results_invalidates_pending_analysis(tmp_path: Path) -> None:
+def test_clear_stem_results_invalidates_pending_analysis(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     ctrl = ListenScopeController(use_mock_ai_for_demo=True, work_dir=tmp_path / "workspace")
     try:
@@ -420,7 +428,11 @@ def test_deep_stem_analyzer_bass_drums_melody_chords_and_export(tmp_path: Path) 
     assert {"chord", "bass", "drum_kick", "midi"}.issubset(sections)
 
 
-def test_phase11_headless_gui_workstation_integration(tmp_path: Path) -> None:
+def test_phase11_headless_gui_workstation_integration(
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     settings_file = tmp_path / "persist" / "settings.json"
     ws1 = tmp_path / "ws1"
@@ -433,12 +445,12 @@ def test_phase11_headless_gui_workstation_integration(tmp_path: Path) -> None:
         # 1. Settings persistence round-trip via _on_settings_applied
         new_limits = ResourceLimits(min_ram_before_ai_mb=5400.0)
         new_ai_cfg = AIConfig(long_audio_chunk_seconds=20.0)
-        ctrl._on_settings_applied(new_limits, new_ai_cfg, sys.executable)
+        ctrl._on_settings_applied(new_limits, new_ai_cfg, _REAL_PYTHON)
         assert settings_file.exists()
 
         # 2. SettingsDialog inline AI environment verifier test
         hw_rep = probe_system()
-        dlg = SettingsDialog(hw_rep, new_limits, new_ai_cfg, ai_python_executable=sys.executable, parent=ctrl.window)
+        dlg = SettingsDialog(hw_rep, new_limits, new_ai_cfg, ai_python_executable=_REAL_PYTHON, parent=ctrl.window)
         dlg._verify_ai_environment()
         deadline = time.monotonic() + 15.0
         while time.monotonic() < deadline and not dlg.verify_ai_env_btn.isEnabled():
@@ -534,7 +546,7 @@ def test_phase11_headless_gui_workstation_integration(tmp_path: Path) -> None:
     try:
         assert ctrl2.resource_limits.min_ram_before_ai_mb == 5400.0
         assert ctrl2.ai_config.long_audio_chunk_seconds == 20.0
-        assert ctrl2.ai_job_manager.ai_python_executable == sys.executable
+        assert ctrl2.ai_job_manager.ai_python_executable == _REAL_PYTHON
     finally:
         ctrl2.window.close()
         ctrl2.shutdown()

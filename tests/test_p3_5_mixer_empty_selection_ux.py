@@ -190,6 +190,16 @@ import main as main_mod
 from core.appearance import Appearance
 from core.resource_manager import SimulationOverrides
 
+# Keep any external AI/MIDI Python auto-discovery inside tmp_path (same intent as
+# the isolate_ai_python_discovery fixture); sys.executable stays real because the
+# AI worker subprocess below must actually run.
+iso_root = Path({str(tmp_path / f"iso_{mode}")!r})
+iso_root.mkdir(parents=True, exist_ok=True)
+for _k in ("LISTENSCOPE_AI_PYTHON", "LISTENSCOPE_MIDI_PYTHON"):
+    os.environ.pop(_k, None)
+main_mod.ROOT = iso_root
+Path.home = lambda: iso_root
+
 def _png_dim(p: Path):
     with open(p, "rb") as f:
         return struct.unpack(">II", f.read(24)[16:24])

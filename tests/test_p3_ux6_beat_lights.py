@@ -123,7 +123,12 @@ def _luminance(img: QtGui.QImage, x: int, y: int) -> float:
     return 0.2126 * c.redF() + 0.7152 * c.greenF() + 0.0722 * c.blueF()
 
 
-def test_screenshots_bpm_beat_lights(qapp: QtWidgets.QApplication, tmp_path: Path) -> None:
+def test_screenshots_bpm_beat_lights(
+    qapp: QtWidgets.QApplication,
+    tmp_path: Path,
+    isolate_ai_python_discovery: Path,
+) -> None:
+    del isolate_ai_python_discovery
     import main as main_mod
 
     repo = Path(__file__).resolve().parents[1]
