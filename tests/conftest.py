@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import IO, Any
 
@@ -56,6 +57,148 @@ def _ui_language_zh():
     _restore_zh_ui_language()
     yield
     _restore_zh_ui_language()
+
+
+def _qt_cpp_ptr(widget: Any) -> int:
+    """Return the underlying C++ pointer address for a Qt widget without eager imports."""
+    shiboken6 = sys.modules.get("shiboken6")
+    if shiboken6 is not None:
+        try:
+            return int(shiboken6.getCppPointer(widget)[0])
+        except (RuntimeError, TypeError):
+            return id(widget)
+    return id(widget)
+
+
+_LAST_TEARDOWN_GC_COLLECTED: int = 0
+
+
+def _teardown_widgets(
+    app: Any,
+    qtc: Any,
+    before_ptrs: set[int],
+    predicate: Callable[[Any], bool],
+    *,
+    always_flush: bool = False,
+) -> int:
+    """Close, deleteLater, and flush DeferredDelete + GC for matching top-level widgets."""
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        targets = [w for w in app.topLevelWidgets() if _qt_cpp_ptr(w) not in before_ptrs and predicate(w)]
+    except RuntimeError:
+        targets = []
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+
+    if not targets and not always_flush:
+        return 0
+
+    for w in targets:
+        try:
+            prep = getattr(w, "prepare_for_shutdown", None)
+            if callable(prep):
+                prep()
+        except RuntimeError:
+            pass
+        for helper_attr in ("_focus_ring_animator", "_chrome"):
+            try:
+                helper = getattr(w, helper_attr, None)
+                teardown_fn = getattr(helper, "teardown", None)
+                if callable(teardown_fn):
+                    teardown_fn()
+            except RuntimeError:
+                pass
+        try:
+            if hasattr(w, "_force_quit"):
+                w._force_quit = True
+        except RuntimeError:
+            pass
+        try:
+            w.close()
+        except RuntimeError:
+            pass
+        try:
+            w.deleteLater()
+        except RuntimeError:
+            pass
+    del targets
+
+    collected = 0
+    try:
+        qtc.QCoreApplication.sendPostedEvents(None, qtc.QEvent.Type.DeferredDelete)
+        app.processEvents()
+        collected = gc.collect()
+        qtc.QCoreApplication.sendPostedEvents(None, qtc.QEvent.Type.DeferredDelete)
+        app.processEvents()
+    except RuntimeError:
+        pass
+    return collected
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_qt_top_level_widgets() -> Iterator[None]:
+    """Close and delete newly created Qt top-level widgets after each test returns."""
+    global _LAST_TEARDOWN_GC_COLLECTED
+    _LAST_TEARDOWN_GC_COLLECTED = 0
+    before_ptrs: set[int] = set()
+    qtw = sys.modules.get("PySide6.QtWidgets")
+    if qtw is not None:
+        app = qtw.QApplication.instance()
+        if app is not None and isinstance(app, qtw.QApplication):
+            gc_was_enabled = gc.isenabled()
+            gc.disable()
+            try:
+                before_ptrs = {_qt_cpp_ptr(w) for w in app.topLevelWidgets()}
+            except RuntimeError:
+                before_ptrs = set()
+            finally:
+                if gc_was_enabled:
+                    gc.enable()
+    yield
+    qtw = sys.modules.get("PySide6.QtWidgets")
+    qtc = sys.modules.get("PySide6.QtCore")
+    if qtw is None or qtc is None:
+        return
+    app = qtw.QApplication.instance()
+    if app is None or not isinstance(app, qtw.QApplication):
+        return
+    # Pass 1: Tear down QMainWindow / QDialog containers first so embedded
+    # QGraphicsScene / PlotWidget trees release cleanly before standalone widgets.
+    gc_n1 = _teardown_widgets(
+        app,
+        qtc,
+        before_ptrs,
+        lambda w: w.parent() is None and isinstance(w, (qtw.QMainWindow, qtw.QDialog)),
+        always_flush=True,
+    )
+    # Pass 2: Tear down standalone QGraphicsView / PlotWidget containers before
+    # leaf QWidgets that their QGraphicsScene may reference.
+    gc_n2 = _teardown_widgets(
+        app,
+        qtc,
+        before_ptrs,
+        lambda w: (
+            w.parent() is None
+            and (isinstance(w, qtw.QGraphicsView) or bool(w.findChildren(qtw.QGraphicsView)))
+        ),
+        always_flush=False,
+    )
+    # Pass 3: Clean up any remaining parentless standalone leaf widgets (excluding
+    # QGraphicsProxyWidget-owned items and QMenu wrappers).
+    gc_n3 = _teardown_widgets(
+        app,
+        qtc,
+        before_ptrs,
+        lambda w: (
+            w.parent() is None
+            and w.graphicsProxyWidget() is None
+            and not isinstance(w, qtw.QMenu)
+        ),
+        always_flush=False,
+    )
+    _LAST_TEARDOWN_GC_COLLECTED = gc_n1 + gc_n2 + gc_n3
 
 
 @pytest.fixture
@@ -166,11 +309,17 @@ _LEAK_REPORT_WRITER: Any = None
 _LEAK_REPORT_INDEX: int = 0
 _LEAK_START_TIMES: dict[str, float] = {}
 _LEAK_OUTCOMES: dict[str, tuple[str, float]] = {}
+_LEAK_GC_STARTS: dict[str, int] = {}
 
 
 def _leak_report_enabled() -> bool:
     """Return True when per-test Qt widget/GC profiling is enabled via env."""
     return os.environ.get("LISTENSCOPE_TEST_LEAK_REPORT") == "1"
+
+
+def _leak_report_force_gc() -> bool:
+    """Return True when the opt-in profiler should force gc.collect() after teardown."""
+    return os.environ.get("LISTENSCOPE_TEST_LEAK_REPORT_FORCE_GC", "1") != "0"
 
 
 def _leak_report_path() -> Path:
@@ -179,17 +328,31 @@ def _leak_report_path() -> Path:
 
 
 def _qt_widget_counts() -> tuple[int, int]:
-    """Return (allWidgets, topLevelWidgets) counts without importing PySide6 eagerly."""
+    """Return (allWidgets, topLevelWidgets) counts without importing PySide6 eagerly.
+
+    Temporarily disables cyclic GC while PySide6 converts QList<QWidget*> snapshots
+    to Python lists so allocating wrapper objects mid-iteration cannot trigger GC
+    destruction of cyclic Qt widgets still referenced by the raw C++ list.
+    """
     qtw = sys.modules.get("PySide6.QtWidgets")
     if qtw is None:
         return (0, 0)
     app = qtw.QApplication.instance()
     if app is None or not isinstance(app, qtw.QApplication):
         return (0, 0)
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
     try:
-        return (len(app.allWidgets()), len(app.topLevelWidgets()))
+        all_widgets = app.allWidgets()
+        top_widgets = app.topLevelWidgets()
+        counts = (len(all_widgets), len(top_widgets))
+        del all_widgets, top_widgets
+        return counts
     except RuntimeError:
         return (0, 0)
+    finally:
+        if gc_was_enabled:
+            gc.enable()
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
@@ -204,6 +367,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     _LEAK_REPORT_INDEX = 0
     _LEAK_START_TIMES.clear()
     _LEAK_OUTCOMES.clear()
+    _LEAK_GC_STARTS.clear()
     _LEAK_REPORT_WRITER.writerow(
         [
             "index",
@@ -225,6 +389,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
     """Record per-test start timestamp when the opt-in profiler is enabled."""
     if _leak_report_enabled():
         _LEAK_START_TIMES[item.nodeid] = time.perf_counter()
+        _LEAK_GC_STARTS[item.nodeid] = sum(int(s.get("collected", 0)) for s in gc.get_stats())
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -247,10 +412,17 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None):
     start_ts = _LEAK_START_TIMES.pop(item.nodeid, None)
     total_dur = (time.perf_counter() - start_ts) if start_ts is not None else 0.0
     test_outcome, _call_dur = _LEAK_OUTCOMES.pop(item.nodeid, ("unknown", total_dur))
+    global _LEAK_REPORT_INDEX, _LAST_TEARDOWN_GC_COLLECTED
     all_w, top_w = _qt_widget_counts()
-    gc_n = gc.collect()
-    all_w_after, top_w_after = _qt_widget_counts()
-    global _LEAK_REPORT_INDEX
+    start_gc = _LEAK_GC_STARTS.pop(item.nodeid, 0)
+    if _leak_report_force_gc():
+        gc_n = _LAST_TEARDOWN_GC_COLLECTED + gc.collect()
+        _LAST_TEARDOWN_GC_COLLECTED = 0
+        all_w_after, top_w_after = _qt_widget_counts()
+    else:
+        gc_n = max(0, sum(int(s.get("collected", 0)) for s in gc.get_stats()) - start_gc)
+        _LAST_TEARDOWN_GC_COLLECTED = 0
+        all_w_after, top_w_after = all_w, top_w
     _LEAK_REPORT_INDEX += 1
     test_file = item.nodeid.split("::", 1)[0]
     _LEAK_REPORT_WRITER.writerow(
@@ -272,7 +444,7 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None):
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     """Close the opt-in widget/GC CSV report file cleanly at session end."""
-    global _LEAK_REPORT_FILE, _LEAK_REPORT_WRITER, _LEAK_REPORT_INDEX
+    global _LEAK_REPORT_FILE, _LEAK_REPORT_WRITER, _LEAK_REPORT_INDEX, _LAST_TEARDOWN_GC_COLLECTED
     if _LEAK_REPORT_FILE is not None:
         try:
             _LEAK_REPORT_FILE.flush()
@@ -281,5 +453,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
             _LEAK_REPORT_FILE = None
             _LEAK_REPORT_WRITER = None
     _LEAK_REPORT_INDEX = 0
+    _LAST_TEARDOWN_GC_COLLECTED = 0
     _LEAK_START_TIMES.clear()
     _LEAK_OUTCOMES.clear()
+    _LEAK_GC_STARTS.clear()

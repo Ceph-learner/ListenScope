@@ -702,29 +702,51 @@ _INTERACTIVE_TYPES = (
 )
 
 
+_TOOLTIP_EVENT_TYPE = QtCore.QEvent.Type.ToolTip
+_MOUSE_PRESS_EVENT_TYPE = QtCore.QEvent.Type.MouseButtonPress
+_POPOVER_DEACTIVATE_EVENT_TYPES = frozenset(
+    (
+        QtCore.QEvent.Type.WindowDeactivate,
+        QtCore.QEvent.Type.ApplicationDeactivate,
+    )
+)
+_TOOLTIP_FILTER_EVENT_TYPES = frozenset(
+    (
+        QtCore.QEvent,
+        QtGui.QHelpEvent,
+        QtGui.QMouseEvent,
+    )
+)
+_TOOLTIP_SUPPRESS_PROP = "lsSuppressTip"
+
+
 class _TooltipOnlyOnHelpBadgeFilter(QtCore.QObject):
     """Global event filter blocking native Qt tooltips outside `[?]` HelpBadge controls."""
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
+        if type(event) not in _TOOLTIP_FILTER_EVENT_TYPES:
+            return False
         try:
             et = event.type()
-            if et == QtCore.QEvent.Type.ToolTip:
-                if bool(obj.property("lsSuppressTip")):
+            if et is _TOOLTIP_EVENT_TYPE:
+                if bool(obj.property(_TOOLTIP_SUPPRESS_PROP)):
                     QtWidgets.QToolTip.hideText()
                     event.accept()
                     return True
                 return False
-            if _SHARED_POPOVER is not None and _is_qt_valid(_SHARED_POPOVER) and _SHARED_POPOVER.isVisible():
-                if et in (
-                    QtCore.QEvent.Type.WindowDeactivate,
-                    QtCore.QEvent.Type.ApplicationDeactivate,
-                ):
-                    _SHARED_POPOVER.hide()
-                elif et == QtCore.QEvent.Type.MouseButtonPress and not isinstance(obj, HelpBadge):
-                    if obj is not _SHARED_POPOVER and (
-                        not isinstance(obj, QtWidgets.QWidget) or not _SHARED_POPOVER.isAncestorOf(obj)
+            popover = _SHARED_POPOVER
+            if popover is None:
+                return False
+            if et is _MOUSE_PRESS_EVENT_TYPE:
+                if not isinstance(obj, HelpBadge) and _is_qt_valid(popover) and popover.isVisible():
+                    if obj is not popover and (
+                        not isinstance(obj, QtWidgets.QWidget) or not popover.isAncestorOf(obj)
                     ):
-                        _SHARED_POPOVER.hide()
+                        popover.hide()
+                return False
+            if et in _POPOVER_DEACTIVATE_EVENT_TYPES:
+                if _is_qt_valid(popover) and popover.isVisible():
+                    popover.hide()
         except RuntimeError:
             return False
         return False
