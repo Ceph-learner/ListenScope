@@ -82,6 +82,7 @@ from core.shortcut_bindings import (
 
 _F1_HELP_KEY = DEFAULT_SHORTCUT_BINDINGS.get("help_f1", "F1")  # phase2e contract
 
+_QKEY_EVENT_CLS = QtGui.QKeyEvent
 _SHORTCUT_OVERRIDE_EVENT_TYPE = QtCore.QEvent.Type.ShortcutOverride
 _TEXT_INPUT_PASS_MODS = (
     QtCore.Qt.KeyboardModifier.ControlModifier | QtCore.Qt.KeyboardModifier.AltModifier
@@ -97,13 +98,16 @@ class _TextInputGuard(QtCore.QObject):
     """Process-wide QApplication eventFilter suppressing bare shortcuts while editing text."""
 
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
-        if event.type() == _SHORTCUT_OVERRIDE_EVENT_TYPE:
-            fw = QtWidgets.QApplication.focusWidget()
-            if isinstance(fw, _TEXT_INPUT_WIDGET_TYPES):
-                kev = event  # type: ignore[assignment]
-                if not (kev.modifiers() & _TEXT_INPUT_PASS_MODS):
-                    event.accept()
-                    return True
+        if type(event) is not _QKEY_EVENT_CLS and not isinstance(event, _QKEY_EVENT_CLS):
+            return False
+        if event.type() is not _SHORTCUT_OVERRIDE_EVENT_TYPE:
+            return False
+        fw = QtWidgets.QApplication.focusWidget()
+        if isinstance(fw, _TEXT_INPUT_WIDGET_TYPES):
+            kev = event  # type: ignore[assignment]
+            if not (kev.modifiers() & _TEXT_INPUT_PASS_MODS):
+                event.accept()
+                return True
         return False
 
 
