@@ -1,7 +1,11 @@
+import csv
+import gc
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import IO, Any
 
 import pytest
 
@@ -155,3 +159,127 @@ def fake_ample_resources(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(ResourceManager, "__init__", _wrapped_init)
     return overrides
+
+
+_LEAK_REPORT_FILE: IO[str] | None = None
+_LEAK_REPORT_WRITER: Any = None
+_LEAK_REPORT_INDEX: int = 0
+_LEAK_START_TIMES: dict[str, float] = {}
+_LEAK_OUTCOMES: dict[str, tuple[str, float]] = {}
+
+
+def _leak_report_enabled() -> bool:
+    """Return True when per-test Qt widget/GC profiling is enabled via env."""
+    return os.environ.get("LISTENSCOPE_TEST_LEAK_REPORT") == "1"
+
+
+def _leak_report_path() -> Path:
+    """Resolve output CSV path for the opt-in Qt widget/GC profiler."""
+    return Path(os.environ.get("LISTENSCOPE_TEST_LEAK_REPORT_PATH", "artifacts/test_leak_report.csv"))
+
+
+def _qt_widget_counts() -> tuple[int, int]:
+    """Return (allWidgets, topLevelWidgets) counts without importing PySide6 eagerly."""
+    qtw = sys.modules.get("PySide6.QtWidgets")
+    if qtw is None:
+        return (0, 0)
+    app = qtw.QApplication.instance()
+    if app is None or not isinstance(app, qtw.QApplication):
+        return (0, 0)
+    try:
+        return (len(app.allWidgets()), len(app.topLevelWidgets()))
+    except RuntimeError:
+        return (0, 0)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Open the opt-in widget/GC CSV report file when LISTENSCOPE_TEST_LEAK_REPORT=1."""
+    global _LEAK_REPORT_FILE, _LEAK_REPORT_WRITER, _LEAK_REPORT_INDEX
+    if not _leak_report_enabled():
+        return
+    out_path = _leak_report_path()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    _LEAK_REPORT_FILE = out_path.open("w", encoding="utf-8", newline="")
+    _LEAK_REPORT_WRITER = csv.writer(_LEAK_REPORT_FILE)
+    _LEAK_REPORT_INDEX = 0
+    _LEAK_START_TIMES.clear()
+    _LEAK_OUTCOMES.clear()
+    _LEAK_REPORT_WRITER.writerow(
+        [
+            "index",
+            "nodeid",
+            "test_file",
+            "outcome",
+            "duration_sec",
+            "all_widgets",
+            "top_level_widgets",
+            "gc_collected",
+            "all_widgets_after_gc",
+            "top_level_widgets_after_gc",
+        ]
+    )
+    _LEAK_REPORT_FILE.flush()
+
+
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Record per-test start timestamp when the opt-in profiler is enabled."""
+    if _leak_report_enabled():
+        _LEAK_START_TIMES[item.nodeid] = time.perf_counter()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[Any]):
+    """Record test outcome for the opt-in widget/GC CSV report."""
+    outcome = yield
+    if not _leak_report_enabled():
+        return
+    rep = outcome.get_result()
+    if rep.when == "call" or (rep.when == "setup" and rep.outcome != "passed"):
+        _LEAK_OUTCOMES[item.nodeid] = (str(rep.outcome), float(rep.duration))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None):
+    """Sample Qt widget counts and GC collections after all fixture teardowns complete."""
+    yield
+    if not _leak_report_enabled() or _LEAK_REPORT_WRITER is None or _LEAK_REPORT_FILE is None:
+        return
+    start_ts = _LEAK_START_TIMES.pop(item.nodeid, None)
+    total_dur = (time.perf_counter() - start_ts) if start_ts is not None else 0.0
+    test_outcome, _call_dur = _LEAK_OUTCOMES.pop(item.nodeid, ("unknown", total_dur))
+    all_w, top_w = _qt_widget_counts()
+    gc_n = gc.collect()
+    all_w_after, top_w_after = _qt_widget_counts()
+    global _LEAK_REPORT_INDEX
+    _LEAK_REPORT_INDEX += 1
+    test_file = item.nodeid.split("::", 1)[0]
+    _LEAK_REPORT_WRITER.writerow(
+        [
+            _LEAK_REPORT_INDEX,
+            item.nodeid,
+            test_file,
+            test_outcome,
+            f"{total_dur:.4f}",
+            all_w,
+            top_w,
+            gc_n,
+            all_w_after,
+            top_w_after,
+        ]
+    )
+    _LEAK_REPORT_FILE.flush()
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Close the opt-in widget/GC CSV report file cleanly at session end."""
+    global _LEAK_REPORT_FILE, _LEAK_REPORT_WRITER, _LEAK_REPORT_INDEX
+    if _LEAK_REPORT_FILE is not None:
+        try:
+            _LEAK_REPORT_FILE.flush()
+            _LEAK_REPORT_FILE.close()
+        finally:
+            _LEAK_REPORT_FILE = None
+            _LEAK_REPORT_WRITER = None
+    _LEAK_REPORT_INDEX = 0
+    _LEAK_START_TIMES.clear()
+    _LEAK_OUTCOMES.clear()
