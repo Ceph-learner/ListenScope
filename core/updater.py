@@ -133,12 +133,26 @@ class ReleaseInfo:
     assets: tuple[ReleaseAsset, ...] = ()
 
 
+UpdateCheckErrorKind = Literal[
+    "",
+    "rate_limited",
+    "http_error",
+    "timeout",
+    "network_error",
+    "security_error",
+    "parse_error",
+]
+
+
 @dataclass(frozen=True)
 class UpdateCheckResult:
     status: Literal["update_available", "up_to_date", "skipped", "throttled", "error"]
     current_version: str
     release: Optional[ReleaseInfo] = None
     message: str = ""
+    error_kind: UpdateCheckErrorKind = ""
+    http_status: Optional[int] = None
+    rate_limit_reset_ts: Optional[float] = None
 
 
 _SEMVER_RE = re.compile(
@@ -370,6 +384,43 @@ def find_checksum_asset(release: ReleaseInfo) -> Optional[ReleaseAsset]:
     return None
 
 
+def _is_timeout_error(exc: BaseException) -> bool:
+    """Return True if an exception (including wrapped URLError reasons) represents a timeout."""
+    if isinstance(exc, TimeoutError):
+        return True
+    if isinstance(exc, URLError):
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, TimeoutError):
+            return True
+        if reason is not None and "timed out" in str(reason).lower():
+            return True
+    return "timed out" in str(exc).lower()
+
+
+def _parse_rate_limit_reset_ts(headers: Any, *, now: Optional[float] = None) -> Optional[float]:
+    """Extract Unix epoch timestamp for GitHub API rate-limit reset or Retry-After header."""
+    if headers is None:
+        return None
+    raw_reset = headers.get("X-RateLimit-Reset")
+    if raw_reset is not None:
+        try:
+            val = float(str(raw_reset).strip())
+            if val > 0.0:
+                return val
+        except (TypeError, ValueError):
+            pass
+    raw_retry = headers.get("Retry-After")
+    if raw_retry is not None:
+        try:
+            sec = float(str(raw_retry).strip())
+            if sec > 0.0:
+                base_now = time.time() if now is None else float(now)
+                return base_now + sec
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
 def check_for_updates(
     current_version: str,
     *,
@@ -402,10 +453,80 @@ def check_for_updates(
         payload = json.loads(raw_bytes.decode("utf-8"))
     except UpdateSecurityError as exc:
         logger.warning("Update check blocked by host allowlist: %s", exc)
-        return UpdateCheckResult(status="error", current_version=cur_norm, message=str(exc))
-    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError, ValueError) as exc:
-        logger.info("Update check skipped/failed (offline or network error): %s", exc)
-        return UpdateCheckResult(status="error", current_version=cur_norm, message=str(exc))
+        return UpdateCheckResult(
+            status="error",
+            current_version=cur_norm,
+            message=str(exc),
+            error_kind="security_error",
+        )
+    except HTTPError as exc:
+        code = int(getattr(exc, "code", 0) or 0)
+        hdrs = getattr(exc, "headers", None)
+        raw_rem = hdrs.get("X-RateLimit-Remaining") if hdrs is not None else None
+        remaining = str(raw_rem).strip() if raw_rem is not None else None
+        is_rate_limited = (code == 429) or (
+            code == 403 and (remaining == "0" or "rate limit" in str(exc).lower())
+        )
+        if code == 403 and not is_rate_limited:
+            try:
+                body_txt = exc.read().decode("utf-8", errors="replace").lower()
+                if "rate limit" in body_txt:
+                    is_rate_limited = True
+            except (OSError, ValueError) as read_exc:
+                logger.debug("Unable to read HTTP 403 error response body: %s", read_exc)
+        if is_rate_limited:
+            reset_ts = _parse_rate_limit_reset_ts(hdrs)
+            logger.warning("Update check rate-limited (HTTP %s, reset=%s): %s", code, reset_ts, exc)
+            return UpdateCheckResult(
+                status="error",
+                current_version=cur_norm,
+                message=str(exc),
+                error_kind="rate_limited",
+                http_status=code,
+                rate_limit_reset_ts=reset_ts,
+            )
+        logger.warning("Update check failed with HTTP %s: %s", code, exc)
+        return UpdateCheckResult(
+            status="error",
+            current_version=cur_norm,
+            message=str(exc),
+            error_kind="http_error",
+            http_status=code,
+        )
+    except TimeoutError as exc:
+        logger.info("Update check timed out: %s", exc)
+        return UpdateCheckResult(
+            status="error",
+            current_version=cur_norm,
+            message=str(exc),
+            error_kind="timeout",
+        )
+    except URLError as exc:
+        kind: UpdateCheckErrorKind = "timeout" if _is_timeout_error(exc) else "network_error"
+        logger.info("Update check failed (%s): %s", kind, exc)
+        return UpdateCheckResult(
+            status="error",
+            current_version=cur_norm,
+            message=str(exc),
+            error_kind=kind,
+        )
+    except OSError as exc:
+        kind_os: UpdateCheckErrorKind = "timeout" if _is_timeout_error(exc) else "network_error"
+        logger.info("Update check failed (%s): %s", kind_os, exc)
+        return UpdateCheckResult(
+            status="error",
+            current_version=cur_norm,
+            message=str(exc),
+            error_kind=kind_os,
+        )
+    except (json.JSONDecodeError, ValueError) as exc:
+        logger.warning("Update check response parse failed: %s", exc)
+        return UpdateCheckResult(
+            status="error",
+            current_version=cur_norm,
+            message=str(exc),
+            error_kind="parse_error",
+        )
 
     candidates: list[ReleaseInfo] = []
     if isinstance(payload, list):

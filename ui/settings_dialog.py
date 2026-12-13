@@ -411,6 +411,9 @@ class SettingsDialog(QtWidgets.QDialog):
         self.close_behavior_combo.setCurrentIndex(max(0, cb_idx))
         appearance_form.addRow(tr_key("settings.close_button"), self.close_behavior_combo)
 
+        upd_box = QtWidgets.QVBoxLayout()
+        upd_box.setContentsMargins(0, 0, 0, 0)
+        upd_box.setSpacing(6)
         upd_row = QtWidgets.QHBoxLayout()
         upd_row.setSpacing(8)
         self.auto_check_updates_chk = QtWidgets.QCheckBox("")
@@ -421,12 +424,20 @@ class SettingsDialog(QtWidgets.QDialog):
         self.include_prerelease_chk.setChecked(self._updated_include_prerelease_updates)
         self.check_updates_now_btn = QtWidgets.QPushButton("")
         bind_tr(self.check_updates_now_btn, "settings.check_now", setter="setText")
-        self.check_updates_now_btn.clicked.connect(self.check_updates_requested.emit)
+        self.check_updates_now_btn.clicked.connect(self._on_check_updates_now_clicked)
         upd_row.addWidget(self.auto_check_updates_chk)
         upd_row.addWidget(self.include_prerelease_chk)
         upd_row.addStretch(1)
         upd_row.addWidget(self.check_updates_now_btn)
-        appearance_form.addRow(tr_key("settings.online_updates"), upd_row)
+        upd_box.addLayout(upd_row)
+
+        self.update_check_status_lbl = QtWidgets.QLabel("")
+        self.update_check_status_lbl.setObjectName("bannerNotice")
+        self.update_check_status_lbl.setProperty("inlineBanner", True)
+        self.update_check_status_lbl.setWordWrap(True)
+        self.update_check_status_lbl.setVisible(False)
+        upd_box.addWidget(self.update_check_status_lbl)
+        appearance_form.addRow(tr_key("settings.online_updates"), upd_box)
 
         self.update_mirror_edit = QtWidgets.QLineEdit(self._updated_update_mirror_prefix)
         self.update_mirror_edit.setPlaceholderText("")
@@ -2019,6 +2030,43 @@ class SettingsDialog(QtWidgets.QDialog):
     @property
     def verified_ai_probe(self) -> Optional[dict[str, Any]]:
         return self._verified_ai_probe
+
+    def _on_check_updates_now_clicked(self) -> None:
+        self.set_update_check_busy(True)
+        self.check_updates_requested.emit()
+
+    def set_update_check_busy(self, busy: bool) -> None:
+        """Toggle busy state and inline status label for manual update checks."""
+        if hasattr(self, "check_updates_now_btn"):
+            self.check_updates_now_btn.setEnabled(not busy)
+        if busy and hasattr(self, "update_check_status_lbl"):
+            set_widget_tone(self.update_check_status_lbl, "info")
+            self.update_check_status_lbl.setProperty("_ls_orig_text", None)
+            bind_tr(self.update_check_status_lbl, "settings.checking_updates")
+            self.update_check_status_lbl.setVisible(True)
+
+    def set_update_check_feedback(
+        self,
+        text: str,
+        *,
+        tone: str = "info",
+        key: str = "",
+        **fmt: object,
+    ) -> None:
+        """Display the final outcome of a manual update check inline in SettingsDialog."""
+        if hasattr(self, "check_updates_now_btn"):
+            self.check_updates_now_btn.setEnabled(True)
+        if hasattr(self, "update_check_status_lbl"):
+            set_widget_tone(self.update_check_status_lbl, tone)
+            if key:
+                self.update_check_status_lbl.setProperty("_ls_orig_text", None)
+                bind_tr(self.update_check_status_lbl, key, **fmt)
+            else:
+                self.update_check_status_lbl.setProperty("_ls_tr_text", None)
+                self.update_check_status_lbl.setProperty("_ls_tr_text_kwargs", None)
+                self.update_check_status_lbl.setProperty("_ls_orig_text", None)
+                self.update_check_status_lbl.setText(str(text))
+            self.update_check_status_lbl.setVisible(bool(text))
 
     @property
     def verified_report(self) -> SystemHardwareReport:
