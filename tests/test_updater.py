@@ -9,6 +9,7 @@ from dataclasses import replace
 from email.message import Message
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import inspect
 import io
 import json
 import os
@@ -31,6 +32,9 @@ from core.updater import (
     ALLOWED_CHECKSUM_HOSTS,
     ALLOWED_GITHUB_HOSTS,
     CHECKSUM_ASSET_NAME,
+    DEFAULT_DOWNLOAD_MAX_RETRIES,
+    DEFAULT_DOWNLOAD_TIMEOUT_SEC,
+    DEFAULT_TIMEOUT_SEC,
     INSTALLER_ASSET_NAME,
     PORTABLE_ASSET_NAME,
     ReleaseAsset,
@@ -39,6 +43,7 @@ from core.updater import (
     UpdateChecksumError,
     UpdateChecksumFetchError,
     UpdateDownloadCancelled,
+    UpdateDownloadTimeoutError,
     UpdateSecurityError,
     _build_opener,
     _fetch_checksums_direct,
@@ -77,6 +82,7 @@ class _LocalReleaseServer:
         self.chunk_delay_sec: float = 0.0
         self.chunk_size: int = 8192
         self._stop_event = threading.Event()
+        self._stall_lock = threading.Lock()
         outer = self
 
         class _Handler(BaseHTTPRequestHandler):
@@ -130,18 +136,42 @@ class _LocalReleaseServer:
                         self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
                         self.send_header("Content-Length", str(len(slice_bytes)))
                         self.end_headers()
-                        self._write_chunked(slice_bytes)
+                        self._write_chunked(slice_bytes, route=route, start_offset=start)
                         return
 
                 self.send_response(200)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self._write_chunked(body)
+                self._write_chunked(body, route=route, start_offset=0)
 
-            def _write_chunked(self, data: bytes) -> None:
+            def _write_chunked(
+                self,
+                data: bytes,
+                *,
+                route: Optional[dict[str, Any]] = None,
+                start_offset: int = 0,
+            ) -> None:
                 step = max(1, int(outer.chunk_size))
+                stall_at = route.get("stall_after_total_bytes") if route else None
+                stall_dur = float(route.get("stall_duration_sec", 2.0) or 2.0) if route else 0.0
+                should_stall_route = False
+                if stall_at is not None and route is not None:
+                    with outer._stall_lock:
+                        if bool(route.get("stall_always")) or int(route.get("stall_times", 0) or 0) > 0:
+                            should_stall_route = True
                 for off in range(0, len(data), step):
+                    if should_stall_route and stall_at is not None and route is not None and (start_offset + off) >= int(stall_at):
+                        trigger_stall = False
+                        with outer._stall_lock:
+                            if bool(route.get("stall_always")):
+                                trigger_stall = True
+                            elif int(route.get("stall_times", 0) or 0) > 0:
+                                route["stall_times"] = int(route["stall_times"]) - 1
+                                trigger_stall = True
+                        if trigger_stall:
+                            outer._stop_event.wait(timeout=stall_dur)
+                            return
                     try:
                         self.wfile.write(data[off : off + step])
                         self.wfile.flush()
@@ -1310,5 +1340,149 @@ def test_manual_update_check_feedback_4lang_i18n_and_no_simplified_leak() -> Non
                 if lang == "ja":
                     leaks = [ch for ch in msg if ch in simplified_only]
                     assert not leaks, f"ja contains Simplified Chinese {leaks}: {msg!r}"
+    finally:
+        set_current_language("zh")
+
+
+# ---------------------------------------------------------------------------
+# 8. Issue #175: separate 30s download timeout, auto-retry resume & UI hint
+# ---------------------------------------------------------------------------
+
+def test_updater_timeouts_separated_check_5s_download_30s() -> None:
+    assert DEFAULT_TIMEOUT_SEC == pytest.approx(5.0)
+    assert DEFAULT_DOWNLOAD_TIMEOUT_SEC == pytest.approx(30.0)
+    assert DEFAULT_DOWNLOAD_MAX_RETRIES >= 1
+    assert inspect.signature(check_for_updates).parameters["timeout_sec"].default == pytest.approx(5.0)
+    assert inspect.signature(download_and_verify_update).parameters["timeout_sec"].default == pytest.approx(30.0)
+
+
+def test_download_auto_retries_once_on_mid_transfer_timeout_and_passes_sha256(tmp_path: Path) -> None:
+    payload = bytes((i % 251) for i in range(131072))  # 128 KiB
+    good_sha = hashlib.sha256(payload).hexdigest()
+    sums_text = f"{good_sha}  {PORTABLE_ASSET_NAME}\n".encode("utf-8")
+
+    with _LocalReleaseServer() as srv:
+        srv.routes["/dl/SHA256SUMS.txt"] = {"body": sums_text, "content_type": "text/plain"}
+        srv.routes["/dl/pkg.zip"] = {
+            "body": payload,
+            "stall_after_total_bytes": 32768,
+            "stall_times": 1,
+            "stall_duration_sec": 3.0,
+        }
+        rel = _make_release(srv.base_url)
+
+        final_path = download_and_verify_update(
+            rel,
+            dest_dir=tmp_path,
+            install_kind="portable",
+            timeout_sec=0.35,
+            max_retries=2,
+            retry_backoff_sec=0.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+
+        assert final_path == tmp_path / PORTABLE_ASSET_NAME
+        assert final_path.read_bytes() == payload
+        assert compute_file_sha256(final_path) == good_sha
+        assert not (tmp_path / f"{PORTABLE_ASSET_NAME}.part").exists()
+
+        pkg_reqs = [hdrs for path, hdrs in srv.requests if path == "/dl/pkg.zip"]
+        assert len(pkg_reqs) == 2
+        assert "range" not in pkg_reqs[0]
+        assert pkg_reqs[1].get("range") == "bytes=32768-"
+
+
+def test_download_persistent_timeout_preserves_part_and_dialog_hints_resume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload = bytes((i % 251) for i in range(131072))  # 128 KiB
+    good_sha = hashlib.sha256(payload).hexdigest()
+    sums_text = f"{good_sha}  {PORTABLE_ASSET_NAME}\n".encode("utf-8")
+    dl_dir = tmp_path / "dl"
+    part_path = dl_dir / f"{PORTABLE_ASSET_NAME}.part"
+
+    with _LocalReleaseServer() as srv:
+        srv.routes["/dl/SHA256SUMS.txt"] = {"body": sums_text, "content_type": "text/plain"}
+        srv.routes["/dl/pkg.zip"] = {
+            "body": payload,
+            "stall_after_total_bytes": 16384,
+            "stall_always": True,
+            "stall_duration_sec": 3.0,
+        }
+        rel = _make_release(srv.base_url)
+
+        with pytest.raises(UpdateDownloadTimeoutError) as exc_info:
+            download_and_verify_update(
+                rel,
+                dest_dir=dl_dir,
+                install_kind="portable",
+                timeout_sec=0.25,
+                max_retries=2,
+                retry_backoff_sec=0.0,
+                extra_allowed_hosts=_LOCAL_HOST,
+            )
+
+        assert isinstance(exc_info.value, TimeoutError)
+        assert exc_info.value.partial_bytes == 16384
+        assert part_path.exists()
+        assert part_path.stat().st_size == 16384
+        assert part_path.read_bytes() == payload[:16384]
+        assert not (dl_dir / PORTABLE_ASSET_NAME).exists()
+
+        pkg_reqs = [hdrs for path, hdrs in srv.requests if path == "/dl/pkg.zip"]
+        assert len(pkg_reqs) == 3  # 1 initial + 2 retries
+        assert "range" not in pkg_reqs[0]
+        assert pkg_reqs[1].get("range") == "bytes=16384-"
+        assert pkg_reqs[2].get("range") == "bytes=16384-"
+
+    # Dialog UI failure hint & 4-language translations when UpdateDownloadTimeoutError surfaces
+    app = _ensure_qapp()
+    import ui.update_dialog as update_dlg_mod
+
+    monkeypatch.setattr(
+        update_dlg_mod,
+        "download_and_verify_update",
+        lambda *a, **kw: (_ for _ in ()).throw(UpdateDownloadTimeoutError("timed out", partial_bytes=16384)),
+    )
+    simplified_only = set("练说习调这们步对时为动过开关进选显键发导备设测质频轨乐码载错窗栏标级类项页组线环块层请后重试网")
+    han_re = re.compile(r"[\u4e00-\u9fff]")
+
+    try:
+        for lang, expected_btn in (("zh", "重试"), ("en", "Retry"), ("ko", "재시도"), ("ja", "再試行")):
+            set_current_language(lang)
+            dlg = UpdateAvailableDialog(
+                rel,
+                current_version="1.2.0-rc.1",
+                dest_dir=dl_dir,
+                install_kind="portable",
+            )
+            dlg.show()
+            app.processEvents()
+            dlg._on_start_download()
+            deadline = time.monotonic() + 3.0
+            while dlg._download_thread is not None and dlg._download_thread.is_alive() and time.monotonic() < deadline:
+                app.processEvents()
+                time.sleep(0.01)
+            app.processEvents()
+
+            status_txt = dlg.status_lbl.text()
+            btn_txt = dlg.update_btn.text()
+            assert dlg.status_lbl.isVisible() is True
+            assert dlg.update_btn.isEnabled() is True
+            assert btn_txt == expected_btn
+            if lang == "zh":
+                assert "已下载的部分已保留，点重试会接着下载" in status_txt
+            elif lang in ("en", "ko"):
+                assert not han_re.search(status_txt), f"{lang} status leaked Han: {status_txt!r}"
+                assert not han_re.search(btn_txt), f"{lang} button leaked Han: {btn_txt!r}"
+                if lang == "en":
+                    assert "preserved" in status_txt.lower() and "retry" in status_txt.lower()
+            elif lang == "ja":
+                leaks = [ch for ch in (status_txt + btn_txt) if ch in simplified_only]
+                assert not leaks, f"ja contains Simplified Chinese {leaks}: {status_txt!r}"
+
+            dlg.close()
+            dlg.deleteLater()
+            app.processEvents()
     finally:
         set_current_language("zh")

@@ -16,6 +16,7 @@ from core.updater import (
     UpdateChecksumError,
     UpdateChecksumFetchError,
     UpdateDownloadCancelled,
+    UpdateDownloadTimeoutError,
     detect_install_kind,
     download_and_verify_update,
 )
@@ -197,6 +198,9 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
             except UpdateChecksumError as exc:
                 logger.warning("Update checksum verification failed: %s", exc)
                 self._failed_signal.emit(f"更新包 SHA256 校验失败，已删除损坏文件: {exc}")
+            except UpdateDownloadTimeoutError as exc:
+                logger.warning("Update download timed out after retries (partial=%d bytes): %s", exc.partial_bytes, exc)
+                self._failed_signal.emit("更新下载超时：已下载的部分已保留，点重试会接着下载。")
             except Exception as exc:
                 logger.warning("Update download failed: %s", exc)
                 self._failed_signal.emit(f"更新下载失败: {exc}")
@@ -248,6 +252,7 @@ class UpdateAvailableDialog(QtWidgets.QDialog):
     def _on_download_failed(self, msg: str) -> None:
         self.cancel_dl_btn.setVisible(False)
         self.later_btn.setVisible(True)
+        set_i18n_text(self.update_btn, "重试")
         self.update_btn.setEnabled(True)
         self.skip_btn.setEnabled(True)
         self.apply_hint_lbl.setVisible(False)
