@@ -517,20 +517,12 @@ class SettingsDialog(QtWidgets.QDialog):
         community_box = QtWidgets.QGroupBox(tr_key("settings.open_source_feedback_repository_issues"))
         community_layout = QtWidgets.QVBoxLayout(community_box)
         community_layout.setSpacing(6)
-        community_head = QtWidgets.QHBoxLayout()
         self.community_intro_lbl = QtWidgets.QLabel(
             tr_key('settings.38a1d4', v0=GITHUB_REPO_URL, v1=GITHUB_ISSUES_URL)
         )
         self.community_intro_lbl.setWordWrap(True)
         self.community_intro_lbl.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
-        community_head.addWidget(self.community_intro_lbl, 1)
-        community_head.addWidget(
-            HelpBadge(
-                tr_key("settings.57442e"),
-                tr_key("settings.723b88"),
-            )
-        )
-        community_layout.addLayout(community_head)
+        community_layout.addWidget(self.community_intro_lbl)
 
         community_btns = QtWidgets.QHBoxLayout()
         self.open_repo_btn = QtWidgets.QPushButton("")

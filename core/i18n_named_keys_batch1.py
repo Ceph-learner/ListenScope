@@ -159,7 +159,8 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                         'against recent chords.',
                                   'ja': 'BPM は試聴/MIDI 速度を決めます。マッチ段数は直近コードと進行を比較します。',
                                   'ko': 'BPM은 미리듣기/MIDI 속도를 정합니다. 매칭 단계는 최근 코드와 진행을 비교합니다.',
-                                  'zh': 'BPM 与匹配步数帮助'},
+                                  'zh': '• 练习速度（BPM）：默认每个和弦 4 拍（1 小节），调整 BPM 会实时同步到本地「试听进行」与「导出进行 MIDI」的速度。\n'
+                                        '• 匹配步数：「N 步」表示与原曲近期和弦轨迹连续重合的步数，用于将最贴近当前段落的进行排在前面；其余条目以「通用练习」推荐本调常见套路。'},
  'chord_practice.help.bpm_title': {'en': 'BPM and match-step help',
                                    'ja': '练习速度与匹配步数说明',
                                    'ko': 'BPM 및 매칭 단계 도움말',
@@ -169,7 +170,10 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                   'ja': 'Capo 時は指弾き調を選びます。試聴・MIDI は実音に換算されます。',
                                   'ko': 'Capo 사용 시 손가락 조성을 선택하세요. 코드·미리듣기·MIDI는 실제 음높이로 출력됩니다.',
                                   'zh': '若启用了移调/Capo，这里选择吉他手眼中的指型调；下表自动展示对应指型和弦，试听与 MIDI 导出会自动换算回真实发声音高。'},
- 'chord_practice.help.key_title': {'en': 'Notice', 'ja': '练习调与指型口径', 'ko': 'Notice', 'zh': '练习调与指型口径'},
+ 'chord_practice.help.key_title': {'en': 'Practice Key & Capo Shape Convention',
+                                   'ja': '練習キーとカポ運指の仕様',
+                                   'ko': '연습 조성 및 카포 운지 기준',
+                                   'zh': '练习调与指型口径'},
  'chord_practice.help.midi_body': {'en': 'Exports SMF Type-0 (480 PPQ) with tempo, key, program changes; '
                                          'saved under exports/.',
                                    'ja': 'SMF Type-0 (480 PPQ) でテンポ・調・音色を書き込み exports/ に保存します。',
@@ -180,11 +184,17 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                     'ja': 'Cubase互換の標準MIDI',
                                     'ko': 'Cubase 호환 표준 MIDI',
                                     'zh': 'Cubase 兼容标准 MIDI'},
- 'chord_practice.help.snapshot_body': {'en': 'Snapshot freezes detected key, BPM, and recent chords for '
-                                             'practice. Follow the 4-step guide in the UI.',
-                                       'ja': 'スナップショットは検出キー・BPM・直近コードを固定します。4ステップ手順に従ってください。',
-                                       'ko': '스냅샷은 감지된 조성·BPM·최근 코드를 고정합니다. UI 4단계 안내를 따르세요.',
-                                       'zh': 'SNAPSHOT_ONLY 帮助正文'},
+ 'chord_practice.help.snapshot_body': {'en': "• Snapshot Freeze: Opening this dialog freezes the song's detected key, BPM, and "
+                                             "recent chord trajectory so background audio changes won't interrupt practice.\n"
+                                             '• How to Use: 1) Check/pick Practice Key; 2) Select a progression row; 3) Click '
+                                             'Audition Progression to hear it at your BPM; 4) Export as Cubase-ready MIDI.',
+                                       'ja': '• スナップショット固定: ダイアログを開いた時点の検出キー・BPM・直近コード進行を凍結し、再生中の曲変更に影響されず練習できます。\n'
+                                             '• 使い方: 1) 練習キー選択 → 2) 進行行を選択 → 3) 進行を試聴 → 4) Cubase互換MIDI出力。',
+                                       'ko': '• 스냅샷 고정: 창을 열 때 현재 감지된 조성·BPM·최근 코드 흐름을 고정해 백그라운드 곡 변경에 방해받지 않습니다.\n'
+                                             '• 사용법: 1) 연습 조성 선택 → 2) 진행 행 클릭 → 3) 진행 미리듣기 → 4) Cubase 호환 MIDI 내보내기.',
+                                       'zh': '• 快照冻结：打开本窗口时会自动冻结当前检测到的原曲调性、BPM 与近期和弦轨迹，后台继续播放或换歌不会打断练习。\n'
+                                             '• 使用步骤：1）核对或选择练习调；2）在下方列表点选一条和弦进行；3）点击「试听进行」按当前 BPM 试听；4）点击「导出进行 MIDI」保存为 '
+                                             'Cubase 兼容标准 MIDI。'},
  'chord_practice.help.snapshot_title': {'en': 'How snapshots and chord practice work',
                                         'ja': '原曲スナップショットとコード練習の使い方',
                                         'ko': '원곡 스냅샷과 코드 연습 사용법',

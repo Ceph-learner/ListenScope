@@ -2241,15 +2241,15 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
     "Tap 定速与纯 CPU 节拍器": {
         "en": (
             "Tap Tempo & Pure-CPU Metronome",
-            "Click 'Tap Tempo' two or more times to lock onto any groove; after four intervals the Tap status line shows spread in milliseconds. Both 'Overlay Click' and 'Count-In (1 Bar)' are synthesized purely on CPU and automatically follow 0.5x–1.25x speed changes.",
+            "Click 'Tap Tempo' two or more times to lock onto any groove; after four intervals the Tap status line shows spread in milliseconds. Both 'Overlay Click' and 'Count-In (1 Bar)' are synthesized purely on CPU and automatically follow 0.25x–1.5x speed changes.",
         ),
         "ko": (
             "탭 템포 및 순수 CPU 메트로놈",
-            "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정하며 4회 간격 후 타격 분산(ms)이 상태줄에 표시됩니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 CPU 합성으로 0.5x–1.25x 배속 변화에 자동 동기화됩니다.",
+            "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정하며 4회 간격 후 타격 분산(ms)이 상태줄에 표시됩니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 CPU 합성으로 0.25x–1.5x 배속 변화에 자동 동기화됩니다.",
         ),
         "ja": (
             "Tapテンポ＆純CPUメトロノーム",
-            "「Tapテンポ」を2回以上押すとBPMを算出し、4間隔後はタップばらつき(ms)を状態行に表示します。再生連動クリックと1小節カウントインは純CPU合成で 0.5x–1.25x 変速にも自動追従します。",
+            "「Tapテンポ」を2回以上押すとBPMを算出し、4間隔後はタップばらつき(ms)を状態行に表示します。再生連動クリックと1小節カウントインは純CPU合成で 0.25x–1.5x 変速にも自動追従します。",
         ),
     },
     "独立 AI 分轨环境说明": {
