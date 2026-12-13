@@ -162,7 +162,7 @@ NAMED_TR_KEYS_BATCH1: dict[str, dict[str, str]] = {'A/B 回放失败: {v0}': {'e
                                   'zh': '• 练习速度（BPM）：默认每个和弦 4 拍（1 小节），调整 BPM 会实时同步到本地「试听进行」与「导出进行 MIDI」的速度。\n'
                                         '• 匹配步数：「N 步」表示与原曲近期和弦轨迹连续重合的步数，用于将最贴近当前段落的进行排在前面；其余条目以「通用练习」推荐本调常见套路。'},
  'chord_practice.help.bpm_title': {'en': 'BPM and match-step help',
-                                   'ja': '练习速度与匹配步数说明',
+                                   'ja': '練習テンポ(BPM)と一致ステップ数の説明',
                                    'ko': 'BPM 및 매칭 단계 도움말',
                                    'zh': '练习速度与匹配步数说明'},
  'chord_practice.help.key_body': {'en': 'Pick the fingering key when Capo is on; chords, preview, and MIDI '

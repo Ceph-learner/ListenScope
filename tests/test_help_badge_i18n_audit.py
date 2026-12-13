@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+import re
 
 from PySide6 import QtWidgets
 
@@ -17,6 +18,10 @@ from ui.settings_dialog import SettingsDialog
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _PLACEHOLDER_MARKERS = ("帮助正文", "占位", "todo", "tbd", "placeholder", "fixme")
+_HAN_RE = re.compile(r"[\u4e00-\u9fff]")
+_SIMPLIFIED_CHINESE_ONLY = frozenset(
+    "练说习调这们步对时为动过开关进选显键发导备设测质频轨乐码载错窗栏标级类项页组线环块层"
+)
 
 
 def _extract_key_name(node: ast.AST | None) -> str | None:
@@ -164,3 +169,62 @@ def test_fixed_help_badges_content_and_redundant_repo_badge_removed() -> None:
     finally:
         dlg.close()
         app.processEvents()
+
+
+def _non_cp932_han(text: str) -> str:
+    """Return sorted unique CJK unified ideographs absent from JIS X 0208 (cp932)."""
+    bad: set[str] = set()
+    for ch in text:
+        if "\u4e00" <= ch <= "\u9fff":
+            try:
+                ch.encode("cp932")
+            except UnicodeEncodeError:
+                bad.add(ch)
+    return "".join(sorted(bad))
+
+
+def _assert_ja_ko_clean(loc: str, zh_text: str, ja_text: str, ko_text: str) -> None:
+    assert not _HAN_RE.search(ko_text), f"{loc} [ko] contains Han characters: {ko_text!r}"
+    non_jis = _non_cp932_han(ja_text)
+    assert not non_jis, f"{loc} [ja] contains non-JIS simplified Han {non_jis!r}: {ja_text!r}"
+    simp = "".join(sorted(set(ja_text) & _SIMPLIFIED_CHINESE_ONLY))
+    assert not simp, f"{loc} [ja] contains simplified Chinese chars {simp!r}: {ja_text!r}"
+    if _HAN_RE.search(zh_text):
+        assert ja_text.strip() != zh_text.strip(), f"{loc} [ja] copied Chinese verbatim: {ja_text!r}"
+
+
+def test_help_badge_ja_ko_have_no_simplified_chinese_chars() -> None:
+    """Ensure no HelpBadge ja/ko title or body leaks Simplified Chinese characters."""
+    assert tr_key_lang("chord_practice.help.bpm_title", "ja") == "練習テンポ(BPM)と一致ステップ数の説明"
+
+    pairs = _collect_ui_help_badge_i18n_pairs()
+    assert len(pairs) >= 45
+    for loc, title_key, body_key in pairs:
+        for role, key in (("title", title_key), ("body", body_key)):
+            zh_text = tr_key_lang(key, "zh")
+            ja_text = tr_key_lang(key, "ja")
+            ko_text = tr_key_lang(key, "ko")
+            _assert_ja_ko_clean(f"{loc}:{role}({key})", zh_text, ja_text, ko_text)
+
+    # Also verify literal HelpBadge titles (e.g. ui/appearance.py) and HELP_TRANSLATIONS catalog entries
+    ui_dir = REPO_ROOT / "ui"
+    literal_titles: list[tuple[str, str]] = []
+    for path in sorted(ui_dir.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                name = fn.id if isinstance(fn, ast.Name) else (fn.attr if isinstance(fn, ast.Attribute) else "")
+                if name == "HelpBadge" and len(node.args) >= 2 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                    literal_titles.append((f"{path.name}:{node.lineno}", node.args[0].value.strip()))
+
+    assert len(literal_titles) >= 5
+    for loc, zh_title in literal_titles:
+        assert zh_title in HELP_TRANSLATIONS, f"{loc} missing HELP_TRANSLATIONS entry for {zh_title!r}"
+
+    for zh_title, langs in HELP_TRANSLATIONS.items():
+        if "ja" in langs and "ko" in langs:
+            ja_t, ja_b = langs["ja"]
+            ko_t, ko_b = langs["ko"]
+            _assert_ja_ko_clean(f"HELP_TRANSLATIONS[{zh_title!r}]:title", zh_title, ja_t, ko_t)
+            _assert_ja_ko_clean(f"HELP_TRANSLATIONS[{zh_title!r}]:body", "", ja_b, ko_b)
