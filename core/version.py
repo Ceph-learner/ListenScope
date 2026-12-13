@@ -12,7 +12,7 @@ import sys
 import tomllib
 
 
-_FALLBACK_BASE_VERSION = "1.1.1"
+_FALLBACK_BASE_VERSION = "1.2.0-rc.1"
 
 logger = logging.getLogger(__name__)
 
