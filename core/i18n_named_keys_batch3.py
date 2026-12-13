@@ -497,6 +497,36 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
         'ko': '기본: {default}',
         'ja': '既定: {default}',
     },
+    'settings.shortcut_default_inline_fmt': {
+        'zh': '默认 {default}',
+        'en': 'Default {default}',
+        'ko': '기본 {default}',
+        'ja': '既定 {default}',
+    },
+    'settings.shortcut_default_none': {
+        'zh': '默认：无',
+        'en': 'Default: None',
+        'ko': '기본: 없음',
+        'ja': '既定: なし',
+    },
+    'settings.shortcut_row_reset': {
+        'zh': '恢复默认',
+        'en': 'Restore Default',
+        'ko': '기본값 복원',
+        'ja': '既定に戻す',
+    },
+    'settings.shortcuts_help_title': {
+        'zh': '快捷键设置说明',
+        'en': 'Shortcut Settings Guide',
+        'ko': '단축키 설정 안내',
+        'ja': 'ショートカット設定ガイド',
+    },
+    'settings.shortcuts_help_body': {
+        'zh': '• 修改快捷键：点击输入框后直接按下目标组合键即可录入。\n• 清除绑定：点击输入框右侧的清除按钮（⊗）可清空当前按键。\n• 恢复默认：已修改的行会显示「默认 …」提示与单行「恢复默认」按钮；也可点击底部「恢复默认快捷键」全部重置。\n• 冲突提示：若多个动作绑定了相同按键，底部会高亮冲突详情并在解决前阻止保存。',
+        'en': '• Change a shortcut: Click an input box and press the desired key combination.\n• Clear a binding: Click the clear button (⊗) on the right side of the input box.\n• Restore defaults: Modified rows show the default hint and an inline Restore Default button; click Restore Default Shortcuts at the bottom to reset all.\n• Conflict warning: Duplicate bindings show a warning banner below the list and block saving until resolved.',
+        'ko': '• 단축키 변경: 입력 칸을 클릭한 뒤 원하는 키 조합을 누르면 바로 등록됩니다.\n• 바인딩 지우기: 입력 칸 오른쪽의 지우기 버튼(⊗)을 클릭해 현재 키를 비울 수 있습니다.\n• 기본값 복원: 변경된 행에는 기본값 안내와 행별 「기본값 복원」 버튼이 표시되며, 하단의 「기본 단축키 복원」으로 전체를 초기화할 수 있습니다.\n• 충돌 안내: 여러 동작이 같은 키를 사용하면 하단에 충돌 경고가 표시되며 해결 전까지 저장이 차단됩니다.',
+        'ja': '• ショートカット変更：入力欄をクリックして目的のキー組み合わせを押すと登録されます。\n• 割り当てクリア：入力欄右端のクリアボタン（⊗）をクリックすると現在のキーを消去できます。\n• 既定に戻す：変更された行には既定値表示と行ごとの「既定に戻す」ボタンが表示され、下部の「既定ショートカットに戻す」で一括リセットもできます。\n• 競合警告：複数の動作で同じキーが重複すると下部に警告が表示され、解消するまで保存できません。',
+    },
     'settings.shortcut_conflict_prefix': {
         'zh': '快捷键冲突：',
         'en': 'Shortcut conflict: ',

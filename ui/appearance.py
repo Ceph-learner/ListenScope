@@ -784,6 +784,26 @@ QComboBox::down-arrow:disabled, QFontComboBox::down-arrow:disabled {{
     width: 10px;
     height: 10px;
 }}
+QLineEdit QToolButton,
+QKeySequenceEdit QToolButton {{
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    margin: 0px;
+    min-width: 0px;
+    min-height: 0px;
+}}
+QLineEdit QToolButton:hover:enabled,
+QKeySequenceEdit QToolButton:hover:enabled,
+QLineEdit QToolButton:pressed:enabled,
+QKeySequenceEdit QToolButton:pressed:enabled {{
+    background-color: transparent;
+    border: none;
+}}
+QPushButton#shortcutRowResetBtn {{
+    padding: 2px 8px;
+    min-height: 20px;
+}}
 """
     if appearance.scope == "off":
         return qss
