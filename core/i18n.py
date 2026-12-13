@@ -1046,7 +1046,7 @@ _TR_BIND_SETTERS: dict[str, str] = {
 }
 
 
-def bind_tr(widget: QtCore.QObject, key: str, *, setter: str = "setText") -> None:
+def bind_tr(widget: QtCore.QObject, key: str, *, setter: str = "setText", **kwargs: object) -> None:
     """Bind a stable ``tr_key`` to a widget setter and apply the current language.
 
     ``translate_widget_tree`` reapplies the key on language change and skips the
@@ -1054,8 +1054,9 @@ def bind_tr(widget: QtCore.QObject, key: str, *, setter: str = "setText") -> Non
     """
     prop = _TR_BIND_SETTERS[setter]
     widget.setProperty(prop, key)
+    widget.setProperty(f"{prop}_kwargs", dict(kwargs) if kwargs else None)
     apply = getattr(widget, setter)
-    apply(tr_key(key))
+    apply(tr_key(key, **kwargs))
 
 
 def bind_tab(tabs: QtWidgets.QTabWidget, index: int, key: str) -> None:
@@ -1091,7 +1092,11 @@ def _apply_bound_tr(widget: QtCore.QObject, setter: str) -> bool:
     apply = getattr(widget, setter, None)
     if not callable(apply):
         return False
-    apply(tr_key(key))
+    kwargs = widget.property(f"{prop}_kwargs")
+    if isinstance(kwargs, dict) and kwargs:
+        apply(tr_key(key, **kwargs))
+    else:
+        apply(tr_key(key))
     return True
 
 

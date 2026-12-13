@@ -1005,8 +1005,10 @@ class SettingsDialog(QtWidgets.QDialog):
         modified = current_norm != default_norm
         lang = str(self._appearance.language or "zh")
         if default_norm:
+            bind_tr(default_lbl, "settings.shortcut_default_inline_fmt", default=default_norm)
             hint_text = tr_key_lang("settings.shortcut_default_inline_fmt", lang, default=default_norm)
         else:
+            bind_tr(default_lbl, "settings.shortcut_default_none")
             hint_text = tr_key_lang("settings.shortcut_default_none", lang)
         default_lbl.setText(hint_text)
         default_lbl.setVisible(modified)

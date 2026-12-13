@@ -12,7 +12,7 @@ import pytest
 
 from core.appearance import Appearance
 from core.config import AIConfig, ResourceLimits
-from core.i18n import tr_key_lang
+from core.i18n import tr_key_lang, translate_widget_tree
 import core.shortcut_bindings as shortcut_bindings_mod
 from core.system_probe import probe_system
 from ui.acid_style import acid_stylesheet
@@ -82,6 +82,16 @@ def test_shortcut_row_default_hint_and_inline_reset_with_conflict_detection(
         assert dlg._shortcut_default_labels["play_space"].isVisible() is False
         assert dlg._shortcut_row_reset_btns["play_space"].isVisible() is False
 
+        # Language switch via translate_widget_tree updates bound default hints without CJK leaks
+        translate_widget_tree(dlg, "en")
+        assert dlg._shortcut_default_labels["loop"].text() == "Default L"
+        translate_widget_tree(dlg, "ko")
+        assert dlg._shortcut_default_labels["loop"].text() == "기본 L"
+        translate_widget_tree(dlg, "ja")
+        assert dlg._shortcut_default_labels["loop"].text() == "既定 L"
+        translate_widget_tree(dlg, "zh")
+        assert dlg._shortcut_default_labels["loop"].text() == "默认 L"
+
         # Click inline restore on loop: reverts to "L" and hides both hint and button
         dlg._shortcut_row_reset_btns["loop"].click()
         app.processEvents()
@@ -115,7 +125,14 @@ def test_shortcut_row_default_hint_and_inline_reset_with_conflict_detection(
         app.processEvents()
         assert dlg._shortcut_default_labels["loop"].isVisible() is True
         assert dlg._shortcut_default_labels["loop"].text() == "默认：无"
+        translate_widget_tree(dlg, "en")
+        assert dlg._shortcut_default_labels["loop"].text() == "Default: None"
+        translate_widget_tree(dlg, "ko")
+        assert dlg._shortcut_default_labels["loop"].text() == "기본: 없음"
+        translate_widget_tree(dlg, "ja")
+        assert dlg._shortcut_default_labels["loop"].text() == "既定: なし"
     finally:
+        translate_widget_tree(dlg, "zh")
         dlg.close()
 
 
