@@ -7,6 +7,7 @@ import logging
 import math
 from pathlib import Path
 from typing import Optional
+import weakref
 
 import numpy as np
 import pyqtgraph as pg
@@ -1219,6 +1220,7 @@ tr_key("chroma.help.progression_body"),
             try:
                 prev.stop_preview()
                 prev.close()
+                prev.setParent(None)
                 prev.deleteLater()
             except RuntimeError:
                 pass
@@ -1243,12 +1245,27 @@ tr_key("chroma.help.progression_body"),
                 dialog.stop_preview()
                 if self._active_practice_dialog is dialog:
                     self._active_practice_dialog = None
+                dialog.setParent(None)
                 dialog.deleteLater()
         else:
+            dialog.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose, True)
+            dialog_ref = weakref.ref(dialog)
+
             def _on_finished(_result: int = 0) -> None:
-                dialog.stop_preview()
-                if self._active_practice_dialog is dialog:
+                dlg = dialog_ref()
+                if dlg is not None:
+                    try:
+                        dlg.stop_preview()
+                    except RuntimeError:
+                        pass
+                if self._active_practice_dialog is dlg:
                     self._active_practice_dialog = None
+                if dlg is not None:
+                    try:
+                        dlg.setParent(None)
+                        dlg.deleteLater()
+                    except RuntimeError:
+                        pass
 
             dialog.finished.connect(_on_finished)
             dialog.show()

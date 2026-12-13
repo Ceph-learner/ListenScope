@@ -414,10 +414,6 @@ def test_practice_preview_lifecycle_and_controller_mutual_exclusion(
         app.processEvents()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Issue #167: non-modal ChordPracticeDialog leaks widgets on close/reject",
-)
 def test_nonmodal_chord_practice_dialog_releases_widgets_on_close_and_reject() -> None:
     """Repeatedly opening/closing non-modal ChordPracticeDialog must not retain dialog/child widgets."""
     from ui.chroma_widget import ChromaAndHarmonyWidget

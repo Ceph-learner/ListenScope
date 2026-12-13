@@ -529,14 +529,18 @@ class ChordPracticeDialog(QtWidgets.QDialog):
     def _on_dialog_finished(self, _result: int) -> None:
         self.stop_preview()
 
-    def done(self, result: int) -> None:  # type: ignore[override]
+    def _teardown_ui_helpers(self) -> None:
         self.stop_preview()
         if hasattr(self, "_chrome"):
             self._chrome.teardown()
+        anim = getattr(self, "_focus_ring_animator", None)
+        if anim is not None and hasattr(anim, "teardown"):
+            anim.teardown()
+
+    def done(self, result: int) -> None:  # type: ignore[override]
+        self._teardown_ui_helpers()
         super().done(result)
 
     def closeEvent(self, event) -> None:  # type: ignore[override]
-        self.stop_preview()
-        if hasattr(self, "_chrome"):
-            self._chrome.teardown()
+        self._teardown_ui_helpers()
         super().closeEvent(event)
