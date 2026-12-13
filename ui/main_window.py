@@ -137,7 +137,6 @@ from .help_badge import (
     install_focus_animations,
     install_tooltip_guard,
     set_focus_animations_enabled,
-    set_focus_ring_style,
     set_help_language,
     set_help_mode_enabled,
     set_help_theme,
@@ -224,7 +223,7 @@ QCheckBox::indicator:checked {
 }
 QCheckBox::indicator:disabled { border-color: #6B7480; }
 QCheckBox::indicator:checked:disabled { background: #6B7480; }
-QComboBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QTableWidget {
+QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QPlainTextEdit, QTableWidget {
     background-color: #1A1E24;
     border: 1px solid #303742;
     border-radius: 4px;
@@ -2826,7 +2825,6 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         set_help_mode_enabled(appearance.help_mode)
         from ui.help_badge import system_animations_enabled
         set_focus_animations_enabled(bool(appearance.focus_animations) and system_animations_enabled())
-        set_focus_ring_style(appearance.focus_style)
         set_help_language(appearance.language)
         self._apply_frameless_mode(appearance.frameless)
         eff_mode = appearance.resolve_theme_mode(system_is_dark=detect_system_is_dark())

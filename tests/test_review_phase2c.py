@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -161,14 +161,48 @@ def test_ub14_help_badge_is_keyboard_focusable_and_at_least_24px() -> None:
 
 
 def test_ub15_focus_ring_uses_2px_accent_secondary_even_when_animation_disabled() -> None:
-    """QSS focus outline must be >=2px using accent_secondary distinct from hover, and remain visible without animation."""
+    """Non-overlay Acid focusable controls keep 2px accent_secondary focus ring, while Tab focus overlay renders even when animations are disabled."""
+    from core.appearance import Appearance
+    from ui.acid_style import acid_stylesheet, get_acid_palette
+    from ui.help_badge import install_focus_animations, set_focus_animations_enabled, set_help_theme
+
     src = (REPO_ROOT / "ui" / "acid_style.py").read_text("utf-8")
-    m = re.search(r"QPushButton:focus.*?\{\{(.*?)\}\}", src, re.DOTALL)
+    m = re.search(r"QLineEdit:focus.*?\{\{(.*?)\}\}", src, re.DOTALL)
     assert m is not None
     block = m.group(1)
     assert "2px solid" in block and "accent_secondary" in block, (
         f"ui/acid_style.py :focus rule still lacks 2px accent_secondary border: {block.strip()!r}"
     )
+
+    app = _get_app()
+    pal = get_acid_palette("dark")
+    set_help_theme(bg=pal.bg_panel, fg=pal.text_primary, accent=pal.accent, border=pal.border, is_dark=True, is_acid=True)
+    set_focus_animations_enabled(False)
+    host = QtWidgets.QFrame()
+    host.setObjectName("dialogShellFrame")
+    layout = QtWidgets.QHBoxLayout(host)
+    btn = QtWidgets.QPushButton("焦点按钮")
+    layout.addWidget(btn)
+    host.setStyleSheet(acid_stylesheet(Appearance(preset="acid_telemetry", theme_mode="dark"), "dark"))
+    animator = install_focus_animations(host)
+    host.resize(320, 90)
+    host.show()
+    app.processEvents()
+    try:
+        QtWidgets.QApplication.sendEvent(btn, QtCore.QEvent(QtCore.QEvent.Type.Enter))
+        assert animator._overlay.isVisible() is False
+
+        QtWidgets.QApplication.sendEvent(
+            btn,
+            QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn, QtCore.Qt.FocusReason.TabFocusReason),
+        )
+        assert animator._overlay.isVisible() is True
+        assert animator._alpha == pytest.approx(1.0)
+        assert animator._overlay._radius == pytest.approx(0.0)
+    finally:
+        set_focus_animations_enabled(True)
+        animator.teardown()
+        host.close()
 
 
 def test_ub17_static_lock_split_from_freeze_screen() -> None:

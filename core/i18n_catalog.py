@@ -471,9 +471,9 @@ EXTRA_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ja": "説明モード ([?] ホバー解説を表示)",
     },
     "交互聚焦动画": {
-        "en": "Focus Hover Animations",
-        "ko": "포커스 호버 애니메이션",
-        "ja": "フォーカスホバーアニメーション",
+        "en": "Focus Animations",
+        "ko": "포커스 애니메이션",
+        "ja": "フォーカスアニメーション",
     },
     "界面布局": {"en": "Workspace Layout", "ko": "작업 공간 레이아웃", "ja": "ワークスペース配置"},
     "实时分析布局": {"en": "Live Analysis Layout", "ko": "실시간 분석 레이아웃", "ja": "リアルタイム解析配置"},
@@ -1607,16 +1607,16 @@ HELP_TRANSLATIONS: dict[str, dict[str, tuple[str, str]]] = {
     },
     "说明模式与交互聚焦动画": {
         "en": (
-            "Help Mode & Focus Hover Animations",
-            "• Help Mode: Shows [?] badges beside controls; hover for instant explanations. Turn off once familiar for a cleaner UI.\n• Focus Hover Animations: Lightweight GPU-free hover/focus highlight animations on buttons, selectors, and badges. Can be disabled anytime.",
+            "Help Mode & Focus Animations",
+            "• Help Mode: Shows [?] badges beside controls; hover for instant explanations. Turn off once familiar for a cleaner UI.\n• Focus Animations: Draws a crisp keyboard focus ring matching control corners on Tab/Shift+Tab navigation (zero VRAM); when off, the focus ring still appears immediately without fade-in.",
         ),
         "ko": (
-            "설명 모드 및 포커스 호버 애니메이션",
-            "• 설명 모드: 각 기능 옆에 [?] 배지를 표시하며 마우스를 올리면 즉시 설명이 뜹니다. 익숙해지면 꺼서 더 깔끔하게 쓸 수 있습니다.\n• 포커스 호버 애니메이션: 버튼과 옵션에 가벼운 포커스 하이라이트 애니메이션을 적용합니다(VRAM 소모 없음).",
+            "설명 모드 및 포커스 애니메이션",
+            "• 설명 모드: 각 기능 옆에 [?] 배지를 표시하며 마우스를 올리면 즉시 설명이 뜹니다. 익숙해지면 꺼서 더 깔끔하게 쓸 수 있습니다.\n• 포커스 애니메이션: Tab / Shift+Tab 이동 시 컨트롤 모서리에 맞춘 깔끔한 포커스 링에 짧은 페이드 인 효과를 적용합니다(VRAM 소모 없음). 꺼도 포커스 링은 즉시 표시됩니다.",
         ),
         "ja": (
-            "説明モード＆フォーカスホバーアニメーション",
-            "• 説明モード: 各機能横に [?] バッジを表示し、マウスを乗せるだけで即時解説します。慣れたらオフにしてスッキリ表示できます。\n• フォーカスホバーアニメーション: ボタンや項目に軽量なホバー強調アニメを付与します（VRAM消費ゼロ）。",
+            "説明モード＆フォーカスアニメーション",
+            "• 説明モード: 各機能横に [?] バッジを表示し、マウスを乗せるだけで即時解説します。慣れたらオフにしてスッキリ表示できます。\n• フォーカスアニメーション: Tab / Shift+Tab 操作時に各パーツの角丸に合わせたクリアなフォーカス枠を短いフェードで表示します（VRAM消費ゼロ）。オフ時はフェードなしで即時表示されます。",
         ),
     },
     "系统字体扫描与字号": {

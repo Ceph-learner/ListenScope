@@ -17,7 +17,6 @@ from PySide6 import QtCore, QtGui, QtSvg, QtWidgets
 
 from core.appearance import (
     Appearance,
-    FOCUS_STYLES,
     LAYOUTS,
     PRESETS,
     THEME_MODES,
@@ -75,7 +74,7 @@ from core.system_probe import (
     scan_local_pytorch_installations,
 )
 from ui.appearance import detect_system_is_dark, set_widget_tone
-from ui.help_badge import HelpBadge, install_focus_animations, set_focus_ring_style, wrap_with_help
+from ui.help_badge import HelpBadge, install_focus_animations, wrap_with_help
 from ui.acid_style import (
     FramelessDialogChrome,
     SegmentedBatteryProgressBar,
@@ -358,15 +357,8 @@ class SettingsDialog(QtWidgets.QDialog):
         bind_tr(self.focus_anim_chk, "settings.focus_hover_animations", setter="setText")
         self.focus_anim_chk.setChecked(bool(appearance.focus_animations))
         self.focus_anim_chk.toggled.connect(self._on_quick_appearance_changed)
-        self.focus_style_combo = QtWidgets.QComboBox()
-        for fkey, flabel in FOCUS_STYLES.items():
-            self.focus_style_combo.addItem(flabel, fkey)
-        self.focus_style_combo.setCurrentIndex(max(0, self.focus_style_combo.findData(appearance.focus_style)))
-        self.focus_style_combo.setEnabled(bool(appearance.focus_animations))
-        self.focus_style_combo.currentIndexChanged.connect(self._on_quick_appearance_changed)
         assist_row.addWidget(self.help_mode_chk)
         assist_row.addWidget(self.focus_anim_chk)
-        assist_row.addWidget(self.focus_style_combo)
         assist_row.addStretch(1)
         assist_row.addWidget(
             HelpBadge(title_key='settings.d05bdc', explanation_key='settings.cf1d01')
@@ -1239,7 +1231,6 @@ class SettingsDialog(QtWidgets.QDialog):
                 "frameless_chk",
                 "help_mode_chk",
                 "focus_anim_chk",
-                "focus_style_combo",
                 "surface_style_combo",
                 "close_to_tray_chk",
                 "telemetry_strength_slider",
@@ -1257,11 +1248,6 @@ class SettingsDialog(QtWidgets.QDialog):
             self.help_mode_chk.setChecked(bool(appearance.help_mode))
         if hasattr(self, "focus_anim_chk"):
             self.focus_anim_chk.setChecked(bool(appearance.focus_animations))
-        if hasattr(self, "focus_style_combo"):
-            fidx = self.focus_style_combo.findData(appearance.focus_style)
-            if fidx >= 0:
-                self.focus_style_combo.setCurrentIndex(fidx)
-            self.focus_style_combo.setEnabled(bool(appearance.focus_animations))
         if hasattr(self, "surface_style_combo"):
             sidx = self.surface_style_combo.findData(appearance.ui_surface_style)
             if sidx >= 0:
@@ -1284,11 +1270,7 @@ class SettingsDialog(QtWidgets.QDialog):
         frameless = bool(self.frameless_chk.isChecked())
         help_mode = bool(self.help_mode_chk.isChecked()) if hasattr(self, "help_mode_chk") else True
         focus_anim = bool(self.focus_anim_chk.isChecked()) if hasattr(self, "focus_anim_chk") else True
-        focus_style = (
-            str(self.focus_style_combo.currentData() or "sleek")
-            if hasattr(self, "focus_style_combo")
-            else self._appearance.focus_style
-        )
+        focus_style = self._appearance.focus_style
         surface_style = (
             str(self.surface_style_combo.currentData() or "tactile")
             if hasattr(self, "surface_style_combo")
@@ -1309,7 +1291,6 @@ class SettingsDialog(QtWidgets.QDialog):
             if hasattr(self, "music_reactive_chk")
             else self._appearance.music_reactive_animations
         )
-        set_focus_ring_style(focus_style)
         updated = replace(
             self._appearance,
             language=lang,
@@ -1858,11 +1839,7 @@ class SettingsDialog(QtWidgets.QDialog):
                 frameless=bool(self.frameless_chk.isChecked()),
                 help_mode=bool(self.help_mode_chk.isChecked()),
                 focus_animations=bool(self.focus_anim_chk.isChecked()),
-                focus_style=(
-                    str(self.focus_style_combo.currentData() or "sleek")
-                    if hasattr(self, "focus_style_combo")
-                    else self._appearance.focus_style
-                ),
+                focus_style=self._appearance.focus_style,
                 ui_surface_style=(
                     str(self.surface_style_combo.currentData() or "tactile")
                     if hasattr(self, "surface_style_combo")
