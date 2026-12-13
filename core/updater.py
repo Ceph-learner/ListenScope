@@ -472,8 +472,8 @@ def check_for_updates(
                 body_txt = exc.read().decode("utf-8", errors="replace").lower()
                 if "rate limit" in body_txt:
                     is_rate_limited = True
-            except Exception:
-                pass
+            except (OSError, ValueError) as read_exc:
+                logger.debug("Unable to read HTTP 403 error response body: %s", read_exc)
         if is_rate_limited:
             reset_ts = _parse_rate_limit_reset_ts(hdrs)
             logger.warning("Update check rate-limited (HTTP %s, reset=%s): %s", code, reset_ts, exc)
