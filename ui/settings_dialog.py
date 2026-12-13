@@ -213,6 +213,8 @@ class SettingsDialog(QtWidgets.QDialog):
         self._shortcut_binding_overrides: dict[str, str] = dict(shortcut_bindings or {})
         self._updated_shortcut_bindings: dict[str, str] = dict(self._shortcut_binding_overrides)
         self._shortcut_key_edits: dict[str, QtWidgets.QKeySequenceEdit] = {}
+        self._shortcut_default_labels: dict[str, QtWidgets.QLabel] = {}
+        self._shortcut_row_reset_btns: dict[str, QtWidgets.QPushButton] = {}
         self._verified_ai_probe: Optional[dict[str, Any]] = None
         self._dialog_closed = False
         self._bootstrap_mgr = get_bootstrap_manager()
@@ -287,9 +289,27 @@ class SettingsDialog(QtWidgets.QDialog):
         self._title = QtWidgets.QLabel()
         self._title.setObjectName("settingsPageHeading")
         self._title.setSizePolicy(
-            QtWidgets.QSizePolicy.Policy.Ignored,
+            QtWidgets.QSizePolicy.Policy.Maximum,
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
+        self._shortcuts_help_holder = QtWidgets.QWidget()
+        sh_layout = QtWidgets.QHBoxLayout(self._shortcuts_help_holder)
+        sh_layout.setContentsMargins(0, 0, 0, 0)
+        sh_layout.setSpacing(0)
+        self._shortcuts_help_badge = HelpBadge(
+            title_key="settings.shortcuts_help_title",
+            explanation_key="settings.shortcuts_help_body",
+            parent=self._shortcuts_help_holder,
+        )
+        sh_layout.addWidget(self._shortcuts_help_badge, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        self._shortcuts_help_holder.setVisible(False)
+        title_row = QtWidgets.QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(8)
+        title_row.addWidget(self._title)
+        title_row.addWidget(self._shortcuts_help_holder, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+        title_row.addStretch(1)
+
         self._subtitle = QtWidgets.QLabel()
         self._subtitle.setObjectName("settingsSubtitle")
         self._subtitle.setWordWrap(True)
@@ -298,7 +318,7 @@ class SettingsDialog(QtWidgets.QDialog):
             QtWidgets.QSizePolicy.Policy.Preferred,
         )
         details.addWidget(self._page_eyebrow)
-        details.addWidget(self._title)
+        details.addLayout(title_row)
         details.addWidget(self._subtitle)
         self._pages = QtWidgets.QStackedWidget()
         details.addWidget(self._pages, 1)
@@ -894,6 +914,8 @@ class SettingsDialog(QtWidgets.QDialog):
             self.update_appearance_summary(appearance, _translate=_translate)
         if _translate:
             translate_widget_tree(self, appearance.language)
+        if hasattr(self, "_shortcut_default_labels") and self._shortcut_default_labels:
+            self._refresh_all_shortcut_row_states()
 
     def _build_shortcuts_settings_page(self) -> None:
         page = QtWidgets.QWidget()
@@ -909,13 +931,41 @@ class SettingsDialog(QtWidgets.QDialog):
 
         eff = effective_bindings(self._shortcut_binding_overrides)
         self._shortcut_key_edits.clear()
+        self._shortcut_default_labels.clear()
+        self._shortcut_row_reset_btns.clear()
         for action_id, label, default_seq in iter_actions_for_ui():
+            row_box = QtWidgets.QWidget()
+            row_layout = QtWidgets.QHBoxLayout(row_box)
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.setSpacing(8)
+
             editor = QtWidgets.QKeySequenceEdit(QtGui.QKeySequence(eff.get(action_id, default_seq)))
             editor.setClearButtonEnabled(True)
-            editor.keySequenceChanged.connect(self._refresh_shortcut_conflict_warning)
+            editor.keySequenceChanged.connect(
+                lambda _seq, aid=action_id: self._on_shortcut_editor_changed(aid)
+            )
+
+            default_lbl = QtWidgets.QLabel()
+            default_lbl.setObjectName("mutedCaption")
+            default_lbl.setVisible(False)
+
+            row_reset_btn = QtWidgets.QPushButton("")
+            row_reset_btn.setObjectName("shortcutRowResetBtn")
+            row_reset_btn.setAutoDefault(False)
+            bind_tr(row_reset_btn, "settings.shortcut_row_reset", setter="setText")
+            row_reset_btn.setVisible(False)
+            row_reset_btn.clicked.connect(
+                lambda _checked=False, aid=action_id: self._reset_single_shortcut_to_default(aid)
+            )
+
+            row_layout.addWidget(editor, 1)
+            row_layout.addWidget(default_lbl, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+            row_layout.addWidget(row_reset_btn, 0, QtCore.Qt.AlignmentFlag.AlignVCenter)
+
             self._shortcut_key_edits[action_id] = editor
-            help_default = tr_key_lang("settings.shortcut_default_fmt", self._appearance.language, default=default_seq)
-            form.addRow(wrap_with_help(QtWidgets.QLabel(label), label, help_default)[0], editor)
+            self._shortcut_default_labels[action_id] = default_lbl
+            self._shortcut_row_reset_btns[action_id] = row_reset_btn
+            form.addRow(QtWidgets.QLabel(label), row_box)
 
         self._shortcut_conflict_lbl = QtWidgets.QLabel()
         self._shortcut_conflict_lbl.setObjectName("shortcutConflictWarning")
@@ -935,11 +985,51 @@ class SettingsDialog(QtWidgets.QDialog):
         layout.addLayout(row)
         layout.addStretch(1)
         self._add_page("shortcuts", page, scroll=True)
+        self._refresh_all_shortcut_row_states()
+        self._refresh_shortcut_conflict_warning()
+
+    def _on_shortcut_editor_changed(self, action_id: str) -> None:
+        self._refresh_shortcut_row_state(action_id)
+        self._refresh_shortcut_conflict_warning()
+
+    def _refresh_shortcut_row_state(self, action_id: str) -> None:
+        editor = self._shortcut_key_edits.get(action_id)
+        default_lbl = self._shortcut_default_labels.get(action_id)
+        row_reset_btn = self._shortcut_row_reset_btns.get(action_id)
+        if editor is None or default_lbl is None or row_reset_btn is None:
+            return
+        current_norm = normalize_key_sequence_string(
+            editor.keySequence().toString(QtGui.QKeySequence.SequenceFormat.PortableText)
+        )
+        default_norm = normalize_key_sequence_string(DEFAULT_SHORTCUT_BINDINGS.get(action_id, ""))
+        modified = current_norm != default_norm
+        lang = str(self._appearance.language or "zh")
+        if default_norm:
+            bind_tr(default_lbl, "settings.shortcut_default_inline_fmt", default=default_norm)
+            hint_text = tr_key_lang("settings.shortcut_default_inline_fmt", lang, default=default_norm)
+        else:
+            bind_tr(default_lbl, "settings.shortcut_default_none")
+            hint_text = tr_key_lang("settings.shortcut_default_none", lang)
+        default_lbl.setText(hint_text)
+        default_lbl.setVisible(modified)
+        row_reset_btn.setVisible(modified)
+
+    def _refresh_all_shortcut_row_states(self) -> None:
+        for action_id in list(self._shortcut_key_edits):
+            self._refresh_shortcut_row_state(action_id)
+
+    def _reset_single_shortcut_to_default(self, action_id: str) -> None:
+        editor = self._shortcut_key_edits.get(action_id)
+        if editor is None:
+            return
+        editor.setKeySequence(QtGui.QKeySequence(DEFAULT_SHORTCUT_BINDINGS.get(action_id, "")))
+        self._refresh_shortcut_row_state(action_id)
         self._refresh_shortcut_conflict_warning()
 
     def _reset_shortcut_bindings_to_defaults(self) -> None:
         for action_id, editor in self._shortcut_key_edits.items():
             editor.setKeySequence(QtGui.QKeySequence(DEFAULT_SHORTCUT_BINDINGS[action_id]))
+        self._refresh_all_shortcut_row_states()
         self._refresh_shortcut_conflict_warning()
 
     def _current_shortcut_draft_bindings(self) -> dict[str, str]:
@@ -1264,6 +1354,8 @@ class SettingsDialog(QtWidgets.QDialog):
         del blockers
         if _translate:
             translate_widget_tree(self, appearance.language)
+        if hasattr(self, "_shortcut_default_labels") and self._shortcut_default_labels:
+            self._refresh_all_shortcut_row_states()
 
     def _on_quick_appearance_changed(self, *_args) -> None:
         lang = str(self.language_combo.currentData() or "zh")
@@ -1327,7 +1419,11 @@ class SettingsDialog(QtWidgets.QDialog):
         self._title.setText(title_txt)
         self._subtitle.setProperty("_ls_orig_text", subtitle_txt)
         self._subtitle.setText(subtitle_txt)
+        if hasattr(self, "_shortcuts_help_holder"):
+            self._shortcuts_help_holder.setVisible(key == "shortcuts")
         translate_widget_tree(self, self._appearance.language)
+        if key == "shortcuts":
+            self._refresh_all_shortcut_row_states()
 
     def focus_midi(self) -> None:
         self.open_category("midi")

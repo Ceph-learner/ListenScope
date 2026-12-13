@@ -2875,6 +2875,26 @@ QLineEdit, QPlainTextEdit, QTextEdit {{
 QLineEdit:hover, QPlainTextEdit:hover, QTextEdit:hover {{
     border-color: {p.accent};
 }}
+QLineEdit QToolButton,
+QKeySequenceEdit QToolButton {{
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+    margin: 0px;
+    min-width: 0px;
+    min-height: 0px;
+}}
+QLineEdit QToolButton:hover:enabled,
+QKeySequenceEdit QToolButton:hover:enabled,
+QLineEdit QToolButton:pressed:enabled,
+QKeySequenceEdit QToolButton:pressed:enabled {{
+    background-color: transparent;
+    border: none;
+}}
+QPushButton#shortcutRowResetBtn {{
+    padding: 2px 8px;
+    min-height: 20px;
+}}
 QComboBox, QFontComboBox {{
     background-color: {p.bg_code};
     color: {p.text_primary};
