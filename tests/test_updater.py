@@ -18,6 +18,7 @@ import socket
 import threading
 import time
 from typing import Any
+import urllib.error
 import urllib.request
 import urllib.response
 
@@ -1204,17 +1205,32 @@ def test_manual_update_check_all_error_branches_and_background_silence(
         )
     assert res_timeout.status == "error" and res_timeout.error_kind == "timeout"
 
-    # 4) Offline / network error
+    # 4) Offline / network error (deterministic URLError + real closed-port check)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     closed_port = sock.getsockname()[1]
     sock.close()
-    res_net = check_for_updates(
+    res_closed = check_for_updates(
         "1.2.0-rc.1",
         api_base_url=f"http://127.0.0.1:{closed_port}",
         timeout_sec=1.0,
         extra_allowed_hosts=_LOCAL_HOST,
     )
+    assert res_closed.status == "error" and res_closed.error_kind in ("network_error", "timeout")
+
+    class _OfflineOpener:
+        def open(self, req: Any, timeout: float = 5.0) -> Any:
+            raise urllib.error.URLError(ConnectionRefusedError("Connection refused"))
+
+    with monkeypatch.context() as mp:
+        import core.updater as updater_mod
+
+        mp.setattr(updater_mod, "_build_opener", lambda **kw: _OfflineOpener())
+        res_net = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url="https://api.github.com",
+            timeout_sec=5.0,
+        )
     assert res_net.status == "error" and res_net.error_kind == "network_error"
 
     dlg = _make_settings_dialog_for_test()
