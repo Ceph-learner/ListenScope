@@ -56,25 +56,24 @@ def _extract_run_blocks(workflow_text: str) -> list[str]:
 
 
 def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
-    """All version sources, HUD footer, issue template, and READMEs are aligned to stable 1.1.1."""
+    """All version sources, HUD footer, issue template, and READMEs are aligned to 1.2.0-rc.1."""
     pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))
-    assert pyproj["project"]["version"] == "1.1.1"
+    assert pyproj["project"]["version"] == "1.2.0-rc.1"
 
     iss_txt = (REPO_ROOT / "scripts" / "installer.iss").read_text("utf-8")
-    assert '#define MyAppVersion "1.1.1"' in iss_txt
-    assert '#define MyAppNumericVersion "1.1.1.100"' in iss_txt
+    assert '#define MyAppVersion "1.2.0-rc.1"' in iss_txt
+    assert '#define MyAppNumericVersion "1.2.0.1"' in iss_txt
     assert "VersionInfoVersion={#MyAppNumericVersion}" in iss_txt
     assert "AppId={{D92B6E14-9F1A-4D7E-A78A-3F6F49B8C201}" in iss_txt
     assert not re.search(r"(?<!\d\.)1\.0\.1\b", iss_txt)
 
     from core import version as ver_mod
 
-    assert ver_mod._FALLBACK_BASE_VERSION == "1.1.1"
+    assert ver_mod._FALLBACK_BASE_VERSION == "1.2.0-rc.1"
     ver_mod.get_base_version.cache_clear()
     ver_mod.get_app_version_display.cache_clear()
-    assert ver_mod.get_base_version() == "1.1.1"
-    assert "-rc" not in ver_mod.get_base_version()
-    assert ver_mod.get_app_version_display().startswith("1.1.1")
+    assert ver_mod.get_base_version() == "1.2.0-rc.1"
+    assert ver_mod.get_app_version_display().startswith("1.2.0-rc.1")
 
     bug_yml = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text("utf-8")
     assert "v1.1.0" in bug_yml
@@ -85,8 +84,7 @@ def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
 
     footer = AcidBarcodeFooter()
     try:
-        assert "v1.1.1" in footer.status_lbl.text()
-        assert "-rc" not in footer.status_lbl.text()
+        assert "v1.2.0-rc.1" in footer.status_lbl.text()
     finally:
         footer.close()
 
@@ -96,14 +94,14 @@ def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
 
 
 def test_frozen_build_info_displays_exact_rc1_without_dev_or_sha(monkeypatch) -> None:
-    """Packaged _build_info must surface exact '1.1.1' with zero '-dev', '-rc', or '+sha'."""
+    """Packaged _build_info must surface exact '1.2.0-rc.1' with zero '-dev' or '+sha'."""
     import sys
     from types import ModuleType
     from core import version as ver_mod
 
     fake_bi = ModuleType("core._build_info")
-    fake_bi.BASE_VERSION = "1.1.1"
-    fake_bi.BUILD_VERSION = "1.1.1"
+    fake_bi.BASE_VERSION = "1.2.0-rc.1"
+    fake_bi.BUILD_VERSION = "1.2.0-rc.1"
     fake_bi.GIT_SHA = "deadbee"
 
     monkeypatch.delenv("LISTENSCOPE_BUILD_VERSION", raising=False)
@@ -114,8 +112,8 @@ def test_frozen_build_info_displays_exact_rc1_without_dev_or_sha(monkeypatch) ->
     ver_mod.get_app_version_display.cache_clear()
     try:
         disp = ver_mod.get_app_version_display()
-        assert disp == "1.1.1"
-        assert "-dev" not in disp and "+" not in disp and "-rc" not in disp
+        assert disp == "1.2.0-rc.1"
+        assert "-dev" not in disp and "+" not in disp
     finally:
         ver_mod.get_base_version.cache_clear()
         ver_mod.get_app_version_display.cache_clear()
@@ -224,6 +222,11 @@ def test_rc_semver_comparison_and_prerelease_opt_out(monkeypatch) -> None:
     assert is_newer_version("v1.1.0", "1.1.1") is False
     assert is_newer_version("v1.1.1", "1.1.1") is False
 
+    assert is_newer_version("v1.2.0-rc.1", "1.1.1") is True
+    assert is_newer_version("v1.2.0-rc.2", "1.2.0-rc.1") is True
+    assert is_newer_version("v1.2.0", "1.2.0-rc.1") is True
+    assert is_newer_version("v1.2.0-rc.1", "1.2.0") is False
+
 
 def test_r4_2_release_workflow_hardened_and_supports_dry_run() -> None:
     """release-windows.yml pins SHA+v7, avoids ${{}} in run:, supports dry_run, prereleases, and numeric iss version."""
@@ -262,6 +265,14 @@ def test_r4_2_release_workflow_hardened_and_supports_dry_run() -> None:
 
     spec_txt = (REPO_ROOT / "packaging" / "listenscope_core.spec").read_text("utf-8")
     assert "core._build_info" in spec_txt
+    for svg_name in (
+        "classic_chevron_down_dark.svg",
+        "classic_chevron_down_light.svg",
+        "classic_chevron_up_dark.svg",
+        "classic_chevron_up_light.svg",
+    ):
+        assert svg_name in spec_txt, f"Missing {svg_name} in packaging/listenscope_core.spec"
+        assert svg_name in yml, f"Missing {svg_name} check in release-windows.yml"
 
     for required_token in (
         "ListenScope-Setup-Windows-x64.exe",
@@ -294,20 +305,47 @@ def test_t5_social_preview_exists_dimensions_and_size() -> None:
 
 
 def test_r4_user_docs_and_changelog_content_and_formal_tone() -> None:
-    """CHANGELOG and USER_GUIDE/FAQ docs cover required v1.1.0 and v1.1.1 topics with zero AI-dev or draft wording."""
+    """CHANGELOG and USER_GUIDE/FAQ docs cover required v1.1.0, v1.1.1, and v1.2.0-rc.1 topics with formal tone."""
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text("utf-8")
     assert "## [Unreleased]" in changelog
+    assert "## [1.2.0-rc.1] - 2026-12-13" in changelog
     assert "## [1.1.1] - 2026-12-01" in changelog
     assert "## [1.1.0] - 2026-11-30" in changelog
     assert "Pending Release" not in changelog
-    assert changelog.index("## [Unreleased]") < changelog.index("## [1.1.1] - 2026-12-01")
+    assert changelog.index("## [Unreleased]") < changelog.index("## [1.2.0-rc.1] - 2026-12-13")
+    assert changelog.index("## [1.2.0-rc.1] - 2026-12-13") < changelog.index("## [1.1.1] - 2026-12-01")
     assert changelog.index("## [1.1.1] - 2026-12-01") < changelog.index("## [1.1.0] - 2026-11-30")
     assert "随 #" not in changelog
     assert "随 #66" not in changelog
     assert "随 #67" not in changelog
-    for section in ("### 新功能", "### 改进", "### 修复", "### 已知限制"):
+    for section in ("### 新功能", "### 算法改进", "### 问题修复", "### 界面", "### 改进", "### 修复", "### 已知限制"):
         assert section in changelog
-    for item in ("#105", "#106", "CREATE_NO_WINDOW", "/LAUNCHAPP", "#91", "#94", "#97", "#101", "应用内在线更新", "系统环回默认播放设备自动跟随", "四级渐进折叠", "[兜底]", "temperley1999", "SMF Type-0", "SHA256SUMS.txt", "Snap Layouts"):
+    for item in (
+        "#160",
+        "#158",
+        "#152",
+        "#167",
+        "#153",
+        "0.25x–1.5x",
+        "静音",
+        "pYIN",
+        "#105",
+        "#106",
+        "CREATE_NO_WINDOW",
+        "/LAUNCHAPP",
+        "#91",
+        "#94",
+        "#97",
+        "#101",
+        "应用内在线更新",
+        "系统环回默认播放设备自动跟随",
+        "四级渐进折叠",
+        "[兜底]",
+        "temperley1999",
+        "SMF Type-0",
+        "SHA256SUMS.txt",
+        "Snap Layouts",
+    ):
         assert item in changelog
 
     ug_zh = (REPO_ROOT / "docs" / "USER_GUIDE.md").read_text("utf-8")

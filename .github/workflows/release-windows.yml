@@ -127,7 +127,11 @@ jobs:
             "acid_chevron_down_dark.svg",
             "acid_chevron_down_light.svg",
             "acid_chevron_up_dark.svg",
-            "acid_chevron_up_light.svg"
+            "acid_chevron_up_light.svg",
+            "classic_chevron_down_dark.svg",
+            "classic_chevron_down_light.svg",
+            "classic_chevron_up_dark.svg",
+            "classic_chevron_up_light.svg"
           )) {
             $p = Join-Path $assetBase $asset
             if (-not (Test-Path $p)) {
