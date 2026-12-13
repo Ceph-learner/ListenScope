@@ -635,6 +635,16 @@ P2G_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ko": "다운로드가 취소되었습니다(다음 시도 시 이어받기 지원).",
         "ja": "ダウンロードをキャンセルしました（次回レジューム対応）。",
     },
+    "重试": {
+        "en": "Retry",
+        "ko": "재시도",
+        "ja": "再試行",
+    },
+    "更新下载超时：已下载的部分已保留，点重试会接着下载。": {
+        "en": "Update download timed out. Already downloaded data has been preserved; click Retry to resume.",
+        "ko": "업데이트 다운로드 시간이 초과되었습니다. 이미 다운로드된 부분은 보존되며, 재시도를 누르면 이어서 다운로드합니다.",
+        "ja": "更新のダウンロードがタイムアウトしました。ダウンロード済みの部分は保持されており、「再試行」を押すと続きから再開します。",
+    },
     "无法获取校验信息，请稍后重试或手动下载": {
         "en": "Unable to fetch verification checksums. Please try again later or download manually.",
         "ko": "체크섬 정보를 가져올 수 없습니다. 나중에 다시 시도하거나 수동으로 다운로드하세요.",

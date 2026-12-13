@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_REPO = "Ceph-learner/ListenScope"
 DEFAULT_API_BASE = "https://api.github.com"
 DEFAULT_TIMEOUT_SEC = 5.0
+DEFAULT_DOWNLOAD_TIMEOUT_SEC = 30.0
+DEFAULT_DOWNLOAD_MAX_RETRIES = 2
+DEFAULT_DOWNLOAD_RETRY_BACKOFF_SEC = 1.0
 DEFAULT_CHECK_INTERVAL_SEC = 24.0 * 3600.0
 MAX_RELEASE_NOTES_CHARS = 4000
 
@@ -112,6 +115,14 @@ class UpdateAssetNotFoundError(FileNotFoundError):
 
 class UpdateDownloadCancelled(RuntimeError):
     """Raised when an in-progress update download is cancelled by the user."""
+
+
+class UpdateDownloadTimeoutError(TimeoutError):
+    """Raised when update package download times out after all automatic retries."""
+
+    def __init__(self, message: str, *, partial_bytes: int = 0) -> None:
+        super().__init__(message)
+        self.partial_bytes = max(0, int(partial_bytes))
 
 
 @dataclass(frozen=True)
@@ -649,13 +660,26 @@ def _fetch_checksums_direct(
         raise UpdateChecksumFetchError(f"Failed to fetch {CHECKSUM_ASSET_NAME} directly from GitHub: {exc}") from exc
 
 
+def _wait_retry_backoff(delay_sec: float, cancel_event: Optional[threading.Event]) -> None:
+    delay = float(delay_sec)
+    if delay <= 0.0:
+        return
+    if cancel_event is not None:
+        if cancel_event.wait(timeout=delay):
+            raise UpdateDownloadCancelled("Download cancelled during retry backoff")
+        return
+    time.sleep(delay)
+
+
 def _download_file_resumable(
     url: str,
     part_path: Path,
     *,
     current_version: str,
     mirror_prefix: str = "",
-    timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+    timeout_sec: float = DEFAULT_DOWNLOAD_TIMEOUT_SEC,
+    max_retries: int = DEFAULT_DOWNLOAD_MAX_RETRIES,
+    retry_backoff_sec: float = DEFAULT_DOWNLOAD_RETRY_BACKOFF_SEC,
     progress_cb: Optional[Callable[[int, int], None]] = None,
     cancel_event: Optional[threading.Event] = None,
     extra_allowed_hosts: frozenset[str] = frozenset(),
@@ -667,63 +691,83 @@ def _download_file_resumable(
 
     opener = _build_opener(mirror_prefix=mirror_prefix, extra_allowed_hosts=extra_allowed_hosts)
     last_exc: Optional[BaseException] = None
+    attempts = max(0, int(max_retries)) + 1
 
     for candidate_url in urls:
         validate_update_url(candidate_url, mirror_prefix=mirror_prefix, extra_allowed_hosts=extra_allowed_hosts)
-        if cancel_event is not None and cancel_event.is_set():
-            raise UpdateDownloadCancelled("Download cancelled before request")
+        for attempt in range(attempts):
+            if cancel_event is not None and cancel_event.is_set():
+                raise UpdateDownloadCancelled("Download cancelled before request")
 
-        existing = part_path.stat().st_size if part_path.exists() else 0
-        extra_hdrs: dict[str, str] = {}
-        if existing > 0:
-            extra_hdrs["Range"] = f"bytes={existing}-"
+            existing = part_path.stat().st_size if part_path.exists() else 0
+            extra_hdrs: dict[str, str] = {}
+            if existing > 0:
+                extra_hdrs["Range"] = f"bytes={existing}-"
 
-        try:
-            req = urllib.request.Request(
-                candidate_url,
-                headers=_make_headers(current_version, extra=extra_hdrs),
-                method="GET",
-            )
-            with opener.open(req, timeout=float(timeout_sec)) as resp:
-                status = getattr(resp, "status", 200)
-                if status == 206 and existing > 0:
-                    mode = "ab"
-                    downloaded = existing
-                    content_len = int(resp.headers.get("Content-Length") or 0)
-                    total = existing + content_len if content_len > 0 else 0
-                else:
-                    mode = "wb"
-                    downloaded = 0
-                    total = int(resp.headers.get("Content-Length") or 0)
+            try:
+                req = urllib.request.Request(
+                    candidate_url,
+                    headers=_make_headers(current_version, extra=extra_hdrs),
+                    method="GET",
+                )
+                with opener.open(req, timeout=float(timeout_sec)) as resp:
+                    status = getattr(resp, "status", 200)
+                    if status == 206 and existing > 0:
+                        mode = "ab"
+                        downloaded = existing
+                        content_len = int(resp.headers.get("Content-Length") or 0)
+                        total = existing + content_len if content_len > 0 else 0
+                    else:
+                        mode = "wb"
+                        downloaded = 0
+                        total = int(resp.headers.get("Content-Length") or 0)
 
-                if progress_cb is not None:
-                    progress_cb(downloaded, total)
+                    if progress_cb is not None:
+                        progress_cb(downloaded, total)
 
-                with part_path.open(mode) as fh:
-                    while True:
-                        if cancel_event is not None and cancel_event.is_set():
-                            raise UpdateDownloadCancelled("Download cancelled by user")
-                        chunk = resp.read(65536)
-                        if not chunk:
-                            break
-                        fh.write(chunk)
-                        downloaded += len(chunk)
-                        if progress_cb is not None:
-                            progress_cb(downloaded, total)
-            return
-        except UpdateDownloadCancelled:
-            raise
-        except HTTPError as exc:
-            if exc.code == 416 and existing > 0:
-                # Server says range not satisfiable (file may already be complete); verify caller side
+                    read_fn = getattr(resp, "read1", resp.read)
+                    with part_path.open(mode) as fh:
+                        while True:
+                            if cancel_event is not None and cancel_event.is_set():
+                                raise UpdateDownloadCancelled("Download cancelled by user")
+                            chunk = read_fn(65536)
+                            if not chunk:
+                                break
+                            fh.write(chunk)
+                            fh.flush()
+                            downloaded += len(chunk)
+                            if progress_cb is not None:
+                                progress_cb(downloaded, total)
                 return
-            last_exc = exc
-            logger.warning("Download from %s failed (HTTP %s); trying fallback if available.", candidate_url, exc.code)
-        except (URLError, TimeoutError, OSError) as exc:
-            last_exc = exc
-            logger.warning("Download from %s failed (%s); trying fallback if available.", candidate_url, exc)
+            except UpdateDownloadCancelled:
+                raise
+            except HTTPError as exc:
+                if exc.code == 416 and existing > 0:
+                    # Server says range not satisfiable (file may already be complete); verify caller side
+                    return
+                last_exc = exc
+                logger.warning("Download from %s failed (HTTP %s); trying fallback if available.", candidate_url, exc.code)
+                break
+            except (URLError, TimeoutError, OSError) as exc:
+                last_exc = exc
+                if _is_timeout_error(exc) and attempt + 1 < attempts:
+                    partial_now = part_path.stat().st_size if part_path.exists() else 0
+                    logger.warning(
+                        "Download from %s timed out (attempt %d/%d, partial=%d bytes); resuming from breakpoint.",
+                        candidate_url,
+                        attempt + 1,
+                        attempts,
+                        partial_now,
+                    )
+                    _wait_retry_backoff(retry_backoff_sec, cancel_event)
+                    continue
+                logger.warning("Download from %s failed (%s); trying fallback if available.", candidate_url, exc)
+                break
 
     if last_exc is not None:
+        if _is_timeout_error(last_exc):
+            partial_bytes = part_path.stat().st_size if part_path.exists() else 0
+            raise UpdateDownloadTimeoutError(str(last_exc), partial_bytes=partial_bytes) from last_exc
         raise last_exc
 
 
@@ -734,7 +778,10 @@ def download_and_verify_update(
     install_kind: Literal["installer", "portable"] = "portable",
     current_version: Optional[str] = None,
     mirror_prefix: str = "",
-    timeout_sec: float = DEFAULT_TIMEOUT_SEC,
+    timeout_sec: float = DEFAULT_DOWNLOAD_TIMEOUT_SEC,
+    checksum_timeout_sec: Optional[float] = None,
+    max_retries: int = DEFAULT_DOWNLOAD_MAX_RETRIES,
+    retry_backoff_sec: float = DEFAULT_DOWNLOAD_RETRY_BACKOFF_SEC,
     progress_cb: Optional[Callable[[int, int], None]] = None,
     cancel_event: Optional[threading.Event] = None,
     extra_allowed_hosts: frozenset[str] = frozenset(),
@@ -756,10 +803,11 @@ def download_and_verify_update(
     final_path = dest_dir / Path(asset.name).name
     part_path = dest_dir / f"{Path(asset.name).name}.part"
 
+    sums_timeout = float(checksum_timeout_sec) if checksum_timeout_sec is not None else min(float(timeout_sec), DEFAULT_TIMEOUT_SEC)
     sums_text = _fetch_checksums_direct(
         sums_asset.download_url,
         current_version=ver,
-        timeout_sec=timeout_sec,
+        timeout_sec=sums_timeout,
         extra_allowed_hosts=extra_allowed_hosts,
     )
     checksums = parse_sha256sums(sums_text)
@@ -780,6 +828,8 @@ def download_and_verify_update(
         current_version=ver,
         mirror_prefix=mirror_prefix,
         timeout_sec=timeout_sec,
+        max_retries=max_retries,
+        retry_backoff_sec=retry_backoff_sec,
         progress_cb=progress_cb,
         cancel_event=cancel_event,
         extra_allowed_hosts=extra_allowed_hosts,
