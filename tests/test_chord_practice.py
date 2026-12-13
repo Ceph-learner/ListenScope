@@ -1,5 +1,6 @@
 """Offline harmony recommendation invariants, MIDI export, synthesis, and native dialog audition lifecycle."""
 
+import gc
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 import mido
 import numpy as np
 import pytest
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from analysis.chord_practice import (
     PRACTICE_KEYS,
@@ -411,3 +412,58 @@ def test_practice_preview_lifecycle_and_controller_mutual_exclusion(
     finally:
         controller.shutdown()
         app.processEvents()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="Issue #167: non-modal ChordPracticeDialog leaks widgets on close/reject",
+)
+def test_nonmodal_chord_practice_dialog_releases_widgets_on_close_and_reject() -> None:
+    """Repeatedly opening/closing non-modal ChordPracticeDialog must not retain dialog/child widgets."""
+    from ui.chroma_widget import ChromaAndHarmonyWidget
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    def _flush() -> None:
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        app.processEvents()
+        gc.collect()
+        QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+        app.processEvents()
+
+    cw = ChromaAndHarmonyWidget()
+    cw._chord_history.extend(["C", "G", "Am", "F"])
+    cw.show()
+    _flush()
+
+    before_dialogs = len(cw.findChildren(ChordPracticeDialog))
+    before_widgets = len(app.allWidgets())
+    try:
+        for i in range(6):
+            dlg = cw.open_chord_practice(modal=False)
+            app.processEvents()
+            assert cw._active_practice_dialog is dlg
+            if i % 2 == 0:
+                dlg.close()
+            else:
+                dlg.reject()
+            del dlg
+            _flush()
+
+        # Replacing an already-open non-modal dialog and closing the replacement must also leave 0 leaks.
+        _ = cw.open_chord_practice(modal=False)
+        app.processEvents()
+        dlg2 = cw.open_chord_practice(modal=False)
+        app.processEvents()
+        dlg2.close()
+        del _
+        del dlg2
+        _flush()
+
+        assert cw._active_practice_dialog is None
+        assert len(cw.findChildren(ChordPracticeDialog)) == before_dialogs
+        assert len(app.allWidgets()) == before_widgets
+    finally:
+        cw.close()
+        cw.deleteLater()
+        _flush()
