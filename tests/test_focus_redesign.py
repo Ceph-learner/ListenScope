@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import statistics
 
 from PySide6 import QtCore, QtGui, QtWidgets
 import pytest
@@ -270,3 +271,116 @@ def test_stylesheets_define_hover_without_acid_full_inversion() -> None:
         assert f"background-color: {pal.text_primary}" not in block
         assert f"color: {pal.bg_base}" not in block
         assert f"color: {pal.text_primary}" in block
+
+
+def _assert_interior_contrast(widget: QtWidgets.QWidget, rect: QtCore.QRect, label: str) -> None:
+    """Assert rendered glyph/arrow inside `rect` shows visible contrast against its local background."""
+    assert rect.isValid() and rect.width() >= 6 and rect.height() >= 6, f"{label}: invalid rect {rect}"
+    img = widget.grab().toImage().convertToFormat(QtGui.QImage.Format.Format_RGBA8888)
+    inset_x = max(2, rect.width() // 5)
+    inset_y = max(2, rect.height() // 5)
+    x0 = max(0, rect.left() + inset_x)
+    x1 = min(img.width(), rect.right() + 1 - inset_x)
+    y0 = max(0, rect.top() + inset_y)
+    y1 = min(img.height(), rect.bottom() + 1 - inset_y)
+    if x1 - x0 < 3:
+        x0 = max(0, rect.left() + 1)
+        x1 = min(img.width(), rect.right())
+    if y1 - y0 < 3:
+        y0 = max(0, rect.top() + 1)
+        y1 = min(img.height(), rect.bottom())
+    assert x1 > x0 and y1 > y0, f"{label}: empty sampled interior for {rect}"
+
+    lumas: list[float] = []
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            c = img.pixelColor(x, y)
+            lumas.append(0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue())
+
+    bg_luma = statistics.median(lumas)
+    contrast_pixels = sum(1 for lum in lumas if abs(lum - bg_luma) >= 40.0)
+    span = max(lumas) - min(lumas)
+    assert span >= 40.0 and contrast_pixels >= 4, (
+        f"{label}: expected visible arrow/mark contrast (span={span:.1f}, contrast_pixels={contrast_pixels}, rect={rect})"
+    )
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_classic_spinbox_and_combobox_arrows_have_visible_contrast(mode: str) -> None:
+    app = _get_app()
+    cfg = Appearance(preset="classic", theme_mode=mode)
+    qss = appearance_stylesheet(DARK_STYLESHEET, cfg)
+    accent = cfg.effective_colors()[2]
+    set_help_theme(bg="#FFFFFF", fg="#14161A", accent=accent, border="#CBD5E1", is_dark=(mode == "dark"), is_acid=False)
+
+    host = QtWidgets.QFrame()
+    host.setObjectName("dialogShellFrame")
+    layout = QtWidgets.QHBoxLayout(host)
+    layout.setContentsMargins(12, 12, 12, 12)
+    spin = QtWidgets.QSpinBox()
+    spin.setRange(1024, 16384)
+    spin.setValue(8192)
+    dspin = QtWidgets.QDoubleSpinBox()
+    dspin.setRange(0.25, 2.0)
+    dspin.setValue(1.25)
+    combo = QtWidgets.QComboBox()
+    combo.addItems(["默认设备 (48 kHz)", "WASAPI Loopback"])
+    chk = QtWidgets.QCheckBox("节拍灯")
+    chk.setChecked(True)
+    for w in (spin, dspin, combo, chk):
+        layout.addWidget(w)
+
+    host.setStyleSheet(qss)
+    host.resize(560, 80)
+    host.show()
+    app.processEvents()
+    try:
+        for name, box in (("QSpinBox", spin), ("QDoubleSpinBox", dspin)):
+            opt = QtWidgets.QStyleOptionSpinBox()
+            box.initStyleOption(opt)
+            up_rect = box.style().subControlRect(
+                QtWidgets.QStyle.ComplexControl.CC_SpinBox,
+                opt,
+                QtWidgets.QStyle.SubControl.SC_SpinBoxUp,
+                box,
+            )
+            down_rect = box.style().subControlRect(
+                QtWidgets.QStyle.ComplexControl.CC_SpinBox,
+                opt,
+                QtWidgets.QStyle.SubControl.SC_SpinBoxDown,
+                box,
+            )
+            _assert_interior_contrast(box, up_rect, f"{mode} {name} ::up-arrow")
+            _assert_interior_contrast(box, down_rect, f"{mode} {name} ::down-arrow")
+
+        c_opt = QtWidgets.QStyleOptionComboBox()
+        combo.initStyleOption(c_opt)
+        arrow_rect = combo.style().subControlRect(
+            QtWidgets.QStyle.ComplexControl.CC_ComboBox,
+            c_opt,
+            QtWidgets.QStyle.SubControl.SC_ComboBoxArrow,
+            combo,
+        )
+        _assert_interior_contrast(combo, arrow_rect, f"{mode} QComboBox ::down-arrow")
+
+        chk_opt = QtWidgets.QStyleOptionButton()
+        chk.initStyleOption(chk_opt)
+        ind_rect = chk.style().subElementRect(
+            QtWidgets.QStyle.SubElement.SE_CheckBoxIndicator,
+            chk_opt,
+            chk,
+        )
+        _assert_interior_contrast(chk, ind_rect, f"{mode} QCheckBox ::indicator:checked")
+
+        repo_root = Path(__file__).resolve().parents[1]
+        spec_txt = (repo_root / "packaging" / "listenscope_core.spec").read_text(encoding="utf-8")
+        for svg_name in (
+            "classic_chevron_up_light.svg",
+            "classic_chevron_down_light.svg",
+            "classic_chevron_up_dark.svg",
+            "classic_chevron_down_dark.svg",
+        ):
+            assert (repo_root / "ui" / "assets" / svg_name).is_file()
+            assert svg_name in spec_txt
+    finally:
+        host.close()

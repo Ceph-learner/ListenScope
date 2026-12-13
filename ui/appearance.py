@@ -141,13 +141,15 @@ def appearance_stylesheet(
     raised = _blend(background, foreground, 0.075 if is_light else 0.085)
     hover = _blend(background, foreground, 0.12 if is_light else 0.14)
     if is_light:
-        btn_hover_bg = _blend(raised, "#FFFFFF", 0.52)
-        input_hover_bg = _blend(sunk, "#FFFFFF", 0.65)
-        hover_rim = _blend(background, foreground, 0.36)
+        btn_hover_bg = _blend(raised, "#FFFFFF", 0.88)
+        input_hover_bg = _blend(sunk, "#FFFFFF", 0.85)
+        hover_rim = _blend(background, foreground, 0.48)
+        subbtn_hover_bg = _blend(sunk, foreground, 0.08)
     else:
         btn_hover_bg = hover
         input_hover_bg = _blend(background, foreground, 0.075)
         hover_rim = _blend(background, foreground, 0.30)
+        subbtn_hover_bg = _blend(sunk, foreground, 0.12)
     checked_bg = _blend(background, accent, 0.22 if is_light else 0.32)
     sel_bg = _blend(background, accent, 0.16 if is_light else 0.15)
     subtle_fg = _blend(background, foreground, 0.78 if is_light else 0.82)
@@ -186,6 +188,8 @@ def appearance_stylesheet(
     shell_bg = "transparent" if has_bg_image else background
 
     chk_svg = _acid_asset_url("acid_check_light.svg" if is_light else "acid_check_dark.svg")
+    chev_up = _acid_asset_url("classic_chevron_up_light.svg" if is_light else "classic_chevron_up_dark.svg")
+    chev_down = _acid_asset_url("classic_chevron_down_light.svg" if is_light else "classic_chevron_down_dark.svg")
     btn_checked_fg = foreground if is_light else foreground
     qss += f"""
 QWidget#mainShellFrame {{
@@ -683,6 +687,102 @@ QDoubleSpinBox:hover:enabled {{
 QCheckBox::indicator:unchecked:hover {{
     background-color: {input_hover_bg};
     border-color: {hover_rim};
+}}
+QSpinBox, QDoubleSpinBox {{
+    padding: 3px 22px 3px 6px;
+}}
+QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    background-color: {surface};
+    color: {disabled_fg};
+    border-color: {rim};
+}}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 18px;
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {rim};
+    border-bottom: 1px solid {rim};
+    border-top-right-radius: 3px;
+}}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 18px;
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {rim};
+    border-bottom-right-radius: 3px;
+}}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+    background-color: {subbtn_hover_bg};
+}}
+QSpinBox::up-button:pressed, QDoubleSpinBox::up-button:pressed,
+QSpinBox::down-button:pressed, QDoubleSpinBox::down-button:pressed {{
+    background-color: {sel_bg};
+}}
+QSpinBox::up-button:disabled, QDoubleSpinBox::up-button:disabled,
+QSpinBox::down-button:disabled, QDoubleSpinBox::down-button:disabled {{
+    background-color: transparent;
+    border-color: {rim};
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url("{chev_up}");
+    width: 9px;
+    height: 9px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url("{chev_down}");
+    width: 9px;
+    height: 9px;
+}}
+QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled,
+QSpinBox::up-arrow:off, QDoubleSpinBox::up-arrow:off {{
+    image: url("{chev_up}");
+    width: 9px;
+    height: 9px;
+}}
+QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled,
+QSpinBox::down-arrow:off, QDoubleSpinBox::down-arrow:off {{
+    image: url("{chev_down}");
+    width: 9px;
+    height: 9px;
+}}
+QComboBox, QFontComboBox {{
+    padding: 3px 24px 3px 6px;
+}}
+QComboBox:disabled, QFontComboBox:disabled {{
+    background-color: {surface};
+    color: {disabled_fg};
+    border-color: {rim};
+}}
+QComboBox::drop-down, QFontComboBox::drop-down {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {rim};
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+}}
+QComboBox::drop-down:hover, QFontComboBox::drop-down:hover {{
+    background-color: {subbtn_hover_bg};
+}}
+QComboBox::drop-down:disabled, QFontComboBox::drop-down:disabled {{
+    background-color: transparent;
+}}
+QComboBox::down-arrow, QFontComboBox::down-arrow {{
+    image: url("{chev_down}");
+    width: 10px;
+    height: 10px;
+}}
+QComboBox::down-arrow:disabled, QFontComboBox::down-arrow:disabled {{
+    image: url("{chev_down}");
+    width: 10px;
+    height: 10px;
 }}
 """
     if appearance.scope == "off":
