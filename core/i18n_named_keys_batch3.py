@@ -1013,4 +1013,52 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
         'ko': '⚠️ 실시간 분리 모니터 출력 사용 불가: {v0}',
         'ja': '⚠️ リアルタイム分離のモニター出力が利用できません: {v0}',
     },
+    'settings.checking_updates': {
+        'zh': '正在检查更新…',
+        'en': 'Checking for updates...',
+        'ko': '업데이트를 확인하는 중...',
+        'ja': '更新を確認中…',
+    },
+    'update.check_update_available': {
+        'zh': '发现新版本 {v0}。',
+        'en': 'New version {v0} available.',
+        'ko': '새 버전 {v0}을(를) 사용할 수 있습니다.',
+        'ja': '新しいバージョン {v0} が見つかりました。',
+    },
+    'update.check_up_to_date': {
+        'zh': '当前已是最新版本（v{v0}）。',
+        'en': 'You are already on the latest version (v{v0}).',
+        'ko': '이미 최신 버전(v{v0})을 사용 중입니다.',
+        'ja': '現在最新バージョン（v{v0}）です。',
+    },
+    'update.check_rate_limited_minutes': {
+        'zh': '检查更新失败：GitHub API 请求次数已达上限（HTTP 403 限流），约 {v0} 分钟后可再试。',
+        'en': 'Update check failed: GitHub API rate limit reached (HTTP 403). Please try again in about {v0} minute(s).',
+        'ko': '업데이트 확인 실패: GitHub API 요청 한도(HTTP 403)에 도달했습니다. 약 {v0}분 후에 다시 시도하세요.',
+        'ja': '更新の確認に失敗しました: GitHub API の利用制限（HTTP 403）に達しました。約 {v0} 分後に再試行してください。',
+    },
+    'update.check_rate_limited': {
+        'zh': '检查更新失败：GitHub API 请求次数已达上限（HTTP 403 限流），请稍后再试。',
+        'en': 'Update check failed: GitHub API rate limit reached (HTTP 403). Please try again later.',
+        'ko': '업데이트 확인 실패: GitHub API 요청 한도(HTTP 403)에 도달했습니다. 잠시 후 다시 시도하세요.',
+        'ja': '更新の確認に失敗しました: GitHub API の利用制限（HTTP 403）に達しました。しばらくしてから再試行してください。',
+    },
+    'update.check_http_error': {
+        'zh': '检查更新失败：服务器返回 HTTP {v0} 错误，请稍后重试。',
+        'en': 'Update check failed: server returned HTTP {v0}. Please try again later.',
+        'ko': '업데이트 확인 실패: 서버에서 HTTP {v0} 오류를 반환했습니다. 잠시 후 다시 시도하세요.',
+        'ja': '更新の確認に失敗しました: サーバーから HTTP {v0} エラーが返されました。しばらくしてから再試行してください。',
+    },
+    'update.check_timeout': {
+        'zh': '检查更新超时，请稍后重试。',
+        'en': 'Update check timed out. Please try again later.',
+        'ko': '업데이트 확인 시간이 초과되었습니다. 잠시 후 다시 시도하세요.',
+        'ja': '更新の確認がタイムアウトしました。しばらくしてから再試行してください。',
+    },
+    'update.check_network_error': {
+        'zh': '检查更新失败：无法连接网络，请检查网络连接后稍后重试。',
+        'en': 'Update check failed: unable to reach the server. Check your network connection and try again later.',
+        'ko': '업데이트 확인 실패: 서버에 연결할 수 없습니다. 네트워크 연결을 확인한 후 다시 시도하세요.',
+        'ja': '更新の確認に失敗しました: サーバーに接続できません。ネットワーク接続を確認して、しばらくしてから再試行してください。',
+    },
 }

@@ -6,6 +6,7 @@ import argparse
 import gc
 import json
 import logging
+import math
 import multiprocessing
 import os
 from pathlib import Path
@@ -117,6 +118,47 @@ from core.system_probe import (
 )
 from streaming.live_separator import ExperimentalLiveSeparator
 from ui.main_window import ListenScopeMainWindow, _load_app_icon
+
+
+def _manual_update_check_feedback_spec(
+    res: Any, *, now: Optional[float] = None
+) -> tuple[str, dict[str, Any], str]:
+    """Map an UpdateCheckResult from a manual check to (tr_key, fmt_kwargs, banner_tone)."""
+    status = str(getattr(res, "status", "") or "")
+    cur_ver = str(getattr(res, "current_version", "") or "").strip()
+    if status == "error":
+        kind = str(getattr(res, "error_kind", "") or "")
+        if kind == "rate_limited":
+            reset_ts = getattr(res, "rate_limit_reset_ts", None)
+            if reset_ts is not None:
+                try:
+                    cur_now = time.time() if now is None else float(now)
+                    remaining_sec = float(reset_ts) - cur_now
+                    if math.isfinite(remaining_sec) and remaining_sec > 0.0:
+                        mins = max(1, int(math.ceil(remaining_sec / 60.0)))
+                        return ("update.check_rate_limited_minutes", {"v0": mins}, "warn")
+                except (TypeError, ValueError):
+                    pass
+            return ("update.check_rate_limited", {}, "warn")
+        if kind == "http_error":
+            code = int(getattr(res, "http_status", 0) or 0)
+            if code > 0:
+                return ("update.check_http_error", {"v0": code}, "warn")
+            return ("main.L2182", {}, "warn")
+        if kind == "timeout":
+            return ("update.check_timeout", {}, "warn")
+        if kind == "network_error":
+            return ("update.check_network_error", {}, "warn")
+        return ("main.L2182", {}, "warn")
+    if cur_ver:
+        return ("update.check_up_to_date", {"v0": cur_ver}, "info")
+    return ("main.L2180", {}, "info")
+
+
+def format_manual_update_check_feedback(res: Any, *, now: Optional[float] = None) -> tuple[str, str]:
+    """Return (localized_message, tone) for a manual update check outcome."""
+    key, fmt, tone = _manual_update_check_feedback_spec(res, now=now)
+    return (tr_key(key, **fmt), tone)
 
 
 def _discover_ai_python_executable(*, allow_broad_scan: bool = True) -> Optional[str]:
@@ -2446,6 +2488,13 @@ class ListenScopeController:
                 return
             if not should_auto_check(float(getattr(self.window, "last_update_check_ts", 0.0) or 0.0)):
                 return
+        else:
+            active_dlg = getattr(self.window, "_active_settings_dialog", None)
+            if active_dlg is not None and hasattr(active_dlg, "set_update_check_busy"):
+                try:
+                    active_dlg.set_update_check_busy(True)
+                except RuntimeError:
+                    pass
 
         cur_ver = get_base_version()
         include_pre = bool(getattr(self.window, "include_prerelease_updates", False))
@@ -2478,15 +2527,35 @@ class ListenScopeController:
                     save_settings(self._build_persisted_settings(), self._settings_path)
                 except OSError:
                     pass
+            active_dlg = getattr(self.window, "_active_settings_dialog", None)
+            active_dlg_visible = False
+            if active_dlg is not None:
+                try:
+                    active_dlg_visible = bool(active_dlg.isVisible())
+                except RuntimeError:
+                    active_dlg = None
+                    active_dlg_visible = False
+
             if res.status == "update_available" and res.release is not None:
                 from ui.update_dialog import UpdateAvailableDialog
+
+                if manual and active_dlg is not None and hasattr(active_dlg, "set_update_check_feedback"):
+                    try:
+                        active_dlg.set_update_check_feedback(
+                            tr_key("update.check_update_available", v0=res.release.tag_name),
+                            tone="ok",
+                            key="update.check_update_available",
+                            v0=res.release.tag_name,
+                        )
+                    except RuntimeError:
+                        pass
 
                 dlg = UpdateAvailableDialog(
                     res.release,
                     current_version=res.current_version,
                     dest_dir=self.work_dir / "updates",
                     mirror_prefix=str(getattr(self.window, "update_mirror_prefix", "") or "").strip(),
-                    parent=self.window,
+                    parent=active_dlg if active_dlg_visible else self.window,
                 )
                 dlg.exec()
                 if dlg.user_action == "skip":
@@ -2502,10 +2571,15 @@ class ListenScopeController:
                     )
                     if getattr(self, "_shutdown_done", False):
                         break
-            elif manual and res.status == "up_to_date":
-                self.window.show_banner_message(tr_key('main.L2180'), tone="info")
-            elif manual and res.status == "error":
-                self.window.show_banner_message(tr_key('main.L2182'), tone="warn")
+            elif manual:
+                fb_key, fb_fmt, tone = _manual_update_check_feedback_spec(res)
+                msg = tr_key(fb_key, **fb_fmt)
+                self.window.show_banner_message(msg, tone=tone)
+                if active_dlg is not None and hasattr(active_dlg, "set_update_check_feedback"):
+                    try:
+                        active_dlg.set_update_check_feedback(msg, tone=tone, key=fb_key, **fb_fmt)
+                    except RuntimeError:
+                        pass
 
     def apply_downloaded_update(
         self,

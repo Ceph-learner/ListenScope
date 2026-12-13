@@ -75,6 +75,7 @@ class _LocalReleaseServer:
         self.requests: list[tuple[str, dict[str, str]]] = []
         self.chunk_delay_sec: float = 0.0
         self.chunk_size: int = 8192
+        self._stop_event = threading.Event()
         outer = self
 
         class _Handler(BaseHTTPRequestHandler):
@@ -90,6 +91,11 @@ class _LocalReleaseServer:
                     self.end_headers()
                     return
 
+                delay_sec = float(route.get("delay_sec", 0.0) or 0.0)
+                if delay_sec > 0.0:
+                    if outer._stop_event.wait(timeout=delay_sec):
+                        return
+
                 if "redirect" in route:
                     self.send_response(302)
                     self.send_header("Location", route["redirect"])
@@ -101,6 +107,8 @@ class _LocalReleaseServer:
                 content_type = route.get("content_type", "application/octet-stream")
                 if status != 200:
                     self.send_response(status)
+                    for hk, hv in (route.get("headers") or {}).items():
+                        self.send_header(str(hk), str(hv))
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     if body:
@@ -151,6 +159,7 @@ class _LocalReleaseServer:
         return self
 
     def __exit__(self, *exc: Any) -> None:
+        self._stop_event.set()
         self._server.shutdown()
         self._server.server_close()
         self._thread.join(timeout=2.0)
@@ -894,3 +903,396 @@ def test_live_github_rc2_checksum_and_asset_redirect_allowed() -> None:
     assert final_host in ALLOWED_GITHUB_HOSTS, f"Redirected to unexpected host {final_host!r} ({final_url})"
     assert final_host in ("release-assets.githubusercontent.com", "objects.githubusercontent.com")
     assert head_bytes.startswith(b"PK"), f"Expected ZIP PK header, got {head_bytes[:8]!r}"
+
+
+# ---------------------------------------------------------------------------
+# 7. Manual check_for_updates UI feedback & error classification
+# ---------------------------------------------------------------------------
+
+def _make_dummy_hw_report():
+    from core.models import SystemHardwareReport
+
+    return SystemHardwareReport(
+        timestamp_utc="2026-12-13 00:00:00 UTC",
+        os_system="Windows",
+        os_release="11",
+        os_version="10.0.22631",
+        architecture="AMD64",
+        is_windows=True,
+        windows_build=22631,
+        wasapi_process_loopback_supported=True,
+        python_version="3.11.9",
+        git_version="git version 2.45.0",
+        cpu_model="Test CPU",
+        cpu_cores_logical=16,
+        ram_total_mb=16384.0,
+        ram_available_mb=12288.0,
+        gpu_ai_ready=False,
+        gpu_ai_block_reason="test",
+    )
+
+
+def _make_settings_dialog_for_test():
+    from core.config import AIConfig, ResourceLimits
+    from ui.settings_dialog import SettingsDialog
+
+    dlg = SettingsDialog(_make_dummy_hw_report(), ResourceLimits(), AIConfig(), shortcut_bindings={})
+    dlg.resize(900, 680)
+    dlg.show()
+    _ensure_qapp().processEvents()
+    return dlg
+
+
+def test_manual_update_check_403_rate_limit_shows_visible_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import queue
+    import main as main_mod
+
+    _ensure_qapp()
+    set_current_language("zh")
+    monkeypatch.setattr(main_mod, "save_settings", lambda *a, **kw: None)
+
+    reset_ts = int(time.time()) + 600
+    with _LocalReleaseServer() as srv:
+        srv.routes["/repos/Ceph-learner/ListenScope/releases/latest"] = {
+            "status": 403,
+            "headers": {
+                "Content-Type": "application/json",
+                "X-RateLimit-Remaining": "0",
+                "X-RateLimit-Reset": str(reset_ts),
+            },
+            "body": b'{"message": "API rate limit exceeded for 127.0.0.1"}',
+        }
+        res = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url=srv.base_url,
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+
+    assert res.status == "error"
+    assert getattr(res, "error_kind", None) == "rate_limited"
+    assert getattr(res, "http_status", None) == 403
+    assert getattr(res, "rate_limit_reset_ts", None) == pytest.approx(float(reset_ts))
+
+    dlg = _make_settings_dialog_for_test()
+    try:
+        banner_calls: list[tuple[str, Optional[str]]] = []
+
+        class _FakeWin:
+            last_update_check_ts = 0.0
+            update_mirror_prefix = ""
+            skipped_update_version = ""
+            _active_settings_dialog = dlg
+
+            def show_banner_message(self, text: str, *, tone: Optional[str] = None) -> None:
+                banner_calls.append((text, tone))
+
+        q: queue.Queue[Any] = queue.Queue()
+        q.put((True, res))
+
+        class _FakeCtrl:
+            _update_result_q = q
+            work_dir = tmp_path
+            _settings_path = tmp_path / "settings.json"
+            window = _FakeWin()
+            _shutdown_done = False
+
+            def _build_persisted_settings(self) -> dict[str, Any]:
+                return {}
+
+        main_mod.ListenScopeController._drain_update_results(_FakeCtrl())
+
+        status_lbl = getattr(dlg, "update_check_status_lbl", None)
+        assert status_lbl is not None
+        assert status_lbl.isVisible() is True
+        txt = status_lbl.text()
+        assert ("限流" in txt or "403" in txt) and "分钟" in txt
+        assert len(banner_calls) == 1
+        assert banner_calls[0][1] == "warn"
+        assert banner_calls[0][0] == txt
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _ensure_qapp().processEvents()
+
+
+def _drain_single_result(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    manual: bool,
+    res: Any,
+    dlg: Any,
+) -> list[tuple[str, Optional[str]]]:
+    import queue
+    import main as main_mod
+
+    monkeypatch.setattr(main_mod, "save_settings", lambda *a, **kw: None)
+    banner_calls: list[tuple[str, Optional[str]]] = []
+
+    class _FakeWin:
+        last_update_check_ts = 0.0
+        update_mirror_prefix = ""
+        skipped_update_version = ""
+        _active_settings_dialog = dlg
+
+        def show_banner_message(self, text: str, *, tone: Optional[str] = None) -> None:
+            banner_calls.append((text, tone))
+
+    q: queue.Queue[Any] = queue.Queue()
+    q.put((manual, res))
+
+    class _FakeCtrl:
+        _update_result_q = q
+        work_dir = tmp_path
+        _settings_path = tmp_path / "settings.json"
+        window = _FakeWin()
+        _shutdown_done = False
+
+        def _build_persisted_settings(self) -> dict[str, Any]:
+            return {}
+
+    main_mod.ListenScopeController._drain_update_results(_FakeCtrl())
+    return banner_calls
+
+
+def test_manual_update_check_up_to_date_and_update_available_feedback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ui.update_dialog as update_dlg_mod
+
+    _ensure_qapp()
+    set_current_language("zh")
+
+    with _LocalReleaseServer() as srv:
+        srv.routes["/repos/Ceph-learner/ListenScope/releases/latest"] = {
+            "content_type": "application/json",
+            "body": json.dumps(
+                {
+                    "tag_name": "v1.2.0-rc.1",
+                    "name": "v1.2.0-rc.1",
+                    "body": "Notes",
+                    "published_at": "2026-12-13T00:00:00Z",
+                    "html_url": "https://github.com/Ceph-learner/ListenScope/releases/tag/v1.2.0-rc.1",
+                    "prerelease": False,
+                    "assets": [],
+                }
+            ).encode("utf-8"),
+        }
+        res_same = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url=srv.base_url,
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+    assert res_same.status == "up_to_date"
+
+    dlg = _make_settings_dialog_for_test()
+    try:
+        dlg._on_check_updates_now_clicked()
+        assert dlg.check_updates_now_btn.isEnabled() is False
+        assert dlg.update_check_status_lbl.isVisible() is True
+
+        banners = _drain_single_result(tmp_path, monkeypatch, manual=True, res=res_same, dlg=dlg)
+        assert dlg.check_updates_now_btn.isEnabled() is True
+        assert dlg.update_check_status_lbl.isVisible() is True
+        assert "最新" in dlg.update_check_status_lbl.text()
+        assert "1.2.0-rc.1" in dlg.update_check_status_lbl.text()
+        assert len(banners) == 1 and banners[0][1] == "info"
+
+        # update_available should pop up dialog parented to SettingsDialog and show summary status
+        shown_parents: list[Any] = []
+
+        class _FakeUpdateDlg:
+            def __init__(self, release, **kwargs: Any) -> None:
+                shown_parents.append(kwargs.get("parent"))
+                self.user_action = "later"
+                self.downloaded_path = None
+                self.install_kind = "portable"
+
+            def exec(self) -> int:
+                return int(QtWidgets.QDialog.DialogCode.Rejected)
+
+        monkeypatch.setattr(update_dlg_mod, "UpdateAvailableDialog", _FakeUpdateDlg)
+        rel_new = ReleaseInfo(
+            tag_name="v2.0.0",
+            version="2.0.0",
+            name="v2.0.0",
+            body="Notes",
+            published_at="2026-12-14T00:00:00Z",
+            html_url="https://github.com/Ceph-learner/ListenScope/releases/tag/v2.0.0",
+            prerelease=False,
+            assets=(),
+        )
+        from core.updater import UpdateCheckResult
+
+        res_avail = UpdateCheckResult(status="update_available", current_version="1.2.0-rc.1", release=rel_new)
+        dlg.set_update_check_busy(True)
+        _drain_single_result(tmp_path, monkeypatch, manual=True, res=res_avail, dlg=dlg)
+        assert shown_parents == [dlg]
+        assert dlg.check_updates_now_btn.isEnabled() is True
+        assert "v2.0.0" in dlg.update_check_status_lbl.text()
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _ensure_qapp().processEvents()
+
+
+def test_manual_update_check_all_error_branches_and_background_silence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ensure_qapp()
+    set_current_language("zh")
+
+    # 1) 403 rate limit without X-RateLimit-Reset
+    with _LocalReleaseServer() as srv:
+        srv.routes["/repos/Ceph-learner/ListenScope/releases/latest"] = {
+            "status": 403,
+            "headers": {"X-RateLimit-Remaining": "0"},
+            "body": b'{"message": "API rate limit exceeded"}',
+        }
+        res_rl_no_reset = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url=srv.base_url,
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+    assert res_rl_no_reset.status == "error"
+    assert res_rl_no_reset.error_kind == "rate_limited"
+    assert res_rl_no_reset.rate_limit_reset_ts is None
+
+    # 2) Other HTTP error (502) & non-rate-limit 403 (Remaining: 50)
+    with _LocalReleaseServer() as srv:
+        srv.routes["/repos/Ceph-learner/ListenScope/releases/latest"] = {
+            "status": 502,
+            "body": b"Bad Gateway",
+        }
+        res_http_502 = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url=srv.base_url,
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+        srv.routes["/repos/Ceph-learner/ListenScope/releases/latest"] = {
+            "status": 403,
+            "headers": {"X-RateLimit-Remaining": "50"},
+            "body": b"Forbidden",
+        }
+        res_http_403 = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url=srv.base_url,
+            timeout_sec=2.0,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+    assert res_http_502.status == "error" and res_http_502.error_kind == "http_error" and res_http_502.http_status == 502
+    assert res_http_403.status == "error" and res_http_403.error_kind == "http_error" and res_http_403.http_status == 403
+
+    # 3) Timeout
+    with _LocalReleaseServer() as srv:
+        srv.routes["/repos/Ceph-learner/ListenScope/releases/latest"] = {
+            "delay_sec": 2.0,
+            "status": 200,
+            "body": b"{}",
+        }
+        res_timeout = check_for_updates(
+            "1.2.0-rc.1",
+            api_base_url=srv.base_url,
+            timeout_sec=0.15,
+            extra_allowed_hosts=_LOCAL_HOST,
+        )
+    assert res_timeout.status == "error" and res_timeout.error_kind == "timeout"
+
+    # 4) Offline / network error
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    closed_port = sock.getsockname()[1]
+    sock.close()
+    res_net = check_for_updates(
+        "1.2.0-rc.1",
+        api_base_url=f"http://127.0.0.1:{closed_port}",
+        timeout_sec=1.0,
+        extra_allowed_hosts=_LOCAL_HOST,
+    )
+    assert res_net.status == "error" and res_net.error_kind == "network_error"
+
+    dlg = _make_settings_dialog_for_test()
+    try:
+        # Background auto-check MUST stay silent for all non-update_available results
+        from core.updater import UpdateCheckResult
+
+        res_up = UpdateCheckResult(status="up_to_date", current_version="1.2.0-rc.1")
+        for bg_res in (res_up, res_rl_no_reset, res_http_502, res_timeout, res_net):
+            bg_banners = _drain_single_result(tmp_path, monkeypatch, manual=False, res=bg_res, dlg=dlg)
+            assert bg_banners == []
+            assert dlg.update_check_status_lbl.isVisible() is False
+
+        # Manual check MUST surface clear tailored feedback for every error branch
+        checks = [
+            (res_rl_no_reset, ("403", "限流")),
+            (res_http_502, ("502", "稍后重试")),
+            (res_http_403, ("403", "稍后重试")),
+            (res_timeout, ("超时", "重试")),
+            (res_net, ("网络", "重试")),
+        ]
+        for res_item, needles in checks:
+            banners = _drain_single_result(tmp_path, monkeypatch, manual=True, res=res_item, dlg=dlg)
+            assert len(banners) == 1 and banners[0][1] == "warn"
+            assert dlg.update_check_status_lbl.isVisible() is True
+            txt = dlg.update_check_status_lbl.text()
+            assert txt == banners[0][0]
+            for needle in needles:
+                assert needle in txt, f"Expected {needle!r} in {txt!r}"
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        _ensure_qapp().processEvents()
+
+
+def test_manual_update_check_feedback_4lang_i18n_and_no_simplified_leak() -> None:
+    import main as main_mod
+    from core.updater import UpdateCheckResult
+
+    simplified_only = set("练说习调这们步对时为动过开关进选显键发导备设测质频轨乐码载错窗栏标级类项页组线环块层请后重试网")
+    han_re = re.compile(r"[\u4e00-\u9fff]")
+    now = 1_700_000_000.0
+    samples = [
+        UpdateCheckResult(status="up_to_date", current_version="1.2.0-rc.1"),
+        UpdateCheckResult(
+            status="error",
+            current_version="1.2.0-rc.1",
+            error_kind="rate_limited",
+            http_status=403,
+            rate_limit_reset_ts=now + 300.0,
+        ),
+        UpdateCheckResult(
+            status="error",
+            current_version="1.2.0-rc.1",
+            error_kind="rate_limited",
+            http_status=403,
+            rate_limit_reset_ts=None,
+        ),
+        UpdateCheckResult(
+            status="error",
+            current_version="1.2.0-rc.1",
+            error_kind="http_error",
+            http_status=503,
+        ),
+        UpdateCheckResult(status="error", current_version="1.2.0-rc.1", error_kind="timeout"),
+        UpdateCheckResult(status="error", current_version="1.2.0-rc.1", error_kind="network_error"),
+    ]
+    try:
+        for lang in ("zh", "en", "ja", "ko"):
+            set_current_language(lang)
+            for res in samples:
+                msg, tone = main_mod.format_manual_update_check_feedback(res, now=now)
+                assert msg.strip()
+                assert tone in ("info", "warn", "ok", "error")
+                if lang in ("en", "ko"):
+                    assert not han_re.search(msg), f"{lang} leaked Han: {msg!r}"
+                if lang == "ja":
+                    leaks = [ch for ch in msg if ch in simplified_only]
+                    assert not leaks, f"ja contains Simplified Chinese {leaks}: {msg!r}"
+    finally:
+        set_current_language("zh")
