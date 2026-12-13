@@ -2545,6 +2545,10 @@ def _qss_buttons(
     dock_chev_up: str,
     dock_chk_svg: str,
 ) -> str:
+    btn_hover_bg = _mix_hex(p.bg_elevated, "#FFFFFF", 0.55) if is_light else p.bg_hover
+    btn_hover_border = _mix_hex(p.border_strong, p.accent_strong, 0.35) if is_light else "#636E74"
+    entry_hover_bg = btn_hover_bg
+    entry_hover_border = btn_hover_border
     return f"""
 /* Acid Segmented Pill Track (Topbar Skin Switcher) */
 QWidget#acidModeGroup {{
@@ -2590,9 +2594,9 @@ QPushButton, QToolButton {{
     outline: none;
 }}
 QPushButton:hover:enabled {{
-    background-color: {p.text_primary};
-    color: {p.bg_base};
-    border-color: {p.text_primary};
+    background-color: {btn_hover_bg};
+    color: {p.text_primary};
+    border-color: {btn_hover_border};
 }}
 QPushButton:pressed:enabled {{
     background-color: {p.bg_hover};
@@ -2642,9 +2646,9 @@ QPushButton#appearanceEntry:enabled {{
     font-weight: 700;
 }}
 QPushButton#appearanceEntry:hover:enabled {{
-    background-color: {p.accent};
-    color: {p.text_inverse};
-    border-color: {p.accent};
+    background-color: {entry_hover_bg};
+    color: {p.text_primary};
+    border-color: {entry_hover_border};
 }}
 QPushButton#captureBtn:checked {{
     background-color: {p.accent};
@@ -2774,6 +2778,10 @@ def _qss_inputs(
     dock_chev_up: str,
     dock_chk_svg: str,
 ) -> str:
+    input_hover_bg = "#FFFFFF" if is_light else _mix_hex(p.bg_code, p.bg_hover, 0.45)
+    input_hover_border = p.accent_strong if is_light else "#636E74"
+    dock_hover_bg = "#FFFFFF" if is_light else p.bg_hover
+    dock_hover_border = _mix_hex(p.dock_ink, p.accent_strong, 0.35) if is_light else "#636E74"
     return f"""/* Flat Checkboxes, Radios & Caliper Sliders */
 QCheckBox, QRadioButton {{
     spacing: 8px;
@@ -2789,8 +2797,9 @@ QCheckBox::indicator {{
     border-radius: 0px;
     background-color: {p.bg_code};
 }}
-QCheckBox::indicator:hover {{
-    border-color: {p.accent};
+QCheckBox::indicator:unchecked:hover {{
+    background-color: {input_hover_bg};
+    border-color: {input_hover_border};
 }}
 QCheckBox::indicator:checked {{
     background-color: {p.accent};
@@ -2838,13 +2847,9 @@ QSlider::handle:horizontal {{
 QSlider::handle:horizontal:hover {{
     background: {p.accent};
 }}
-QPushButton:focus,
-QComboBox:focus,
 QLineEdit:focus,
-QSpinBox:focus,
-QDoubleSpinBox:focus,
+QPlainTextEdit:focus,
 QTableWidget:focus,
-QCheckBox:focus,
 QRadioButton:focus,
 QSlider:focus,
 QTabBar::tab:focus,
@@ -2883,7 +2888,8 @@ QComboBox, QFontComboBox {{
     outline: none;
 }}
 QComboBox:hover, QComboBox:on, QFontComboBox:hover {{
-    border-color: {p.accent};
+    background-color: {input_hover_bg};
+    border-color: {input_hover_border};
 }}
 QComboBox:disabled {{
     background-color: {p.bg_elevated};
@@ -2935,7 +2941,8 @@ QSpinBox, QDoubleSpinBox {{
     selection-color: {p.text_inverse};
 }}
 QSpinBox:hover, QDoubleSpinBox:hover {{
-    border-color: {p.accent};
+    background-color: {input_hover_bg};
+    border-color: {input_hover_border};
 }}
 QSpinBox:disabled, QDoubleSpinBox:disabled {{
     background-color: {p.bg_elevated};
@@ -3003,9 +3010,9 @@ QGroupBox#historyPaperDock QToolButton {{
 }}
 QGroupBox#historyPaperDock QPushButton:hover:enabled,
 QGroupBox#historyPaperDock QToolButton:hover:enabled {{
-    background-color: {p.dock_ink};
-    color: {'#FFFFFF' if is_light else p.text_inverse};
-    border-color: {p.dock_ink};
+    background-color: {dock_hover_bg};
+    color: {p.dock_ink};
+    border-color: {dock_hover_border};
 }}
 QGroupBox#historyPaperDock QToolButton#helpBadge {{
     padding: 0px;

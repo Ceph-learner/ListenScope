@@ -12,7 +12,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from core.appearance import (
     ANALYSIS_LAYOUTS,
     DEFAULT_ANALYSIS_LAYOUT,
-    FOCUS_STYLES,
     Appearance,
     LAYOUTS,
     PRESETS,
@@ -24,7 +23,6 @@ from ui.help_badge import (
     HelpBadge,
     install_focus_animations,
     set_focus_animations_enabled,
-    set_focus_ring_style,
     set_help_language,
     set_help_mode_enabled,
     set_help_theme,
@@ -142,6 +140,16 @@ def appearance_stylesheet(
     sunk = _blend(background, foreground, 0.025 if is_light else 0.035)
     raised = _blend(background, foreground, 0.075 if is_light else 0.085)
     hover = _blend(background, foreground, 0.12 if is_light else 0.14)
+    if is_light:
+        btn_hover_bg = _blend(raised, "#FFFFFF", 0.88)
+        input_hover_bg = _blend(sunk, "#FFFFFF", 0.85)
+        hover_rim = _blend(background, foreground, 0.48)
+        subbtn_hover_bg = _blend(sunk, foreground, 0.08)
+    else:
+        btn_hover_bg = hover
+        input_hover_bg = _blend(background, foreground, 0.075)
+        hover_rim = _blend(background, foreground, 0.30)
+        subbtn_hover_bg = _blend(sunk, foreground, 0.12)
     checked_bg = _blend(background, accent, 0.22 if is_light else 0.32)
     sel_bg = _blend(background, accent, 0.16 if is_light else 0.15)
     subtle_fg = _blend(background, foreground, 0.78 if is_light else 0.82)
@@ -180,6 +188,8 @@ def appearance_stylesheet(
     shell_bg = "transparent" if has_bg_image else background
 
     chk_svg = _acid_asset_url("acid_check_light.svg" if is_light else "acid_check_dark.svg")
+    chev_up = _acid_asset_url("classic_chevron_up_light.svg" if is_light else "classic_chevron_up_dark.svg")
+    chev_down = _acid_asset_url("classic_chevron_down_light.svg" if is_light else "classic_chevron_down_dark.svg")
     btn_checked_fg = foreground if is_light else foreground
     qss += f"""
 QWidget#mainShellFrame {{
@@ -316,8 +326,11 @@ QPushButton#emergencyStopBtn[ai_active="true"] {{
     border: 1px solid #FF6B6B;
 }}
 QPushButton#emergencyStopBtn[ai_active="true"]:hover {{ background-color: #D9262E; }}
-QPushButton:focus, QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QTableWidget:focus, QToolButton#helpBadge:focus {{
+QLineEdit:focus, QPlainTextEdit:focus, QTableWidget:focus, QToolButton#helpBadge:focus {{
     border: 1px solid {accent};
+}}
+QPushButton, QComboBox, QFontComboBox, QSpinBox, QDoubleSpinBox, QCheckBox {{
+    outline: none;
 }}
 QSplitter::handle {{ background: {sunk}; border-radius: 1px; }}
 QSplitter::handle:hover {{ background: {accent}; }}
@@ -655,6 +668,123 @@ QPushButton:pressed:enabled {{
     border: 1px solid {accent};
 }}
 """
+    qss += f"""
+QPushButton:hover:enabled {{
+    background-color: {btn_hover_bg};
+    border-color: {hover_rim};
+}}
+QPushButton:checked:hover:enabled {{
+    background-color: {checked_bg};
+    border-color: {accent};
+}}
+QComboBox:hover:enabled,
+QFontComboBox:hover:enabled,
+QSpinBox:hover:enabled,
+QDoubleSpinBox:hover:enabled {{
+    background-color: {input_hover_bg};
+    border-color: {hover_rim};
+}}
+QCheckBox::indicator:unchecked:hover {{
+    background-color: {input_hover_bg};
+    border-color: {hover_rim};
+}}
+QSpinBox, QDoubleSpinBox {{
+    padding: 3px 22px 3px 6px;
+}}
+QSpinBox:disabled, QDoubleSpinBox:disabled {{
+    background-color: {surface};
+    color: {disabled_fg};
+    border-color: {rim};
+}}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 18px;
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {rim};
+    border-bottom: 1px solid {rim};
+    border-top-right-radius: 3px;
+}}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
+    subcontrol-origin: border;
+    subcontrol-position: bottom right;
+    width: 18px;
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {rim};
+    border-bottom-right-radius: 3px;
+}}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{
+    background-color: {subbtn_hover_bg};
+}}
+QSpinBox::up-button:pressed, QDoubleSpinBox::up-button:pressed,
+QSpinBox::down-button:pressed, QDoubleSpinBox::down-button:pressed {{
+    background-color: {sel_bg};
+}}
+QSpinBox::up-button:disabled, QDoubleSpinBox::up-button:disabled,
+QSpinBox::down-button:disabled, QDoubleSpinBox::down-button:disabled {{
+    background-color: transparent;
+    border-color: {rim};
+}}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+    image: url("{chev_up}");
+    width: 9px;
+    height: 9px;
+}}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+    image: url("{chev_down}");
+    width: 9px;
+    height: 9px;
+}}
+QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled,
+QSpinBox::up-arrow:off, QDoubleSpinBox::up-arrow:off {{
+    image: url("{chev_up}");
+    width: 9px;
+    height: 9px;
+}}
+QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled,
+QSpinBox::down-arrow:off, QDoubleSpinBox::down-arrow:off {{
+    image: url("{chev_down}");
+    width: 9px;
+    height: 9px;
+}}
+QComboBox, QFontComboBox {{
+    padding: 3px 24px 3px 6px;
+}}
+QComboBox:disabled, QFontComboBox:disabled {{
+    background-color: {surface};
+    color: {disabled_fg};
+    border-color: {rim};
+}}
+QComboBox::drop-down, QFontComboBox::drop-down {{
+    subcontrol-origin: border;
+    subcontrol-position: top right;
+    width: 22px;
+    background-color: transparent;
+    border: none;
+    border-left: 1px solid {rim};
+    border-top-right-radius: 3px;
+    border-bottom-right-radius: 3px;
+}}
+QComboBox::drop-down:hover, QFontComboBox::drop-down:hover {{
+    background-color: {subbtn_hover_bg};
+}}
+QComboBox::drop-down:disabled, QFontComboBox::drop-down:disabled {{
+    background-color: transparent;
+}}
+QComboBox::down-arrow, QFontComboBox::down-arrow {{
+    image: url("{chev_down}");
+    width: 10px;
+    height: 10px;
+}}
+QComboBox::down-arrow:disabled, QFontComboBox::down-arrow:disabled {{
+    image: url("{chev_down}");
+    width: 10px;
+    height: 10px;
+}}
+"""
     if appearance.scope == "off":
         return qss
 
@@ -803,26 +933,21 @@ class AppearanceDialog(QtWidgets.QDialog):
         )
         form.addRow("界面语言", lang_row)
 
-        # Help mode + Focus hover animation + style
+        # Help mode + keyboard focus transition animation
         assist_row = QtWidgets.QHBoxLayout()
         assist_row.setSpacing(10)
         self._help_mode_chk = QtWidgets.QCheckBox("说明模式 (显示 [?] 悬浮说明)")
         self._help_mode_chk.toggled.connect(self._on_control_changed)
         self._focus_anim_chk = QtWidgets.QCheckBox("交互聚焦动画")
         self._focus_anim_chk.toggled.connect(self._on_control_changed)
-        self._focus_style_combo = QtWidgets.QComboBox()
-        for fkey, flabel in FOCUS_STYLES.items():
-            self._focus_style_combo.addItem(flabel, fkey)
-        self._focus_style_combo.currentIndexChanged.connect(self._on_control_changed)
         assist_row.addWidget(self._help_mode_chk)
         assist_row.addWidget(self._focus_anim_chk)
-        assist_row.addWidget(self._focus_style_combo)
         assist_row.addStretch(1)
         assist_row.addWidget(
             HelpBadge(
                 "说明模式与交互聚焦动画",
                 "• 说明模式：开启后在各功能旁显示 [?] 徽标，鼠标悬浮即可即时弹出功能解释；关闭后不再弹出任何悬停说明。\n"
-                "• 交互聚焦动画：仅对按钮与下拉框等交互控件绘制轻量级极细描边 / 护栏角框 / 底线动效（零显存占用），复选框与极简开关默认保持克制。",
+                "• 交互聚焦动画：仅通过 Tab / Shift+Tab 键盘切换焦点时绘制贴合控件圆角的克制聚焦框（零显存占用）；关闭后仍保留清晰焦点框，仅跳过淡入过渡。",
             )
         )
         form.addRow("交互与聚焦", assist_row)
@@ -1068,7 +1193,7 @@ class AppearanceDialog(QtWidgets.QDialog):
             "focus_animations": self._focus_anim_chk.isChecked(),
             "telemetry_animation_strength": self._telemetry_strength_slider.value(),
             "music_reactive_animations": self._music_reactive_chk.isChecked(),
-            "focus_style": self._focus_style_combo.currentData() or "sleek",
+            "focus_style": self._initial_appearance.focus_style,
             "ui_surface_style": self._surface_style_combo.currentData() or "tactile",
             "close_to_tray": self._close_to_tray_chk.isChecked(),
             **{key: ("" if preset_key == "acid_telemetry" else field.text()) for key, field in self._colors.items()},
@@ -1086,7 +1211,6 @@ class AppearanceDialog(QtWidgets.QDialog):
             self._frameless_chk,
             self._help_mode_chk,
             self._focus_anim_chk,
-            self._focus_style_combo,
             self._surface_style_combo,
             self._telemetry_strength_slider,
             self._music_reactive_chk,
@@ -1114,7 +1238,6 @@ class AppearanceDialog(QtWidgets.QDialog):
         self._frameless_chk.setChecked(bool(values.frameless))
         self._help_mode_chk.setChecked(bool(values.help_mode))
         self._focus_anim_chk.setChecked(bool(values.focus_animations))
-        self._focus_style_combo.setCurrentIndex(max(0, self._focus_style_combo.findData(values.focus_style)))
         self._surface_style_combo.setCurrentIndex(max(0, self._surface_style_combo.findData(values.ui_surface_style)))
         self._telemetry_strength_slider.setValue(int(values.telemetry_animation_strength))
         self._telemetry_strength_lbl.setText(f"{int(values.telemetry_animation_strength)}%")
@@ -1164,7 +1287,6 @@ class AppearanceDialog(QtWidgets.QDialog):
         appearance = self.values()
         is_acid = appearance.is_acid_locked()
         self._update_acid_lock_state(is_acid)
-        self._focus_style_combo.setEnabled(bool(appearance.focus_animations))
         self._music_reactive_chk.setEnabled(appearance.telemetry_animation_strength > 0)
         self._telemetry_strength_lbl.setText(f"{appearance.telemetry_animation_strength}%")
         self._layout_hint.setText(LAYOUTS[appearance.layout][1])
@@ -1207,7 +1329,6 @@ class AppearanceDialog(QtWidgets.QDialog):
         self._sample.setStyleSheet(sample_qss)
         set_help_mode_enabled(appearance.help_mode)
         set_focus_animations_enabled(appearance.focus_animations)
-        set_focus_ring_style(appearance.focus_style)
         set_help_language(appearance.language)
         translate_widget_tree(self, appearance.language)
         valid_colors = is_acid or all(field.hasAcceptableInput() for field in self._colors.values())
@@ -1246,7 +1367,6 @@ class AppearanceDialog(QtWidgets.QDialog):
         if result != QtWidgets.QDialog.DialogCode.Accepted:
             set_help_mode_enabled(self._initial_appearance.help_mode)
             set_focus_animations_enabled(self._initial_appearance.focus_animations)
-            set_focus_ring_style(self._initial_appearance.focus_style)
             set_help_language(self._initial_appearance.language)
             if self._on_preview is not None:
                 self._on_preview(self._initial_appearance)

@@ -6,7 +6,9 @@ Zero QGraphicsEffect usage for minimal RAM and smooth 60fps interaction.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import functools
 import logging
+import re
 import sys
 import weakref
 from typing import Optional
@@ -593,8 +595,76 @@ class HelpBadge(QtWidgets.QAbstractButton):
         p.end()
 
 
+_BORDER_RADIUS_DECL_RE = re.compile(r"border-radius\s*:\s*([0-9]+(?:\.[0-9]+)?)(?:px)?\b", re.IGNORECASE)
+_QSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_QSS_BLOCK_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+_QSS_PSEUDO_STATE_RE = re.compile(r"(?<!:):(?!:)[a-zA-Z0-9_-]+(?:\[[^\]]+\])?")
+_QSS_ATTR_SEL_RE = re.compile(r"\[[^\]]+\]")
+_TRACKED_SUBCONTROLS = frozenset({"QCheckBox::indicator"})
+
+
+@functools.lru_cache(maxsize=16)
+def _parse_stylesheet_radii(qss: str) -> dict[str, float]:
+    """Extract top-level selector -> border-radius(px) mappings from a Qt stylesheet."""
+    radii: dict[str, float] = {}
+    if not qss:
+        return radii
+    cleaned = _QSS_COMMENT_RE.sub("", qss)
+    for selectors_raw, body in _QSS_BLOCK_RE.findall(cleaned):
+        match = _BORDER_RADIUS_DECL_RE.search(body)
+        if match is None:
+            continue
+        radius = float(match.group(1))
+        for raw_sel in selectors_raw.split(","):
+            sel = " ".join(raw_sel.strip().split())
+            if not sel or " " in sel:
+                continue
+            sel = _QSS_ATTR_SEL_RE.sub("", sel)
+            sel = _QSS_PSEUDO_STATE_RE.sub("", sel).strip()
+            if not sel:
+                continue
+            if "::" in sel and sel not in _TRACKED_SUBCONTROLS:
+                continue
+            radii[sel] = radius
+    return radii
+
+
+def _resolve_widget_focus_radius(
+    widget: QtWidgets.QWidget,
+    *,
+    root: QtWidgets.QWidget | None = None,
+    is_acid: bool = False,
+) -> float:
+    """Resolve widget border-radius (px) from widget/root/app stylesheets or active theme."""
+    own_qss = widget.styleSheet() if _is_qt_valid(widget) else ""
+    if own_qss:
+        own_match = _BORDER_RADIUS_DECL_RE.search(own_qss)
+        if own_match is not None:
+            return float(own_match.group(1))
+
+    app = QtWidgets.QApplication.instance()
+    app_qss = app.styleSheet() if isinstance(app, QtWidgets.QApplication) else ""
+    root_qss = root.styleSheet() if _is_qt_valid(root) else ""
+    merged_qss = f"{app_qss}\n{root_qss}" if app_qss and root_qss else (root_qss or app_qss)
+    radii = _parse_stylesheet_radii(merged_qss)
+    if radii:
+        obj_name = widget.objectName()
+        mro_names = [cls.__name__ for cls in type(widget).__mro__ if issubclass(cls, QtWidgets.QWidget)]
+        if obj_name:
+            for cls_name in mro_names:
+                key = f"{cls_name}#{obj_name}"
+                if key in radii:
+                    return radii[key]
+        for cls_name in mro_names:
+            if cls_name in radii:
+                return radii[cls_name]
+        if isinstance(widget, QtWidgets.QCheckBox) and "QCheckBox::indicator" in radii:
+            return radii["QCheckBox::indicator"]
+    return 0.0 if is_acid else 4.0
+
+
 class _FocusOverlay(QtWidgets.QWidget):
-    """Transparent click-through overlay that draws a sleek animated focus/hover highlight."""
+    """Transparent click-through overlay that draws a restrained keyboard focus ring."""
 
     def __init__(self, parent: QtWidgets.QWidget) -> None:
         super().__init__(parent)
@@ -603,17 +673,16 @@ class _FocusOverlay(QtWidgets.QWidget):
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self._rect = QtCore.QRectF()
         self._alpha: float = 0.0
+        self._radius: float = 0.0 if _CURRENT_THEME.is_acid else 4.0
         self._accent = QtGui.QColor(_CURRENT_THEME.accent)
         self._is_acid: bool = _CURRENT_THEME.is_acid
-        self._style: str = _FOCUS_STYLE
         self.hide()
 
     def set_style(self, style: str) -> None:
-        self._style = style
-        if self.isVisible():
-            self.update()
+        # Kept as a no-op compatibility shim; decorative focus styles were retired.
+        del style
 
-    def set_state(self, rect: QtCore.QRectF, alpha: float) -> None:
+    def set_state(self, rect: QtCore.QRectF, alpha: float, *, radius: float | None = None) -> None:
         parent = self.parentWidget()
         if parent is None or not parent.isVisible():
             self._alpha = 0.0
@@ -622,6 +691,8 @@ class _FocusOverlay(QtWidgets.QWidget):
             return
         self._rect = rect
         self._alpha = max(0.0, min(1.0, alpha))
+        if radius is not None:
+            self._radius = max(0.0, float(radius))
         if self._alpha <= 0.01 or self._rect.isEmpty():
             if self.isVisible():
                 self.hide()
@@ -645,52 +716,25 @@ class _FocusOverlay(QtWidgets.QWidget):
         if self._alpha <= 0.01 or self._rect.isEmpty():
             return
         p = QtGui.QPainter(self)
-        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-        r = self._rect.adjusted(0.5, 0.5, -0.5, -0.5)
-        radius = 1.5 if self._is_acid else 5.0
+        p.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, self._radius > 0.0)
+        bounds = QtCore.QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
+        expanded = self._rect.adjusted(-2.0, -2.0, 2.0, 2.0)
+        r = QtCore.QRectF(
+            QtCore.QPointF(max(bounds.left(), expanded.left()), max(bounds.top(), expanded.top())),
+            QtCore.QPointF(min(bounds.right(), expanded.right()), min(bounds.bottom(), expanded.bottom())),
+        )
+        if not r.isValid():
+            p.end()
+            return
 
-        if self._style == "underline":
-            rail = QtGui.QColor(self._accent)
-            rail.setAlpha(int(225 * self._alpha))
-            p.setPen(QtGui.QPen(rail, 2.0, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.SquareCap))
-            inset = min(6.0, r.width() * 0.12)
-            cx = r.center().x()
-            half = max(2.0, (r.width() * 0.5 - inset) * (0.35 + 0.65 * self._alpha))
-            y = r.bottom() - 0.5
-            p.drawLine(QtCore.QPointF(cx - half, y), QtCore.QPointF(cx + half, y))
-        elif self._style == "brackets":
-            tick = max(4.0, min(7.5, min(r.width(), r.height()) * 0.28))
-            col = QtGui.QColor(self._accent)
-            col.setAlpha(int(225 * self._alpha))
-            p.setPen(QtGui.QPen(col, 1.5, QtCore.Qt.PenStyle.SolidLine, QtCore.Qt.PenCapStyle.SquareCap))
-            spread = 1.5 + (1.0 - self._alpha) * 2.2
-            br = r.adjusted(-spread, -spread, spread, spread)
-            # Four optical corner calipers contracting inward onto the control
-            p.drawLine(QtCore.QPointF(br.left(), br.top()), QtCore.QPointF(br.left() + tick, br.top()))
-            p.drawLine(QtCore.QPointF(br.left(), br.top()), QtCore.QPointF(br.left(), br.top() + tick))
-            p.drawLine(QtCore.QPointF(br.right(), br.top()), QtCore.QPointF(br.right() - tick, br.top()))
-            p.drawLine(QtCore.QPointF(br.right(), br.top()), QtCore.QPointF(br.right(), br.top() + tick))
-            p.drawLine(QtCore.QPointF(br.left(), br.bottom()), QtCore.QPointF(br.left() + tick, br.bottom()))
-            p.drawLine(QtCore.QPointF(br.left(), br.bottom()), QtCore.QPointF(br.left(), br.bottom() - tick))
-            p.drawLine(QtCore.QPointF(br.right(), br.bottom()), QtCore.QPointF(br.right() - tick, br.bottom()))
-            p.drawLine(QtCore.QPointF(br.right(), br.bottom()), QtCore.QPointF(br.right(), br.bottom() - tick))
+        edge = QtGui.QColor(self._accent)
+        edge.setAlpha(int(145 * self._alpha))
+        p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+        p.setPen(QtGui.QPen(edge, 1.75))
+        if self._radius > 0.0:
+            p.drawRoundedRect(r, self._radius, self._radius)
         else:
-            # 'sleek': subtle hairline edge + sweeping top optical glint + corner registration pip
-            wash = QtGui.QColor(self._accent)
-            wash.setAlpha(int(18 * self._alpha))
-            edge = QtGui.QColor(self._accent)
-            edge.setAlpha(int(180 * self._alpha))
-            p.setBrush(wash)
-            p.setPen(QtGui.QPen(edge, 1.25))
-            p.drawRoundedRect(r, radius, radius)
-
-            glint = QtGui.QColor(self._accent)
-            glint.setAlpha(int(230 * self._alpha))
-            p.setPen(QtGui.QPen(glint, 1.7))
-            glint_span = min(22.0, r.width() * 0.38) * (0.3 + 0.7 * self._alpha)
-            p.drawLine(QtCore.QPointF(r.left() + radius, r.top()), QtCore.QPointF(r.left() + radius + glint_span, r.top()))
-            if self._is_acid and r.width() >= 28 and r.height() >= 18:
-                p.fillRect(QtCore.QRectF(r.right() - 3.5, r.bottom() - 3.5, 2.5, 2.5), glint)
+            p.drawRect(r)
         p.end()
 
 
@@ -766,8 +810,29 @@ def install_tooltip_guard(root: QtWidgets.QWidget) -> _TooltipOnlyOnHelpBadgeFil
     return guard
 
 
+_DESTROY_EVENT_TYPE = QtCore.QEvent.Type.Destroy
+_ROOT_RESET_EVENT_TYPES = frozenset(
+    (
+        QtCore.QEvent.Type.Resize,
+        QtCore.QEvent.Type.Hide,
+        QtCore.QEvent.Type.StyleChange,
+        QtCore.QEvent.Type.WindowDeactivate,
+    )
+)
+_WHEEL_EVENT_TYPE = QtCore.QEvent.Type.Wheel
+_FOCUS_IN_EVENT_TYPE = QtCore.QEvent.Type.FocusIn
+_FOCUS_OUT_EVENT_TYPE = QtCore.QEvent.Type.FocusOut
+_HIDE_EVENT_TYPE = QtCore.QEvent.Type.Hide
+_TAB_FOCUS_REASONS = frozenset(
+    (
+        QtCore.Qt.FocusReason.TabFocusReason,
+        QtCore.Qt.FocusReason.BacktabFocusReason,
+    )
+)
+
+
 class FocusRingAnimator(QtCore.QObject):
-    """Lightweight hover/focus micro-animation controller for interactive controls in a window."""
+    """Keyboard Tab/Backtab focus ring controller for interactive controls in a window."""
 
     def __init__(self, root: QtWidgets.QWidget) -> None:
         super().__init__(root)
@@ -776,17 +841,12 @@ class FocusRingAnimator(QtCore.QObject):
         self._enabled = _FOCUS_ANIMATIONS_ENABLED
         self._overlay = _FocusOverlay(root)
         self._current_target: Optional[QtWidgets.QWidget] = None
-        self._start_rect = QtCore.QRectF()
         self._end_rect = QtCore.QRectF()
+        self._current_radius: float = 0.0 if _CURRENT_THEME.is_acid else 4.0
         self._alpha: float = 0.0
 
-        self._anim = QtCore.QVariantAnimation(self)
-        self._anim.setDuration(115)
-        self._anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
-        self._anim.valueChanged.connect(self._on_step)
-
         self._fade_anim = QtCore.QVariantAnimation(self)
-        self._fade_anim.setDuration(115)
+        self._fade_anim.setDuration(75)
         self._fade_anim.setEasingCurve(QtCore.QEasingCurve.Type.OutCubic)
         self._fade_anim.valueChanged.connect(self._on_fade)
 
@@ -796,6 +856,9 @@ class FocusRingAnimator(QtCore.QObject):
             logger.debug("Focus animator destroyed.connect failed", exc_info=True)
         self._install_recursive(root)
         _LIVE_ANIMATORS.add(self)
+
+    def _should_animate(self) -> bool:
+        return bool(getattr(self, "_enabled", True) and system_animations_enabled())
 
     def _on_root_destroyed(self, *_args) -> None:
         self._torn_down = True
@@ -808,13 +871,12 @@ class FocusRingAnimator(QtCore.QObject):
         self._torn_down = True
         self._current_target = None
         _LIVE_ANIMATORS.discard(self)
-        for anim_attr in ("_anim", "_fade_anim"):
-            anim = getattr(self, anim_attr, None)
-            if _is_qt_valid(anim):
-                try:
-                    anim.stop()
-                except RuntimeError:
-                    pass
+        anim = getattr(self, "_fade_anim", None)
+        if _is_qt_valid(anim):
+            try:
+                anim.stop()
+            except RuntimeError:
+                pass
         overlay = getattr(self, "_overlay", None)
         if _is_qt_valid(overlay):
             try:
@@ -837,8 +899,6 @@ class FocusRingAnimator(QtCore.QObject):
     def _reset_focus_state(self) -> None:
         if self._torn_down or not _is_qt_valid(self):
             return
-        if _is_qt_valid(self._anim):
-            self._anim.stop()
         if _is_qt_valid(self._fade_anim):
             self._fade_anim.stop()
         self._current_target = None
@@ -848,13 +908,11 @@ class FocusRingAnimator(QtCore.QObject):
 
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = bool(enabled)
-        if not self._enabled and self._current_target is not None and _is_qt_valid(self._overlay):
-            if _is_qt_valid(self._anim):
-                self._anim.stop()
+        if not self._should_animate() and self._current_target is not None and _is_qt_valid(self._overlay):
             if _is_qt_valid(self._fade_anim):
                 self._fade_anim.stop()
             self._alpha = 1.0
-            self._overlay.set_state(self._end_rect, 1.0)
+            self._overlay.set_state(self._end_rect, 1.0, radius=self._current_radius)
 
     def set_style(self, style: str) -> None:
         if not self._torn_down and _is_qt_valid(self._overlay):
@@ -863,6 +921,12 @@ class FocusRingAnimator(QtCore.QObject):
     def set_accent(self, accent: str, *, is_acid: bool) -> None:
         if not self._torn_down and _is_qt_valid(self._overlay):
             self._overlay.set_accent(accent, is_acid=is_acid)
+            if _is_qt_valid(self._current_target):
+                self._current_radius = _resolve_widget_focus_radius(
+                    self._current_target, root=self._root, is_acid=is_acid
+                )
+                if self._overlay.isVisible():
+                    self._overlay.set_state(self._end_rect, self._alpha, radius=self._current_radius)
 
     def refresh_children(self) -> None:
         if not self._torn_down and _is_qt_valid(self._root):
@@ -923,7 +987,7 @@ class FocusRingAnimator(QtCore.QObject):
         ):
             return
         if isinstance(w, QtWidgets.QCheckBox):
-            # Avoid boxing wide checkbox label text; subtly underline indicator+label instead if small
+            # Avoid boxing wide checkbox label text; skip oversized labels
             target_rect = self._widget_rect_in_root(w)
             if target_rect.width() > 260:
                 return
@@ -931,33 +995,25 @@ class FocusRingAnimator(QtCore.QObject):
             target_rect = self._widget_rect_in_root(w)
         if target_rect.width() < 16 or target_rect.height() < 14:
             return
+        radius = _resolve_widget_focus_radius(w, root=self._root, is_acid=self._overlay._is_acid)
         self._current_target = w
-        if not self._enabled:
-            self._start_rect = target_rect
-            self._end_rect = target_rect
-            self._alpha = 1.0
-            if _is_qt_valid(self._anim):
-                self._anim.stop()
-            if _is_qt_valid(self._fade_anim):
-                self._fade_anim.stop()
-            if _is_qt_valid(self._overlay):
-                self._overlay.set_state(target_rect, 1.0)
-            return
-
-        if _is_qt_valid(self._overlay) and self._overlay.isVisible() and not self._overlay._rect.isEmpty():
-            self._start_rect = QtCore.QRectF(self._overlay._rect)
-        else:
-            self._start_rect = target_rect.adjusted(1.5, 1.5, -1.5, -1.5)
         self._end_rect = target_rect
-
-        if _is_qt_valid(self._anim):
-            self._anim.stop()
-            self._anim.setStartValue(0.0)
-            self._anim.setEndValue(1.0)
-            self._anim.start()
+        self._current_radius = radius
 
         if _is_qt_valid(self._fade_anim):
             self._fade_anim.stop()
+
+        if not self._should_animate():
+            self._alpha = 1.0
+            if _is_qt_valid(self._overlay):
+                self._overlay.set_state(target_rect, 1.0, radius=radius)
+            return
+
+        self._alpha = 0.15
+        if _is_qt_valid(self._overlay):
+            self._overlay.set_state(target_rect, self._alpha, radius=radius)
+
+        if _is_qt_valid(self._fade_anim):
             self._fade_anim.setStartValue(self._alpha)
             self._fade_anim.setEndValue(1.0)
             self._fade_anim.start()
@@ -966,7 +1022,9 @@ class FocusRingAnimator(QtCore.QObject):
         if self._torn_down or self._current_target is not w:
             return
         self._current_target = None
-        if not self._enabled:
+        if not self._should_animate() or self._alpha <= 0.01:
+            if _is_qt_valid(self._fade_anim):
+                self._fade_anim.stop()
             self._alpha = 0.0
             if _is_qt_valid(self._overlay):
                 self._overlay.set_state(QtCore.QRectF(), 0.0)
@@ -977,25 +1035,11 @@ class FocusRingAnimator(QtCore.QObject):
             self._fade_anim.setEndValue(0.0)
             self._fade_anim.start()
 
-    def _on_step(self, val: object) -> None:
-        if self._torn_down or not _is_qt_valid(self) or not _is_qt_valid(self._overlay):
-            return
-        t = float(val)  # type: ignore[arg-type]
-        s, e = self._start_rect, self._end_rect
-        cur = QtCore.QRectF(
-            s.x() + (e.x() - s.x()) * t,
-            s.y() + (e.y() - s.y()) * t,
-            s.width() + (e.width() - s.width()) * t,
-            s.height() + (e.height() - s.height()) * t,
-        )
-        self._overlay.set_state(cur, self._alpha)
-
     def _on_fade(self, val: object) -> None:
         if self._torn_down or not _is_qt_valid(self) or not _is_qt_valid(self._overlay):
             return
         self._alpha = float(val)  # type: ignore[arg-type]
-        rect = self._overlay._rect if not self._overlay._rect.isEmpty() else self._end_rect
-        self._overlay.set_state(rect, self._alpha)
+        self._overlay.set_state(self._end_rect, self._alpha, radius=self._current_radius)
 
     def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:  # type: ignore[override]
         if getattr(self, "_torn_down", False) or not _is_qt_valid(self):
@@ -1007,43 +1051,29 @@ class FocusRingAnimator(QtCore.QObject):
         try:
             et = event.type()
             if obj is root:
-                if et == QtCore.QEvent.Type.Destroy:
+                if et is _DESTROY_EVENT_TYPE:
                     self.teardown()
                     return False
-                if et in (
-                    QtCore.QEvent.Type.Resize,
-                    QtCore.QEvent.Type.Hide,
-                    QtCore.QEvent.Type.StyleChange,
-                    QtCore.QEvent.Type.WindowDeactivate,
-                ):
+                if et in _ROOT_RESET_EVENT_TYPES:
                     self._reset_focus_state()
                     return False
-            if not getattr(self, "_enabled", False):
-                return False
-            if et == QtCore.QEvent.Type.Wheel:
+            if et is _WHEEL_EVENT_TYPE:
                 self._reset_focus_state()
                 return False
-            if et == QtCore.QEvent.Type.MouseButtonPress:
+            if et is _MOUSE_PRESS_EVENT_TYPE:
                 if not isinstance(obj, _INTERACTIVE_TYPES) or obj is not self._current_target:
                     self._reset_focus_state()
                 return False
             if isinstance(obj, _INTERACTIVE_TYPES) and not isinstance(obj, HelpBadge):
-                if et == QtCore.QEvent.Type.Enter:
-                    if root.isVisible() and obj.isVisibleTo(root) and obj.isEnabled():
-                        self._focus_widget(obj)
-                elif et == QtCore.QEvent.Type.FocusIn:
+                if et is _FOCUS_IN_EVENT_TYPE:
                     if (
                         root.isVisible()
                         and obj.isVisibleTo(root)
                         and isinstance(event, QtGui.QFocusEvent)
-                        and event.reason()
-                        in (
-                            QtCore.Qt.FocusReason.TabFocusReason,
-                            QtCore.Qt.FocusReason.BacktabFocusReason,
-                        )
+                        and event.reason() in _TAB_FOCUS_REASONS
                     ):
                         self._focus_widget(obj)
-                elif et in (QtCore.QEvent.Type.Leave, QtCore.QEvent.Type.FocusOut, QtCore.QEvent.Type.Hide):
+                elif et is _FOCUS_OUT_EVENT_TYPE or et is _HIDE_EVENT_TYPE:
                     self._clear_focus(obj)
         except RuntimeError:
             return False
