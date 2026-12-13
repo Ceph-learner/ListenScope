@@ -179,13 +179,13 @@ NAMED_TR_KEYS_BATCH2: dict[str, dict[str, str]] = {'chroma.12_bin_chroma': {'en'
  'chroma.help.metronome_body': {'en': "Click 'Tap Tempo' two or more times to lock onto any "
                                       "groove. Both 'Overlay Click' and 'Count-In (1 Bar)' are "
                                       'synthesized purely on CPU and automatically follow '
-                                      '0.5x–1.25x speed changes.',
+                                      '0.25x–1.5x speed changes.',
                                 'ja': '「Tapテンポ」を2回以上押すと即座にBPMを算出します。再生連動クリックと1小節カウントインは純CPU合成で '
-                                      '0.5x–1.25x 変速にも自動追従します。',
+                                      '0.25x–1.5x 変速にも自動追従します。',
                                 'ko': "'탭 템포'를 2회 이상 누르면 속도를 즉시 추정합니다. 재생 연동 메트로놈과 1마디 카운트인은 순수 "
-                                      'CPU 합성으로 0.5x–1.25x 배속 변화에 자동 동기화됩니다.',
+                                      'CPU 합성으로 0.25x–1.5x 배속 변화에 자동 동기화됩니다.',
                                 'zh': '连续点击「Tap 定速」两次以上即可估算速度；「随播节拍器」与「预备拍」均纯 CPU 混音合成，支持 '
-                                      '0.5×–1.25× 变速同速跟随。'},
+                                      '0.25×–1.5× 变速同速跟随。'},
  'chroma.help.progression_body': {'en': '• Records the latest 12 stable chord transitions. In '
                                         "'Chord & Degree' mode, displays compact single-line "
                                         'format (e.g. C[I] → G[V] → Am[vi]).\n'
