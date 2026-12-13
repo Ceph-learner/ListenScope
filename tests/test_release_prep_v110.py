@@ -321,6 +321,10 @@ def test_r4_user_docs_and_changelog_content_and_formal_tone() -> None:
     for section in ("### 新功能", "### 算法改进", "### 问题修复", "### 界面", "### 改进", "### 修复", "### 已知限制"):
         assert section in changelog
     for item in (
+        "PR #111",
+        "#150",
+        "PR #151",
+        "#166",
         "#160",
         "#158",
         "#152",
@@ -347,6 +351,7 @@ def test_r4_user_docs_and_changelog_content_and_formal_tone() -> None:
         "Snap Layouts",
     ):
         assert item in changelog
+    assert "测试窗口卸载清理" not in changelog
 
     ug_zh = (REPO_ROOT / "docs" / "USER_GUIDE.md").read_text("utf-8")
     faq_zh = (REPO_ROOT / "docs" / "FAQ.md").read_text("utf-8")
