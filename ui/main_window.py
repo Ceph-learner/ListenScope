@@ -645,6 +645,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         mixer_engine: StemMixerEngine,
         ai_python_executable: str = "",
         midi_python_executable: str = "",
+        ffmpeg_executable: str = "",
         parent: QtWidgets.QWidget | None = None,
         appearance: Appearance = Appearance(),
     ) -> None:
@@ -666,6 +667,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
         self._ai_config = ai_config
         self._ai_python_executable = ai_python_executable
         self._midi_python_executable = midi_python_executable
+        self._ffmpeg_executable = str(ffmpeg_executable or "").strip()
         self._last_verified_ai_probe: Optional[dict[str, Any]] = None
         self._closing_handler = None
         self._last_capture_banner: Optional[str] = None
@@ -4058,6 +4060,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
             self._ai_config,
             ai_python_executable=self._ai_python_executable,
             midi_python_executable=self._midi_python_executable,
+            ffmpeg_executable=self._ffmpeg_executable,
             appearance=self.appearance,
             close_behavior=self.close_behavior,
             auto_check_updates=self.auto_check_updates,
@@ -4117,6 +4120,7 @@ class ListenScopeMainWindow(QtWidgets.QMainWindow):
                     self._ai_config = dlg.updated_ai_config
                     self._ai_python_executable = dlg.updated_ai_python
                     self._midi_python_executable = dlg.updated_midi_python
+                    self._ffmpeg_executable = dlg.updated_ffmpeg_executable
                     self._last_verified_ai_probe = dlg.verified_ai_probe
                     if dlg.verified_ai_probe is not None:
                         self.update_hardware_report(dlg.verified_report, auto_sync_gpu_chk=True)

@@ -29,6 +29,7 @@ class PersistedSettings:
     ai_config: AIConfig
     ai_python_executable: str = ""
     midi_python_executable: str = ""
+    ffmpeg_executable: str = ""
     metronome_bpm: float = 120.0
     metronome_beats_per_bar: int = 4
     metronome_volume: float = 0.70
@@ -198,6 +199,8 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
     ai_python = str(raw_py).strip() if isinstance(raw_py, str) else ""
     raw_midi_py = payload.get("midi_python_executable", "")
     midi_python = str(raw_midi_py).strip() if isinstance(raw_midi_py, str) else ""
+    raw_ffmpeg = payload.get("ffmpeg_executable", "")
+    ffmpeg_executable = str(raw_ffmpeg).strip() if isinstance(raw_ffmpeg, str) else ""
     practice = _clamp_practice_values(
         metronome_bpm=payload.get("metronome_bpm", 120.0),
         metronome_beats_per_bar=payload.get("metronome_beats_per_bar", 4),
@@ -273,6 +276,7 @@ def load_settings(path: Optional[Path | str] = None) -> PersistedSettings:
         ai_config=ai_cfg,
         ai_python_executable=ai_python,
         midi_python_executable=midi_python,
+        ffmpeg_executable=ffmpeg_executable,
         appearance=Appearance.from_mapping(payload.get("appearance")),
         progression_mode=_progression_mode(payload.get("progression_mode")),
         key_lock_enabled=key_lock_enabled,
@@ -337,6 +341,7 @@ def save_settings(settings: PersistedSettings, path: Optional[Path | str] = None
         "ai_config": asdict(settings.ai_config),
         "ai_python_executable": str(settings.ai_python_executable or "").strip(),
         "midi_python_executable": str(settings.midi_python_executable or "").strip(),
+        "ffmpeg_executable": str(getattr(settings, "ffmpeg_executable", "") or "").strip(),
         "appearance": asdict(settings.appearance),
         "progression_mode": _progression_mode(settings.progression_mode),
         "key_lock_enabled": bool(getattr(settings, "key_lock_enabled", False)),
