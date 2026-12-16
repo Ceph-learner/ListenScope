@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0-rc.3] - 2026-12-16
+
+### 问题修复
+- **AI 分轨前置 FFmpeg 检测、自定义路径配置与失败日志完善（PR #179）**：离线分轨、实验性近实时分轨及实时基准测试在主进程启动 Worker 前主动检查 `FFmpeg`，缺失时立即拒绝并提供可复制的安装与放置指引（系统 `PATH`、`<程序目录>\tools\ffmpeg\bin\` 或设置页指定路径）；在「设置 → AI 与 MIDI 环境」新增可选 **FFmpeg 路径**输入框（`settings.json` 保持 `schema_version = 2`），同步将未检测到 FFmpeg 时的状态文案改为如实说明「频谱等分析仍可使用，AI 分轨不可用」；Worker 捕获 `[WinError 2]` / `FileNotFoundError` 时回退为可读提示，主进程在 AI 任务或实时分轨失败时记录含 Worker `stderr` 尾部的 `WARNING` 日志。
+- **AI 模型缓存目录收敛与升级保留（PR #180）**：将 `audio-separator` 模型缓存从硬编码 `/tmp/audio-separator-models/` 收敛为程序数据目录 **`<程序目录>\models\`**（`default_ai_model_dir()`，不可写安装目录时回退至 `~/.listenscope/models/`，不随当前工作盘符飘移）；将 `models/` 纳入便携版升级保留清单与安装版卸载/升级保护目录，并在新目录缺失时以原子复制无损复用旧位置完整模型。
+- **首次下载模型进度提示与残留清理（PR #180）**：首次使用模型触发联网下载时，在混音台实时展示「`首次使用正在下载模型（约 N MB）`」与已下载大小/百分比进度，下载前清理同模型残留 `.partial` 文件并在断网/超时时给出明确中文与多语言重试提示。
+
+### 文档
+- 更新四语言 `README` 与中/英文 `FAQ`，明确 AI 分轨所需的 `FFmpeg` 安装与三种识别方式、首次分轨联网下载模型说明以及 `<程序目录>\models\` 缓存位置与升级保留策略。
+
 ## [1.2.0-rc.2] - 2026-12-13
 
 ### 问题修复

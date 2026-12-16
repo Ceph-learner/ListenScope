@@ -56,24 +56,24 @@ def _extract_run_blocks(workflow_text: str) -> list[str]:
 
 
 def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
-    """All version sources, HUD footer, issue template, and READMEs are aligned to 1.2.0-rc.2."""
+    """All version sources, HUD footer, issue template, and READMEs are aligned to 1.2.0-rc.3."""
     pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text("utf-8"))
-    assert pyproj["project"]["version"] == "1.2.0-rc.2"
+    assert pyproj["project"]["version"] == "1.2.0-rc.3"
 
     iss_txt = (REPO_ROOT / "scripts" / "installer.iss").read_text("utf-8")
-    assert '#define MyAppVersion "1.2.0-rc.2"' in iss_txt
-    assert '#define MyAppNumericVersion "1.2.0.2"' in iss_txt
+    assert '#define MyAppVersion "1.2.0-rc.3"' in iss_txt
+    assert '#define MyAppNumericVersion "1.2.0.3"' in iss_txt
     assert "VersionInfoVersion={#MyAppNumericVersion}" in iss_txt
     assert "AppId={{D92B6E14-9F1A-4D7E-A78A-3F6F49B8C201}" in iss_txt
     assert not re.search(r"(?<!\d\.)1\.0\.1\b", iss_txt)
 
     from core import version as ver_mod
 
-    assert ver_mod._FALLBACK_BASE_VERSION == "1.2.0-rc.2"
+    assert ver_mod._FALLBACK_BASE_VERSION == "1.2.0-rc.3"
     ver_mod.get_base_version.cache_clear()
     ver_mod.get_app_version_display.cache_clear()
-    assert ver_mod.get_base_version() == "1.2.0-rc.2"
-    assert ver_mod.get_app_version_display().startswith("1.2.0-rc.2")
+    assert ver_mod.get_base_version() == "1.2.0-rc.3"
+    assert ver_mod.get_app_version_display().startswith("1.2.0-rc.3")
 
     bug_yml = (REPO_ROOT / ".github" / "ISSUE_TEMPLATE" / "bug_report.yml").read_text("utf-8")
     assert "v1.1.0" in bug_yml
@@ -84,7 +84,7 @@ def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
 
     footer = AcidBarcodeFooter()
     try:
-        assert "v1.2.0-rc.2" in footer.status_lbl.text()
+        assert "v1.2.0-rc.3" in footer.status_lbl.text()
     finally:
         footer.close()
 
@@ -94,14 +94,14 @@ def test_r4_1_version_unified_to_1_1_0_rc1() -> None:
 
 
 def test_frozen_build_info_displays_exact_rc1_without_dev_or_sha(monkeypatch) -> None:
-    """Packaged _build_info must surface exact '1.2.0-rc.2' with zero '-dev' or '+sha'."""
+    """Packaged _build_info must surface exact '1.2.0-rc.3' with zero '-dev' or '+sha'."""
     import sys
     from types import ModuleType
     from core import version as ver_mod
 
     fake_bi = ModuleType("core._build_info")
-    fake_bi.BASE_VERSION = "1.2.0-rc.2"
-    fake_bi.BUILD_VERSION = "1.2.0-rc.2"
+    fake_bi.BASE_VERSION = "1.2.0-rc.3"
+    fake_bi.BUILD_VERSION = "1.2.0-rc.3"
     fake_bi.GIT_SHA = "deadbee"
 
     monkeypatch.delenv("LISTENSCOPE_BUILD_VERSION", raising=False)
@@ -112,7 +112,7 @@ def test_frozen_build_info_displays_exact_rc1_without_dev_or_sha(monkeypatch) ->
     ver_mod.get_app_version_display.cache_clear()
     try:
         disp = ver_mod.get_app_version_display()
-        assert disp == "1.2.0-rc.2"
+        assert disp == "1.2.0-rc.3"
         assert "-dev" not in disp and "+" not in disp
     finally:
         ver_mod.get_base_version.cache_clear()
@@ -224,7 +224,8 @@ def test_rc_semver_comparison_and_prerelease_opt_out(monkeypatch) -> None:
 
     assert is_newer_version("v1.2.0-rc.1", "1.1.1") is True
     assert is_newer_version("v1.2.0-rc.2", "1.2.0-rc.1") is True
-    assert is_newer_version("v1.2.0", "1.2.0-rc.1") is True
+    assert is_newer_version("v1.2.0-rc.3", "1.2.0-rc.2") is True
+    assert is_newer_version("v1.2.0", "1.2.0-rc.3") is True
     assert is_newer_version("v1.2.0-rc.1", "1.2.0") is False
 
 
@@ -305,15 +306,17 @@ def test_t5_social_preview_exists_dimensions_and_size() -> None:
 
 
 def test_r4_user_docs_and_changelog_content_and_formal_tone() -> None:
-    """CHANGELOG and USER_GUIDE/FAQ docs cover required v1.1.0, v1.1.1, v1.2.0-rc.1, and v1.2.0-rc.2 topics with formal tone."""
+    """CHANGELOG and USER_GUIDE/FAQ docs cover required v1.1.0, v1.1.1, v1.2.0-rc.1, v1.2.0-rc.2, and v1.2.0-rc.3 topics with formal tone."""
     changelog = (REPO_ROOT / "CHANGELOG.md").read_text("utf-8")
     assert "## [Unreleased]" in changelog
+    assert "## [1.2.0-rc.3] - 2026-12-16" in changelog
     assert "## [1.2.0-rc.2] - 2026-12-13" in changelog
     assert "## [1.2.0-rc.1] - 2026-12-13" in changelog
     assert "## [1.1.1] - 2026-12-01" in changelog
     assert "## [1.1.0] - 2026-11-30" in changelog
     assert "Pending Release" not in changelog
-    assert changelog.index("## [Unreleased]") < changelog.index("## [1.2.0-rc.2] - 2026-12-13")
+    assert changelog.index("## [Unreleased]") < changelog.index("## [1.2.0-rc.3] - 2026-12-16")
+    assert changelog.index("## [1.2.0-rc.3] - 2026-12-16") < changelog.index("## [1.2.0-rc.2] - 2026-12-13")
     assert changelog.index("## [1.2.0-rc.2] - 2026-12-13") < changelog.index("## [1.2.0-rc.1] - 2026-12-13")
     assert changelog.index("## [1.2.0-rc.1] - 2026-12-13") < changelog.index("## [1.1.1] - 2026-12-01")
     assert changelog.index("## [1.1.1] - 2026-12-01") < changelog.index("## [1.1.0] - 2026-11-30")
@@ -323,6 +326,10 @@ def test_r4_user_docs_and_changelog_content_and_formal_tone() -> None:
     for section in ("### 新功能", "### 算法改进", "### 问题修复", "### 界面", "### 改进", "### 修复", "### 已知限制"):
         assert section in changelog
     for item in (
+        "PR #179",
+        "PR #180",
+        "models\\",
+        "首次使用正在下载模型",
         "PR #176",
         "PR #177",
         "#175",
