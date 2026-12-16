@@ -56,6 +56,7 @@ PORTABLE_PRESERVED_PATHS: tuple[str, ...] = (
     "settings.json",
     "exports",
     "workspace_outputs",
+    "models",
     "runtime/ai",
     "m",
     ".venv-*",
@@ -64,14 +65,14 @@ PORTABLE_PRESERVED_PATHS: tuple[str, ...] = (
 )
 
 _PRESERVED_TOP_LEVEL_EXACT: frozenset[str] = frozenset(
-    {"settings.json", "exports", "workspace_outputs", "m", "logs"}
+    {"settings.json", "exports", "workspace_outputs", "models", "m", "logs"}
 )
 _PRESERVED_NESTED_EXACT: tuple[tuple[str, ...], ...] = (
     ("runtime", "ai"),
     ("tools", "ffmpeg"),
 )
 _NON_UNWRAP_TOP_DIRS: frozenset[str] = frozenset(
-    {"exports", "workspace_outputs", "runtime", "m", "tools", "logs", "_internal"}
+    {"exports", "workspace_outputs", "models", "runtime", "m", "tools", "logs", "_internal"}
 )
 _ERROR_ALREADY_EXISTS = 183
 _WIN_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -1219,7 +1220,7 @@ function Test-PreservedPortablePath([string]$RelPath) {{
     $parts = @(Get-NormalizedRelParts $RelPath)
     if ($parts.Count -eq 0) {{ return $false }}
     $p0 = $parts[0]
-    if ($p0 -in @('settings.json', 'exports', 'workspace_outputs', 'm', 'logs')) {{ return $true }}
+    if ($p0 -in @('settings.json', 'exports', 'workspace_outputs', 'models', 'm', 'logs')) {{ return $true }}
     if ($p0 -like '.venv-*') {{ return $true }}
     if ($parts.Count -ge 2) {{
         if (($parts[0] -eq 'runtime' -and $parts[1] -eq 'ai') -or ($parts[0] -eq 'tools' -and $parts[1] -eq 'ffmpeg')) {{

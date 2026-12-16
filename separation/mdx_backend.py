@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 import tempfile
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 import wave
 
 import numpy as np
@@ -16,6 +16,16 @@ from ai.resource_guard import cleanup_temp_outputs, is_oom_exception, release_to
 from core.config import AIConfig
 from core.models import OOMRecoveryAction
 from core.paths import format_ffmpeg_missing_message, is_missing_ffmpeg_error
+from .model_cache import (
+    ModelDownloadError,
+    cleanup_stale_partial_downloads,
+    format_model_download_error,
+    format_model_download_start,
+    install_download_progress_hook,
+    is_model_download_error,
+    resolve_model_cache_dir,
+    reuse_legacy_model_if_present,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -159,6 +169,7 @@ class MDXSeparatorBackend(SeparationBackend):
         ai_config: Optional[AIConfig] = None,
         output_dir: Optional[Path] = None,
         model_file_dir: Optional[Path] = None,
+        progress_cb: Optional[Callable[[str, Optional[float]], None]] = None,
     ) -> None:
         super().__init__(
             model_spec,
@@ -169,6 +180,7 @@ class MDXSeparatorBackend(SeparationBackend):
         )
         self.output_dir = Path(output_dir) if output_dir else Path(tempfile.gettempdir()) / "listenscope_ai"
         self.model_file_dir = model_file_dir
+        self._progress_cb = progress_cb
         self._separator: Any = None
         self._tmp_root: Optional[tempfile.TemporaryDirectory[str]] = None
 
@@ -221,11 +233,17 @@ class MDXSeparatorBackend(SeparationBackend):
         if self.model_spec.architecture == "MDX-ONNX":
             seg_size = max(128, min(seg_size, 512))
 
+        model_dir = resolve_model_cache_dir(self.model_file_dir)
+        cleanup_stale_partial_downloads(model_dir, self.model_spec.separator_filename)
+        reuse_legacy_model_if_present(model_dir, self.model_spec.separator_filename)
+        model_missing = not (model_dir / self.model_spec.separator_filename).is_file()
+
         kwargs: dict[str, Any] = {
             "output_dir": str(chunk_out_dir),
             "output_format": "WAV",
             "use_soundfile": True,
             "use_autocast": bool(self.use_gpu),
+            "model_file_dir": str(model_dir),
             "mdx_params": {
                 "hop_length": 1024,
                 "segment_size": seg_size,
@@ -234,8 +252,6 @@ class MDXSeparatorBackend(SeparationBackend):
                 "enable_denoise": False,
             },
         }
-        if self.model_file_dir is not None:
-            kwargs["model_file_dir"] = str(self.model_file_dir)
         if self.model_spec.architecture == "RoFormer":
             kwargs["mdxc_params"] = {
                 "segment_size": max(64, seg_size),
@@ -275,13 +291,32 @@ class MDXSeparatorBackend(SeparationBackend):
                 for k in extra_keys:
                     kwargs.pop(k, None)
                 separator = Separator(**kwargs)
+            install_download_progress_hook(
+                separator,
+                model_dir=model_dir,
+                model_filename=self.model_spec.separator_filename,
+                approx_size_mb=int(getattr(self.model_spec, "approx_size_mb", 70)),
+                progress_cb=self._progress_cb,
+            )
+            if model_missing and self._progress_cb is not None:
+                self._progress_cb(
+                    format_model_download_start(int(getattr(self.model_spec, "approx_size_mb", 70))),
+                    0.08,
+                )
             separator.load_model(model_filename=self.model_spec.separator_filename)
             self._separator = separator
             self._loaded = True
         except Exception as exc:
+            cleanup_stale_partial_downloads(model_dir, self.model_spec.separator_filename)
             self.unload_model()
             if is_missing_ffmpeg_error(exc, during_separator_init=True):
                 raise RuntimeError(format_ffmpeg_missing_message()) from exc
+            if isinstance(exc, ModelDownloadError):
+                raise
+            if model_missing and is_model_download_error(exc):
+                raise ModelDownloadError(
+                    format_model_download_error(self.model_spec.separator_filename, exc)
+                ) from exc
             if is_oom_exception(exc):
                 raise SeparationOOMError(
                     f"加载 {self.model_spec.display_name} 时发生 OOM: {exc}",

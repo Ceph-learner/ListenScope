@@ -27,7 +27,7 @@ from core.paths import (
     get_bundle_root,
     is_missing_ffmpeg_error,
     popen_external_python,
-    prepend_ffmpeg_path_env,
+    prepare_ai_worker_env,
     subprocess_no_window_kwargs,
 )
 from core.system_probe import (
@@ -211,7 +211,7 @@ def benchmark_live_model_isolated(
                 message=ff_or_msg,
             )
 
-    env = prepend_ffmpeg_path_env(os.environ.copy())
+    env = prepare_ai_worker_env(os.environ.copy())
 
     ai_cfg_payload = json.dumps(asdict(ai_config or AIConfig()))
     aud_cfg_payload = json.dumps(asdict(audio_config or AudioConfig()))

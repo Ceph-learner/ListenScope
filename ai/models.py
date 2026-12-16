@@ -19,6 +19,7 @@ class AIModelSpec:
     separator_filename: str
     min_vram_mb: float
     default_segment_sec: int
+    approx_size_mb: int = 70
     experimental_only: bool = False
     notes: str = ""
 
@@ -34,6 +35,7 @@ MODEL_REGISTRY: dict[str, AIModelSpec] = {
         separator_filename="UVR-MDX-NET-Inst_HQ_3.onnx",
         min_vram_mb=4096.0,
         default_segment_sec=256,
+        approx_size_mb=66,
         experimental_only=False,
         notes="第一优先级：轻量 2-stem MDX/ONNX，低显存占用、速度快，不借用 Demucs 4轨混合假两轨。",
     ),
@@ -47,6 +49,7 @@ MODEL_REGISTRY: dict[str, AIModelSpec] = {
         separator_filename="htdemucs.yaml",
         min_vram_mb=5632.0,
         default_segment_sec=6,
+        approx_size_mb=84,
         experimental_only=False,
         notes="第二优先级：4-stem 标准方案；实测默认 segment=6s，强制 jobs=1, shifts=1, segment<=10s, OOM 时自动降 segment。",
     ),
@@ -60,6 +63,7 @@ MODEL_REGISTRY: dict[str, AIModelSpec] = {
         separator_filename="UVR-MDX-NET-Voc_FT.onnx",
         min_vram_mb=4608.0,
         default_segment_sec=256,
+        approx_size_mb=67,
         experimental_only=False,
         notes="第三优先级：高质量人声分离，显存需求略高于默认低资源 MDX。",
     ),
@@ -73,6 +77,7 @@ MODEL_REGISTRY: dict[str, AIModelSpec] = {
         separator_filename="model_bs_roformer_ep_317_sdr_12.9755.ckpt",
         min_vram_mb=6656.0,
         default_segment_sec=8,
+        approx_size_mb=640,
         experimental_only=True,
         notes="第四优先级（默认关闭）：仅在 RTX 5060 Ti 8GB 实测峰值 VRAM/RAM 合格后才建议手动开启。",
     ),

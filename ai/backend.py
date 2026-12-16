@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from pathlib import Path
 import time
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 from scipy.signal import butter, sosfilt
@@ -136,6 +136,8 @@ def build_separation_backend(
     simulate_oom: bool = False,
     simulate_delay_sec: float = 0.0,
     output_dir: Optional[Path] = None,
+    model_file_dir: Optional[Path | str] = None,
+    progress_cb: Optional[Callable[[str, Optional[float]], None]] = None,
 ) -> SeparationBackend:
     if model_id not in MODEL_REGISTRY:
         raise ValueError(f"未知模型 ID: {model_id}")
@@ -167,6 +169,8 @@ def build_separation_backend(
             overlap=overlap,
             ai_config=cfg,
             output_dir=output_dir,
+            model_file_dir=Path(model_file_dir) if model_file_dir else None,
+            progress_cb=progress_cb,
         )
     if spec.architecture == "Demucs":
         from separation.demucs_backend import DemucsSeparatorBackend
@@ -178,6 +182,8 @@ def build_separation_backend(
             overlap=overlap,
             ai_config=cfg,
             output_dir=output_dir,
+            model_file_dir=Path(model_file_dir) if model_file_dir else None,
+            progress_cb=progress_cb,
         )
 
     from separation.mdx_backend import MDXSeparatorBackend
@@ -189,4 +195,6 @@ def build_separation_backend(
         overlap=overlap,
         ai_config=cfg,
         output_dir=output_dir,
+        model_file_dir=Path(model_file_dir) if model_file_dir else None,
+        progress_cb=progress_cb,
     )
