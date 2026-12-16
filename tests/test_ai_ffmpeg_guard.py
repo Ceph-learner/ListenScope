@@ -436,7 +436,7 @@ def test_settings_dialog_ffmpeg_input_and_honest_status_four_languages(
 
 
 def test_controller_persists_and_applies_ffmpeg_executable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolate_ai_python_discovery: Path
 ) -> None:
     from PySide6 import QtWidgets
     from main import ListenScopeController
@@ -463,7 +463,7 @@ def test_controller_persists_and_applies_ffmpeg_executable(
 
     ctrl = ListenScopeController(
         use_mock_ai_for_demo=True,
-        ai_python_executable=sys.executable,
+        ai_python_executable="",
         midi_python_executable="",
         work_dir=ws_dir,
         settings_path=settings_file,
@@ -478,7 +478,7 @@ def test_controller_persists_and_applies_ffmpeg_executable(
         ctrl._on_settings_applied(
             ctrl.resource_limits,
             ctrl.ai_config,
-            sys.executable,
+            "",
             ffmpeg_executable=str(ff_bin2),
         )
         assert ctrl._ffmpeg_executable == str(ff_bin2)
@@ -487,4 +487,5 @@ def test_controller_persists_and_applies_ffmpeg_executable(
     finally:
         ctrl.window.close()
         ctrl.shutdown()
+        del ctrl
         _app.processEvents()
