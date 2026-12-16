@@ -528,6 +528,44 @@ def default_export_dir() -> Path:
     return Path.home() / ".listenscope" / "exports"
 
 
+def default_ai_model_dir() -> Path:
+    """Return app-managed AI model cache directory independent of current working directory.
+
+    Priority:
+    1. ``LISTENSCOPE_MODELS_DIR`` environment override (inherited by external AI workers).
+    2. Sibling ``models`` directory next to ``sys.executable`` (frozen) or repo root (source),
+       matching beside-app storage conventions (``m/``, ``workspace_outputs/``).
+    3. User home fallback ``~/.listenscope/models`` when app dir is not writable.
+    """
+    env_dir = str(os.environ.get("LISTENSCOPE_MODELS_DIR", "") or "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser().resolve()
+
+    frozen = bool(getattr(sys, "frozen", False))
+    base_dir = Path(sys.executable).resolve().parent if frozen else get_bundle_root()
+    models_candidate = base_dir / "models"
+    if _is_writable_dir(base_dir) or (models_candidate.is_dir() and _is_writable_dir(models_candidate)):
+        return models_candidate.resolve()
+    return (Path.home() / ".listenscope" / "models").resolve()
+
+
+def prepare_ai_worker_env(
+    env: dict[str, str],
+    *,
+    configured_ffmpeg: Optional[str] = None,
+    model_dir: Optional[str | Path] = None,
+) -> dict[str, str]:
+    """Prepare FFmpeg PATH/override and app-managed AI model cache dir for worker subprocesses."""
+    out = prepend_ffmpeg_path_env(env, configured_ffmpeg)
+    target_models = (
+        str(Path(model_dir).expanduser().resolve())
+        if model_dir is not None and str(model_dir).strip()
+        else str(default_ai_model_dir())
+    )
+    out.setdefault("LISTENSCOPE_MODELS_DIR", target_models)
+    return out
+
+
 _FFMPEG_MISSING_ZH_FALLBACK = (
     "AI 分轨需要 FFmpeg，但当前未检测到。"
     "请安装 FFmpeg 并加入系统 PATH，将 ffmpeg.exe 放到 <程序目录>\\tools\\ffmpeg\\bin\\，"

@@ -53,6 +53,7 @@ def _seed_portable_app_dir(app_dir: Path) -> dict[Path, bytes]:
         Path("settings.json"): b'{"schema_version": 2, "custom": true}\n',
         Path("exports/track.mid"): b"ORIGINAL_MIDI_BYTES",
         Path("workspace_outputs/job/out.wav"): b"ORIGINAL_WAV_BYTES",
+        Path("models/UVR-MDX-NET-Inst_HQ_3.onnx"): b"ORIGINAL_MODEL_BYTES",
         Path("runtime/ai/python.exe"): b"ORIGINAL_AI_PY",
         Path("m/python.exe"): b"ORIGINAL_MIDI_PY",
         Path(".venv-core/pyvenv.cfg"): b"home = C:\\Python312\n",
@@ -92,7 +93,7 @@ def _create_portable_zip(
 
 
 def test_preserved_path_rules_and_parent_descendants() -> None:
-    assert len(PORTABLE_PRESERVED_PATHS) == 8
+    assert len(PORTABLE_PRESERVED_PATHS) == 9
 
     for p in (
         "settings.json",
@@ -100,6 +101,8 @@ def test_preserved_path_rules_and_parent_descendants() -> None:
         "exports",
         "Exports/song.mid",
         "workspace_outputs/job1/stem.wav",
+        "models",
+        "Models/UVR-MDX-NET-Inst_HQ_3.onnx",
         "runtime/ai",
         "Runtime/AI/python.exe",
         "m",
@@ -141,7 +144,7 @@ def test_preserved_path_rules_and_parent_descendants() -> None:
 
 
 @pytest.mark.parametrize("wrap_prefix", ["", "ListenScopeCore/"])
-def test_portable_upgrade_preserves_all_8_paths_and_replaces_app(tmp_path: Path, wrap_prefix: str) -> None:
+def test_portable_upgrade_preserves_all_9_paths_and_replaces_app(tmp_path: Path, wrap_prefix: str) -> None:
     app_dir = tmp_path / "app"
     preserved = _seed_portable_app_dir(app_dir)
 
@@ -156,6 +159,7 @@ def test_portable_upgrade_preserves_all_8_paths_and_replaces_app(tmp_path: Path,
         "exports/track.mid": b"CLOBBER_MIDI",
         "exports/injected.mid": b"SHOULD_NOT_EXIST",
         "workspace_outputs/job/out.wav": b"CLOBBER_WAV",
+        "models/UVR-MDX-NET-Inst_HQ_3.onnx": b"CLOBBER_MODEL",
         "runtime/ai/python.exe": b"CLOBBER_AI_PY",
         "m/python.exe": b"CLOBBER_MIDI_PY",
         ".venv-core/pyvenv.cfg": b"CLOBBER_VENV_CORE",

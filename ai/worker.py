@@ -251,6 +251,13 @@ def execute_worker_job(
             return _build_abort_result(AIJobState.CANCELLED, error="任务在准备阶段被取消")
 
         _emit(AIJobState.LOADING_MODEL, 0.08, f"按需加载单模型: {model_spec.display_name}...")
+
+        def _on_model_progress(msg: str, frac: Optional[float]) -> None:
+            if is_cancelled():
+                raise InterruptedError("任务在加载模型阶段被取消")
+            eff = 0.08 if frac is None else max(0.08, min(0.119, float(frac)))
+            _emit(AIJobState.LOADING_MODEL, eff, msg)
+
         backend = build_separation_backend(
             request.model_id,
             use_gpu=request.use_gpu,
@@ -261,6 +268,7 @@ def execute_worker_job(
             simulate_oom=request.simulate_oom,
             simulate_delay_sec=request.simulate_delay_sec,
             output_dir=staging_dir,
+            progress_cb=_on_model_progress,
         )
 
         # Allow cancellation to be tested reliably during LoadingModel when delay is active

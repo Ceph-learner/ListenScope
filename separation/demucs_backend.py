@@ -6,7 +6,7 @@ import logging
 from math import gcd
 from pathlib import Path
 import tempfile
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 import numpy as np
 from scipy.signal import resample_poly
@@ -17,6 +17,16 @@ from ai.resource_guard import cleanup_temp_outputs, is_oom_exception, release_to
 from core.config import AIConfig
 from core.models import OOMRecoveryAction
 from core.paths import format_ffmpeg_missing_message, is_missing_ffmpeg_error
+from .model_cache import (
+    ModelDownloadError,
+    cleanup_stale_partial_downloads,
+    format_model_download_error,
+    format_model_download_start,
+    install_download_progress_hook,
+    is_model_download_error,
+    resolve_model_cache_dir,
+    reuse_legacy_model_if_present,
+)
 
 from .mdx_backend import SeparationOOMError, _read_wav_f32, _write_pcm16_wav
 
@@ -44,6 +54,8 @@ class DemucsSeparatorBackend(SeparationBackend):
         overlap: float = 0.25,
         ai_config: Optional[AIConfig] = None,
         output_dir: Optional[Path] = None,
+        model_file_dir: Optional[Path] = None,
+        progress_cb: Optional[Callable[[str, Optional[float]], None]] = None,
     ) -> None:
         cfg = ai_config or AIConfig()
         raw_segment = cfg.demucs_default_segment_sec if segment_seconds is None else segment_seconds
@@ -56,6 +68,8 @@ class DemucsSeparatorBackend(SeparationBackend):
             ai_config=cfg,
         )
         self.output_dir = Path(output_dir) if output_dir else Path(tempfile.gettempdir()) / "listenscope_ai"
+        self.model_file_dir = model_file_dir
+        self._progress_cb = progress_cb
         self._mode: str = "none"  # "demucs" or "audio_separator"
         self._model: Any = None
         self._torch: Any = None
@@ -99,7 +113,22 @@ class DemucsSeparatorBackend(SeparationBackend):
             if self.use_gpu and not torch.cuda.is_available():
                 raise RuntimeError("请求 GPU HTDemucs 分轨，但当前 torch.cuda.is_available() 为 False。")
 
+            model_dir = resolve_model_cache_dir(self.model_file_dir)
+            torch_hub_dir = model_dir / "torch_hub"
+            torch_hub_dir.mkdir(parents=True, exist_ok=True)
+            hub_mod = getattr(torch, "hub", None)
+            set_hub_dir = getattr(hub_mod, "set_dir", None)
+            if callable(set_hub_dir):
+                set_hub_dir(str(torch_hub_dir))
+
             model_name = self.model_spec.separator_filename.replace(".yaml", "")
+            ckpt_dir = torch_hub_dir / "checkpoints"
+            cached_ckpts = list(ckpt_dir.glob("*.th")) if ckpt_dir.is_dir() else []
+            if not cached_ckpts and self._progress_cb is not None:
+                self._progress_cb(
+                    format_model_download_start(int(getattr(self.model_spec, "approx_size_mb", 84))),
+                    0.08,
+                )
             model = get_model(model_name)
             device = "cuda" if self.use_gpu else "cpu"
             model.to(device)
@@ -140,11 +169,17 @@ class DemucsSeparatorBackend(SeparationBackend):
         chunk_out_dir.mkdir(parents=True, exist_ok=True)
         import inspect
 
+        model_dir = resolve_model_cache_dir(self.model_file_dir)
+        cleanup_stale_partial_downloads(model_dir, self.model_spec.separator_filename)
+        reuse_legacy_model_if_present(model_dir, self.model_spec.separator_filename)
+        model_missing = not (model_dir / self.model_spec.separator_filename).is_file()
+
         sep_kwargs: dict[str, Any] = {
             "output_dir": str(chunk_out_dir),
             "output_format": "WAV",
             "use_soundfile": True,
             "use_autocast": bool(self.use_gpu),
+            "model_file_dir": str(model_dir),
             "demucs_params": {
                 "segment_size": int(self.segment_seconds),
                 "shifts": int(self.ai_config.demucs_shifts),  # Strict shifts=1
@@ -179,11 +214,30 @@ class DemucsSeparatorBackend(SeparationBackend):
                 for k in extra_keys:
                     sep_kwargs.pop(k, None)
                 self._separator = Separator(**sep_kwargs)
+            install_download_progress_hook(
+                self._separator,
+                model_dir=model_dir,
+                model_filename=self.model_spec.separator_filename,
+                approx_size_mb=int(getattr(self.model_spec, "approx_size_mb", 84)),
+                progress_cb=self._progress_cb,
+            )
+            if model_missing and self._progress_cb is not None:
+                self._progress_cb(
+                    format_model_download_start(int(getattr(self.model_spec, "approx_size_mb", 84))),
+                    0.08,
+                )
             self._separator.load_model(model_filename=self.model_spec.separator_filename)
         except Exception as exc:
+            cleanup_stale_partial_downloads(model_dir, self.model_spec.separator_filename)
             self.unload_model()
             if is_missing_ffmpeg_error(exc, during_separator_init=True):
                 raise RuntimeError(format_ffmpeg_missing_message()) from exc
+            if isinstance(exc, ModelDownloadError):
+                raise
+            if model_missing and is_model_download_error(exc):
+                raise ModelDownloadError(
+                    format_model_download_error(self.model_spec.separator_filename, exc)
+                ) from exc
             raise
         self._mode = "audio_separator"
         self._loaded = True

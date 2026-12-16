@@ -1573,6 +1573,38 @@ P2I_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
             "ja": r"FFmpeg 準備完了: \1 (解析・AI ステム分離ともに利用可能)",
         },
     ),
+    (
+        _re.compile(r"^首次使用正在下载模型（约\s*(\d+)\s*MB）：([0-9.]+)\s*/\s*([0-9.]+)\s*MB\s*\((\d+)%\)$"),
+        {
+            "en": r"Downloading AI model on first use (~ \1 MB): \2 / \3 MB (\4%)",
+            "ko": r"첫 사용 모델 다운로드 중(약 \1 MB): \2 / \3 MB (\4%)",
+            "ja": r"初回使用のためモデルをダウンロード中（約 \1 MB）: \2 / \3 MB (\4%)",
+        },
+    ),
+    (
+        _re.compile(r"^首次使用正在下载模型（约\s*(\d+)\s*MB）：已下载\s*([0-9.]+)\s*MB$"),
+        {
+            "en": r"Downloading AI model on first use (~ \1 MB): \2 MB downloaded",
+            "ko": r"첫 사용 모델 다운로드 중(약 \1 MB): \2 MB 다운로드됨",
+            "ja": r"初回使用のためモデルをダウンロード中（約 \1 MB）: \2 MB 完了",
+        },
+    ),
+    (
+        _re.compile(r"^首次使用正在下载模型（约\s*(\d+)\s*MB）\.\.\.$"),
+        {
+            "en": r"Downloading AI model on first use (~ \1 MB)...",
+            "ko": r"첫 사용 모델 다운로드 중(약 \1 MB)...",
+            "ja": r"初回使用のためモデルをダウンロード中（約 \1 MB）...",
+        },
+    ),
+    (
+        _re.compile(r"^首次下载 AI 模型失败（(.+?)）：(.+?)。请检查网络连接后重试。$"),
+        {
+            "en": r"First-time AI model download failed (\1): \2. Check your network connection and retry.",
+            "ko": r"첫 AI 모델 다운로드 실패(\1): \2. 네트워크 연결을 확인한 후 다시 시도하세요.",
+            "ja": r"初回 AI モデルのダウンロードに失敗しました（\1）: \2。ネットワーク接続を確認して再試行してください。",
+        },
+    ),
 )
 
 P2G_PHRASE_MAP.update(P2H_PHRASE_MAP)

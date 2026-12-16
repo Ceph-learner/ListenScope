@@ -32,7 +32,7 @@ from core.paths import (
     check_ffmpeg_for_ai_separation,
     get_bundle_root,
     popen_external_python,
-    prepend_ffmpeg_path_env,
+    prepare_ai_worker_env,
     subprocess_no_window_kwargs,
 )
 from core.pcm_transport import release_all
@@ -377,7 +377,7 @@ class AIJobManager:
             req_path.write_text(json.dumps(req_dict, ensure_ascii=False), encoding="utf-8")
             cfg_path.write_text(json.dumps(cfg_dict, ensure_ascii=False), encoding="utf-8")
 
-            env = prepend_ffmpeg_path_env(os.environ.copy())
+            env = prepare_ai_worker_env(os.environ.copy())
             if self.ai_config.offload_gui_to_igpu:
                 env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
                 env.setdefault("CUDA_VISIBLE_DEVICES", "0")

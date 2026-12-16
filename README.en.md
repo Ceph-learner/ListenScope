@@ -35,10 +35,12 @@ No command line required:
 2. **Launch**: Run `ListenScope.exe`. Live spectrum, chord / key / BPM detection, the 120-second A/B loop, and the metronome **work out of the box — no dedicated GPU required**.
 3. **Set up AI stems & MIDI (optional)**: Open **Settings → AI & MIDI**.
    - If PyTorch / Conda is already installed, click **Scan Local PyTorch** to detect it;
-   - Otherwise, click **One-Click Setup AI + MIDI** to deploy isolated runtimes, then restart when prompted.
+   - Otherwise, click **One-Click Setup AI + MIDI** to deploy isolated runtimes, then restart when prompted;
+   - **Install FFmpeg (AI separation only)**: FFmpeg is not bundled with the installer. Install it to system `PATH` (e.g., `winget install Gyan.FFmpeg`), copy `ffmpeg.exe` into `<app dir>\tools\ffmpeg\bin\`, or set the path under **Settings → AI & MIDI → FFmpeg Path**;
+   - **First-time model download**: Running an AI separation model for the first time requires internet access to download its weights (~66 MB for the default 2-stem model). Downloaded models are cached in `<app dir>\models\` for offline reuse.
 4. **Start capturing**: Choose the app that is playing music from the source drop-down in the top bar and click **Start Capture**.
 
-> Settings (`settings.json`), workspace cache, and exported WAV / MIDI files are stored **next to the application** by default; nothing extra is written to the `C:\` drive.
+> Settings (`settings.json`), cached AI models (`models\`), workspace cache, and exported WAV / MIDI files are stored **next to the application** by default without cluttering `C:\`, and downloaded models are preserved across upgrades.
 
 <p align="center">
   <img src="docs/images/settings_ai.png" alt="One-click AI & MIDI setup in Settings" width="720" />
@@ -100,7 +102,9 @@ See the [User Guide](docs/USER_GUIDE.en.md) for detailed instructions and typica
 
 ## FAQ
 
-- **Does it work without an NVIDIA GPU?** Yes. Everything except AI stem separation runs on the CPU.
+- **Does it work without an NVIDIA GPU?** Yes. Everything except AI stem separation runs on the CPU (spectrum, chord detection, A/B looping, and WAV analysis do not require FFmpeg).
+- **AI separation reports missing FFmpeg?** AI stem separation requires FFmpeg (not bundled with the installer). Add FFmpeg to system `PATH`, place `ffmpeg.exe` in `<app dir>\tools\ffmpeg\bin\`, or select it in **Settings → AI & MIDI → FFmpeg Path**.
+- **Why does the first AI separation need internet access?** The selected model weights (~66 MB for the default 2-stem model) are downloaded on first use and cached in `<app dir>\models\` so subsequent runs work offline.
 - **No audio captured?** Make sure you selected the app that is actually playing sound, or switch to system loopback.
 - **Still running after closing the window?** It may be minimized to the system tray — right-click the tray icon and choose **Exit**.
 - **Online Updates:** You can check for updates in **Settings** (automatic checks run at most once every 24 hours by default and can be disabled). Update checks only read public release metadata from GitHub and never upload any data; downloaded packages are automatically verified against `SHA256SUMS.txt` from the release. Release builds are not code-signed yet, so Windows SmartScreen may appear on first launch — click **More info → Run anyway**. You can also download a new release manually (for the portable build, keep `settings.json` and the `exports\` folder).
