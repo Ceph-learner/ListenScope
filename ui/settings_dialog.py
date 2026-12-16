@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import os
 from pathlib import Path
 import re
@@ -172,6 +173,7 @@ class SettingsDialog(QtWidgets.QDialog):
         *,
         ai_python_executable: str = "",
         midi_python_executable: str = "",
+        ffmpeg_executable: str = "",
         appearance: Appearance = Appearance(),
         close_behavior: str = "ask",
         auto_check_updates: bool = True,
@@ -203,6 +205,7 @@ class SettingsDialog(QtWidgets.QDialog):
         self._updated_ai_config: Optional[AIConfig] = None
         self._updated_ai_python: str = ai_python_executable
         self._updated_midi_python: str = midi_python_executable
+        self._updated_ffmpeg_executable: str = str(ffmpeg_executable or "").strip()
         self._updated_appearance: Appearance = appearance
         self._updated_close_behavior: str = str(close_behavior or "ask").strip().lower()
         if self._updated_close_behavior not in ("ask", "tray", "quit"):
@@ -818,6 +821,7 @@ class SettingsDialog(QtWidgets.QDialog):
             env_layout,
             ai_python_executable=ai_python_executable,
             midi_python_executable=midi_python_executable,
+            ffmpeg_executable=self._updated_ffmpeg_executable,
         )
         env_layout.addStretch(1)
 
@@ -1094,15 +1098,17 @@ class SettingsDialog(QtWidgets.QDialog):
         *,
         ai_python_executable: str,
         midi_python_executable: str,
+        ffmpeg_executable: str = "",
     ) -> None:
         bootstrap_group = QtWidgets.QGroupBox(tr_key("settings.turnkey_bootstrap_local_pytorch_scanner_one-click_se"))
         bootstrap_layout = QtWidgets.QVBoxLayout(bootstrap_group)
         bootstrap_layout.setSpacing(6)
-        ff_path = find_ffmpeg_executable()
+        ff_path = find_ffmpeg_executable(ffmpeg_executable)
         ff_note = tr_key("settings.ffmpeg_ready") if ff_path else tr_key("settings.ffmpeg_not_found_wav_still_supported")
         bootstrap_intro = QtWidgets.QLabel(
             tr_key('settings.6de803', v0=ff_note)
         )
+        self._bootstrap_intro_lbl = bootstrap_intro
         bootstrap_intro.setObjectName("mutedCaption")
         bootstrap_intro.setWordWrap(True)
         bootstrap_layout.addWidget(bootstrap_intro)
@@ -1299,6 +1305,55 @@ class SettingsDialog(QtWidgets.QDialog):
             section.addRow(controls)
             section.addRow(feedback)
             env_layout.addWidget(group)
+
+        ff_group = QtWidgets.QGroupBox("")
+        bind_tr(ff_group, "settings.ffmpeg_runtime_group", setter="setTitle")
+        ff_section = QtWidgets.QFormLayout(ff_group)
+        ff_section.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapLongRows)
+        ff_section.setHorizontalSpacing(14)
+        ff_section.setVerticalSpacing(10)
+        ff_label = QtWidgets.QLabel("")
+        bind_tr(ff_label, "settings.ffmpeg_path_label", setter="setText")
+        ff_row = QtWidgets.QVBoxLayout()
+        self.ffmpeg_path_edit = QtWidgets.QLineEdit(ffmpeg_executable)
+        self.ffmpeg_path_edit.setAccessibleName("FFmpeg")
+        self.ffmpeg_path_edit.setPlaceholderText("")
+        bind_tr(self.ffmpeg_path_edit, "settings.ffmpeg_path_placeholder", setter="setPlaceholderText")
+        self.ffmpeg_path_edit.textChanged.connect(lambda *_: self._refresh_ffmpeg_status_label())
+        self.browse_ffmpeg_btn = QtWidgets.QPushButton("")
+        bind_tr(self.browse_ffmpeg_btn, "settings.browse", setter="setText")
+        self.browse_ffmpeg_btn.setAutoDefault(False)
+        self.browse_ffmpeg_btn.clicked.connect(self._browse_ffmpeg_executable)
+        ff_btn_row = QtWidgets.QHBoxLayout()
+        ff_btn_row.addStretch(1)
+        ff_btn_row.addWidget(self.browse_ffmpeg_btn)
+        ff_row.addWidget(self.ffmpeg_path_edit)
+        ff_row.addLayout(ff_btn_row)
+        self.ffmpeg_status_lbl = QtWidgets.QLabel("")
+        self.ffmpeg_status_lbl.setWordWrap(True)
+        self.ffmpeg_status_lbl.setObjectName("bannerNotice")
+        self.ffmpeg_status_lbl.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._refresh_ffmpeg_status_label()
+        ff_section.addRow(ff_label)
+        ff_section.addRow(ff_row)
+        ff_section.addRow(self.ffmpeg_status_lbl)
+        env_layout.addWidget(ff_group)
+
+    def _refresh_ffmpeg_status_label(self) -> None:
+        if not hasattr(self, "ffmpeg_status_lbl"):
+            return
+        entered = self.ffmpeg_path_edit.text().strip() if hasattr(self, "ffmpeg_path_edit") else ""
+        ff_path = find_ffmpeg_executable(entered)
+        if ff_path:
+            set_widget_tone(self.ffmpeg_status_lbl, "ok")
+            bind_tr(self.ffmpeg_status_lbl, "settings.ffmpeg_status_ready_path", v0=ff_path)
+            ff_note = tr_key("settings.ffmpeg_ready")
+        else:
+            set_widget_tone(self.ffmpeg_status_lbl, "warn")
+            bind_tr(self.ffmpeg_status_lbl, "settings.ffmpeg_not_found_wav_still_supported")
+            ff_note = tr_key("settings.ffmpeg_not_found_wav_still_supported")
+        if hasattr(self, "_bootstrap_intro_lbl"):
+            self._bootstrap_intro_lbl.setText(tr_key("settings.6de803", v0=ff_note))
 
     @staticmethod
     def _environment_actions(browse: QtWidgets.QPushButton, verify: QtWidgets.QPushButton) -> QtWidgets.QHBoxLayout:
@@ -1729,15 +1784,35 @@ class SettingsDialog(QtWidgets.QDialog):
         if selected:
             self.midi_python_edit.setText(selected)
 
+    def _browse_ffmpeg_executable(self) -> None:
+        cur = self.ffmpeg_path_edit.text().strip()
+        start_dir = str(Path(cur).parent) if cur else str(get_app_root())
+        selected, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self,
+            tr_key("settings.ffmpeg_browse_title"),
+            start_dir,
+            "FFmpeg (ffmpeg.exe ffmpeg);;All Files (*)",
+        )
+        if selected:
+            self.ffmpeg_path_edit.setText(selected)
+
     def _verify_ai_environment(self) -> None:
         target_py = self.ai_python_edit.text().strip()
+        target_ff = self.ffmpeg_path_edit.text().strip() if hasattr(self, "ffmpeg_path_edit") else ""
         self.verify_ai_env_btn.setEnabled(False)
         set_widget_tone(self.ai_probe_result_lbl, "info")
         self.ai_probe_result_lbl.setText("")
         bind_tr(self.ai_probe_result_lbl, "settings.busy_probing_ai_python_environment_cuda_sm_120_onnx_", setter="setText")
 
         def _worker() -> None:
-            res = probe_external_ai_environment(target_py)
+            try:
+                params = inspect.signature(probe_external_ai_environment).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if "ffmpeg_executable" in params:
+                res = probe_external_ai_environment(target_py, ffmpeg_executable=target_ff)
+            else:
+                res = probe_external_ai_environment(target_py)
             if not self._dialog_closed:
                 try:
                     self._probe_finished.emit(res)
@@ -1932,6 +2007,7 @@ class SettingsDialog(QtWidgets.QDialog):
             entered_py = self.ai_python_edit.text().strip()
             self._updated_ai_python = entered_py
             self._updated_midi_python = self.midi_python_edit.text().strip()
+            self._updated_ffmpeg_executable = self.ffmpeg_path_edit.text().strip() if hasattr(self, "ffmpeg_path_edit") else ""
             self._updated_appearance = replace(
                 self._appearance,
                 language=str(self.language_combo.currentData() or "zh"),
@@ -2002,6 +2078,10 @@ class SettingsDialog(QtWidgets.QDialog):
     @property
     def updated_midi_python(self) -> str:
         return self._updated_midi_python
+
+    @property
+    def updated_ffmpeg_executable(self) -> str:
+        return self._updated_ffmpeg_executable
 
     @property
     def updated_appearance(self) -> Appearance:

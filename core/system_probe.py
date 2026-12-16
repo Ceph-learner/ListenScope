@@ -511,6 +511,7 @@ def generate_system_report_markdown(
 def probe_external_ai_environment(
     python_executable: str,
     *,
+    ffmpeg_executable: Optional[str] = None,
     timeout_sec: float = 20.0,
 ) -> dict[str, Any]:
     """Safely inspect an isolated AI worker Python interpreter via subprocess JSON probe."""
@@ -532,7 +533,7 @@ def probe_external_ai_environment(
         }
 
     bundle_root = get_bundle_root()
-    env = prepend_ffmpeg_path_env(os.environ.copy())
+    env = prepend_ffmpeg_path_env(os.environ.copy(), ffmpeg_executable)
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{bundle_root}{os.pathsep}{existing_pp}" if existing_pp else str(bundle_root)
     cmd = [str(exe_path), "-m", "scripts.check_env", "--json", "--check-ai-packages", "--no-write"]

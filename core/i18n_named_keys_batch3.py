@@ -2,6 +2,12 @@
 from __future__ import annotations
 
 NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
+    'ai.ffmpeg_missing_banner': {
+        'zh': 'AI 分轨需要 FFmpeg，但当前未检测到。请安装 FFmpeg 并加入系统 PATH，将 ffmpeg.exe 放到 <程序目录>\\tools\\ffmpeg\\bin\\，或在「设置 -> AI 与 MIDI 环境」中手动指定 FFmpeg 路径。',
+        'en': 'AI stem separation requires FFmpeg, which was not found. Install FFmpeg and add it to system PATH, place ffmpeg.exe in <app dir>\\tools\\ffmpeg\\bin\\, or configure the FFmpeg path in Settings -> AI & MIDI Environment.',
+        'ko': 'AI 스템 분리에 FFmpeg가 필요하지만 찾을 수 없습니다. FFmpeg를 설치해 시스템 PATH에 추가하거나 <프로그램 폴더>\\tools\\ffmpeg\\bin\\에 ffmpeg.exe를 두거나 설정 -> AI 및 MIDI 환경에서 FFmpeg 경로를 지정해 주세요.',
+        'ja': 'AI ステム分離には FFmpeg が必要ですが見つかりません。FFmpeg をインストールしてシステム PATH に追加するか、<アプリフォルダ>\\tools\\ffmpeg\\bin\\ に ffmpeg.exe を配置、または「設定 -> AI・MIDI 環境」でパスを指定してください。',
+    },
     'settings.not_installed': {'zh': '未安装', 'en': 'not installed', 'ko': '미설치', 'ja': '未インストール'},
     'main.0b5126': {'zh': '分块估计延迟: {v0} ms', 'en': 'Chunk latency est.: {v0} ms', 'ko': '청크 지연 추정: {v0} ms', 'ja': 'チャンク遅延推定: {v0} ms'},
     'main.120s_history_buffer_a_b_loop_46mb': {'zh': '120秒历史缓冲与 A/B 片段 (~46MB)', 'en': '120s History Buffer & A/B Loop (~46MB)', 'ko': '120초 히스토리 버퍼 · A/B 구간 (~46MB)', 'ja': '120秒履歴バッファ・A/B 区間 (~46MB)'},
@@ -368,8 +374,13 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
     'settings.f932af': {'zh': '系统设置总览', 'en': 'System Settings Overview', 'ko': '시스템 설정 개요', 'ja': 'システム設定の概要'},
     'settings.fa3896': {'zh': '• NVIDIA 独显 (cuda:0) 专职重负载 4-Stem HTDemucs 与 MIDI 扒谱。\n• AMD/Intel 核显通过 onnxruntime-directml (DmlExecutionProvider) 接管轻量 2-Stem MDX-Net ONNX 与准实时人声分离，独显满载或运行游戏时仍可在核显后台完成二轨分离。\n• 若环境未安装 onnxruntime-directml，会自动安全回退至 CUDA / CPU，不会报错崩溃。', 'en': '• NVIDIA dGPU (cuda:0) stays dedicated to heavy 4-Stem HTDemucs and MIDI transcription.\n• AMD/Intel iGPU handles lightweight 2-Stem MDX-Net ONNX & live split via onnxruntime-directml (DmlExecutionProvider), keeping 2-Stem splitting responsive even while the dGPU is busy gaming.\n• Falls back safely to CUDA/CPU if onnxruntime-directml is not installed.', 'ko': '• NVIDIA 외장 GPU(cuda:0)는 고부하 4-Stem HTDemucs 및 MIDI 채보를 전담합니다.\n• AMD/Intel 내장 GPU는 onnxruntime-directml(DmlExecutionProvider)로 경량 2-Stem MDX-Net ONNX 분리를 맡아 외장 GPU가 바쁠 때도 백그라운드 분리가 가능합니다.\n• 미설치 시 자동으로 CUDA/CPU로 안전하게 폴백합니다.', 'ja': '• NVIDIA dGPU (cuda:0) は高負荷な 4-Stem HTDemucs と MIDI 転写に専念します。\n• AMD/Intel 内蔵GPUは onnxruntime-directml (DmlExecutionProvider) で軽量 2-Stem MDX-Net ONNX を処理し、dGPU使用中でも2ステム分離が可能です。\n• 未導入時は自動でCUDA/CPUへ安全にフォールバックします。'},
     'settings.faeb2e': {'zh': '尚未检测到可用的 PyTorch GPU 环境', 'en': 'No usable PyTorch GPU environment detected yet', 'ko': '아직 사용 가능한 PyTorch GPU 환경이 없습니다', 'ja': '利用可能な PyTorch GPU 環境はまだ検出されていません'},
-    'settings.ffmpeg_not_found_wav_still_supported': {'zh': 'FFmpeg 未发现 (WAV 可直接分析)', 'en': 'FFmpeg not found (WAV still supported)', 'ko': 'FFmpeg 없음 (WAV 직접 분석 가능)', 'ja': 'FFmpeg 未検出 (WAV は直接解析可能)'},
+    'settings.ffmpeg_browse_title': {'zh': '选择 ffmpeg 可执行文件', 'en': 'Select ffmpeg executable', 'ko': 'ffmpeg 실행 파일 선택', 'ja': 'ffmpeg 実行ファイルを選択'},
+    'settings.ffmpeg_not_found_wav_still_supported': {'zh': 'FFmpeg 未发现（频谱等分析仍可使用，AI 分轨不可用）', 'en': 'FFmpeg not found (spectrum & analysis still work; AI stem separation unavailable)', 'ko': 'FFmpeg 없음 (스펙트럼 등 분석은 사용 가능, AI 스템 분리 불가)', 'ja': 'FFmpeg 未検出（スペクトル等の解析は利用可能・AI ステム分離は不可）'},
+    'settings.ffmpeg_path_label': {'zh': 'FFmpeg 路径（可选）', 'en': 'FFmpeg Path (Optional)', 'ko': 'FFmpeg 경로 (선택)', 'ja': 'FFmpeg パス (任意)'},
+    'settings.ffmpeg_path_placeholder': {'zh': '留空自动检测系统 PATH 与 <程序目录>\\tools\\ffmpeg\\bin\\', 'en': 'Leave blank to auto-detect system PATH and <app dir>\\tools\\ffmpeg\\bin\\', 'ko': '비워 두면 시스템 PATH 및 <프로그램 폴더>\\tools\\ffmpeg\\bin\\ 자동 감지', 'ja': '空欄でシステム PATH と <アプリフォルダ>\\tools\\ffmpeg\\bin\\ を自動検出'},
     'settings.ffmpeg_ready': {'zh': 'FFmpeg 已就绪', 'en': 'FFmpeg Ready', 'ko': 'FFmpeg 준비됨', 'ja': 'FFmpeg 準備完了'},
+    'settings.ffmpeg_runtime_group': {'zh': 'FFmpeg 路径（AI 分轨编解码前置依赖）', 'en': 'FFmpeg Path (Required for AI Stem Separation)', 'ko': 'FFmpeg 경로 (AI 스템 분리 필수 도구)', 'ja': 'FFmpeg パス (AI ステム分離の前提ツール)'},
+    'settings.ffmpeg_status_ready_path': {'zh': 'FFmpeg 已就绪: {v0}（频谱等分析与 AI 分轨均可使用）', 'en': 'FFmpeg Ready: {v0} (analysis and AI stem separation enabled)', 'ko': 'FFmpeg 준비됨: {v0} (분석 및 AI 스템 분리 사용 가능)', 'ja': 'FFmpeg 準備完了: {v0} (解析・AI ステム分離ともに利用可能)'},
     'settings.finish_tray': {'zh': '质感与托盘:', 'en': 'Finish & Tray:', 'ko': '질감 및 트레이:', 'ja': '質感とトレイ:'},
     'settings.focus_hover_animations': {'zh': '交互聚焦动画', 'en': 'Focus Animations', 'ko': '포커스 애니메이션', 'ja': 'フォーカスアニメーション'},
     'settings.font_size': {'zh': '字体与字号', 'en': 'Font & Size', 'ko': '글꼴 및 크기', 'ja': 'フォントとサイズ'},
@@ -398,7 +409,7 @@ NAMED_TR_KEYS_BATCH3: dict[str, dict[str, str]] = {
     'settings.minimize_to_tray_on_close': {'zh': '点击右上角 × 时最小化到系统托盘', 'en': 'Minimize to tray on close (×)', 'ko': '닫기(×) 클릭 시 시스템 트레이로 최소화', 'ja': '×ボタン押下時にシステムトレイへ最小化'},
     'settings.minimum_free_vram_required_before_starting_2-stem_md': {'zh': '启动 2 轨 (人声 + 伴奏 MDX ONNX) 前要求的最低空闲显存（默认 2560 MB）。', 'en': 'Minimum free VRAM required before starting 2-stem MDX ONNX (default 2560 MB).', 'ko': '2-Stem(MDX ONNX) 시작 전 필요한 최소 여유 VRAM(기본 2560 MB).', 'ja': '2-Stem (MDX ONNX) 開始前に必要な最小空き VRAM（既定 2560 MB）。'},
     'settings.minimum_free_vram_required_before_starting_4-stem_ht': {'zh': '启动 4 轨 (人声/鼓/贝斯/其他 HTDemucs) 前要求的最低空闲显存（默认 4300 MB）。', 'en': 'Minimum free VRAM required before starting 4-stem HTDemucs (default 4300 MB).', 'ko': '4-Stem(HTDemucs) 시작 전 필요한 최소 여유 VRAM(기본 4300 MB).', 'ja': '4-Stem (HTDemucs) 開始前に必要な最小空き VRAM（既定 4300 MB）。'},
-    'settings.miss_wav_only': {'zh': 'MISS (仅 WAV 可直读)', 'en': 'MISS (WAV only)', 'ko': '없음 (WAV만 지원)', 'ja': '未検出 (WAV のみ対応)'},
+    'settings.miss_wav_only': {'zh': '缺失（频谱等分析可用，AI 分轨不可用）', 'en': 'Missing (analysis available; AI separation unavailable)', 'ko': '없음 (분석 가능, AI 분리 불가)', 'ja': '未検出（解析は利用可能・AI 分離不可）'},
     'settings.ok_environment_setup_and_verification_succeeded_gpu_': {'zh': '[OK] 环境配置与验证全部完成（GPU AI 已就绪），点下方「保存设置」即可立即开始分轨！', 'en': '[OK] Environment setup and verification succeeded (GPU AI Ready). Click Save below to start!', 'ko': '[OK] 환경 구성 및 검증 완료(GPU AI 준비됨). 아래 저장을 누르면 바로 사용할 수 있습니다!', 'ja': '[OK] 環境構築と検証が完了しました（GPU AI 準備完了）。「設定を保存」を押してすぐ利用できます！'},
     'settings.one-click_setup_ai_midi': {'zh': '一键自动配置 AI + MIDI', 'en': 'One-Click Setup AI + MIDI', 'ko': 'AI + MIDI 원클릭 구성', 'ja': 'AI + MIDI 一括構築'},
     'settings.online_updates': {'zh': '在线更新:', 'en': 'Online Updates:', 'ko': '온라인 업데이트:', 'ja': 'オンライン更新:'},

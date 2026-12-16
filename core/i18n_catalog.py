@@ -1192,11 +1192,11 @@ DYNAMIC_REGEX_RULES: tuple[tuple[re.Pattern[str], dict[str, str]], ...] = (
         },
     ),
     (
-        re.compile(r"自动扫描同级 runtime/ai、短路径 m、\.venv-ai/\.venv-midi 及本机 Conda / 系统 Python 中的 PyTorch（FFmpeg 未发现 \(WAV 可直接分析\)）。"),
+        re.compile(r"自动扫描同级 runtime/ai、短路径 m、\.venv-ai/\.venv-midi 及本机 Conda / 系统 Python 中的 PyTorch（FFmpeg 未发现(?:\s*\(WAV 可直接分析\)|（频谱等分析仍可使用，AI 分轨不可用）)）。"),
         {
-            "en": "Auto-scans adjacent runtime/ai, short-path m, .venv-ai/.venv-midi, and local Conda / system Python for PyTorch (FFmpeg not found; WAV supported natively).",
-            "ko": "동일 폴더의 runtime/ai, m, .venv-ai/.venv-midi 및 로컬 Python의 PyTorch를 자동 스캔합니다 (FFmpeg 미감지; WAV 직접 분석 가능).",
-            "ja": "同階層の runtime/ai・m・.venv-ai/.venv-midi およびローカル Python の PyTorch を自動スキャンします（FFmpeg未検出・WAVは直接解析可）。",
+            "en": "Auto-scans adjacent runtime/ai, short-path m, .venv-ai/.venv-midi, and local Conda / system Python for PyTorch (FFmpeg not found; spectrum & analysis still work; AI stem separation unavailable).",
+            "ko": "동일 폴더의 runtime/ai, m, .venv-ai/.venv-midi 및 로컬 Python의 PyTorch를 자동 스캔합니다 (FFmpeg 미감지: 스펙트럼 등 분석 가능, AI 스템 분리 불가).",
+            "ja": "同階層の runtime/ai・m・.venv-ai/.venv-midi およびローカル Python の PyTorch を自動スキャンします（FFmpeg未検出・解析は利用可能・AI ステム分離不可）。",
         },
     ),
     (

@@ -28,7 +28,13 @@ from core.models import (
     OOMRecoveryAction,
     ResourceSnapshot,
 )
-from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
+from core.paths import (
+    check_ffmpeg_for_ai_separation,
+    get_bundle_root,
+    popen_external_python,
+    prepend_ffmpeg_path_env,
+    subprocess_no_window_kwargs,
+)
 from core.pcm_transport import release_all
 from core.resource_manager import ResourceManager
 
@@ -173,9 +179,12 @@ class AIJobManager:
                 logger.exception("Progress callback failed")
 
     def _dispatch_result(self, req: AIJobRequest, res: AIJobResult) -> None:
+        if self._subproc_stderr_thread is not None and self._subproc_stderr_thread.is_alive():
+            self._subproc_stderr_thread.join(timeout=0.3)
         with self._lock:
             if self._result_dispatched:
                 return
+            stderr_tail = list(self._subproc_stderr_tail)[-10:]
             self._result_dispatched = True
             self._last_result = res
             self._latest_progress = AIJobProgress(
@@ -190,6 +199,18 @@ class AIJobManager:
             cbs = list(self._completion_callbacks)
             self._active_request = None
             self._worker_pid = None
+
+        if res.state in (AIJobState.FAILED, AIJobState.OOM_ERROR):
+            tail_str = " | ".join(stderr_tail) if stderr_tail else "<empty>"
+            logger.warning(
+                "AI separation task %s ended with %s (model=%s, device=%s): %s | worker_stderr_tail=%s",
+                res.task_id,
+                res.state.value,
+                res.model_id,
+                res.device_used,
+                res.error or "",
+                tail_str,
+            )
 
         try:
             self.performance_logger.log_job(req, res)
@@ -259,6 +280,16 @@ class AIJobManager:
                 meta = inspect_wav_header(request.input_wav_path, ai_config=self.ai_config)
             except Exception as exc:
                 return False, f"输入音频无效或不可读: {exc}"
+
+            if not request.use_mock_backend:
+                ok_ff, ff_or_msg = check_ffmpeg_for_ai_separation()
+                if not ok_ff:
+                    logger.warning(
+                        "AI separation task %s rejected before worker launch: %s",
+                        request.task_id,
+                        ff_or_msg,
+                    )
+                    return False, ff_or_msg
 
             self._active_request = request
             self._result_dispatched = False

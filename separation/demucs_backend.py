@@ -16,6 +16,7 @@ from ai.models import AIModelSpec
 from ai.resource_guard import cleanup_temp_outputs, is_oom_exception, release_torch_and_memory
 from core.config import AIConfig
 from core.models import OOMRecoveryAction
+from core.paths import format_ffmpeg_missing_message, is_missing_ffmpeg_error
 
 from .mdx_backend import SeparationOOMError, _read_wav_f32, _write_pcm16_wav
 
@@ -165,19 +166,25 @@ class DemucsSeparatorBackend(SeparationBackend):
         except Exception:
             logger.debug("Demucs Separator optional kwargs probe failed", exc_info=True)
         try:
-            self._separator = Separator(**sep_kwargs)
-        except TypeError as type_exc:
-            if not extra_keys:
-                raise
-            logger.warning(
-                "Demucs Separator rejected optional kwargs %s (%s); falling back to legacy defaults",
-                extra_keys,
-                type_exc,
-            )
-            for k in extra_keys:
-                sep_kwargs.pop(k, None)
-            self._separator = Separator(**sep_kwargs)
-        self._separator.load_model(model_filename=self.model_spec.separator_filename)
+            try:
+                self._separator = Separator(**sep_kwargs)
+            except TypeError as type_exc:
+                if not extra_keys:
+                    raise
+                logger.warning(
+                    "Demucs Separator rejected optional kwargs %s (%s); falling back to legacy defaults",
+                    extra_keys,
+                    type_exc,
+                )
+                for k in extra_keys:
+                    sep_kwargs.pop(k, None)
+                self._separator = Separator(**sep_kwargs)
+            self._separator.load_model(model_filename=self.model_spec.separator_filename)
+        except Exception as exc:
+            self.unload_model()
+            if is_missing_ffmpeg_error(exc, during_separator_init=True):
+                raise RuntimeError(format_ffmpeg_missing_message()) from exc
+            raise
         self._mode = "audio_separator"
         self._loaded = True
 

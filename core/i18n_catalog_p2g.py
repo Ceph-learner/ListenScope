@@ -21,17 +21,36 @@ P2G_PHRASE_MAP: dict[str, dict[str, str]] = {
         "ja": "BS-RoFormer は高音質ですが MDX/HTDemucs より VRAM 消費が大きいため、8GB VRAM 保護のため既定で無効です。",
     },
     "CUDA 可用": {"en": "CUDA Ready", "ko": "CUDA 사용 가능", "ja": "CUDA 利用可能"},
+    "AI 分轨需要 FFmpeg，但当前未检测到。请安装 FFmpeg 并加入系统 PATH，将 ffmpeg.exe 放到 <程序目录>\\tools\\ffmpeg\\bin\\，或在「设置 -> AI 与 MIDI 环境」中手动指定 FFmpeg 路径。": {
+        "en": "AI stem separation requires FFmpeg, which was not found. Install FFmpeg and add it to system PATH, place ffmpeg.exe in <app dir>\\tools\\ffmpeg\\bin\\, or configure the FFmpeg path in Settings -> AI & MIDI Environment.",
+        "ko": "AI 스템 분리에 FFmpeg가 필요하지만 찾을 수 없습니다. FFmpeg를 설치해 시스템 PATH에 추가하거나 <프로그램 폴더>\\tools\\ffmpeg\\bin\\에 ffmpeg.exe를 두거나 설정 -> AI 및 MIDI 환경에서 FFmpeg 경로를 지정해 주세요.",
+        "ja": "AI ステム分離には FFmpeg が必要ですが見つかりません。FFmpeg をインストールしてシステム PATH に追加するか、<アプリフォルダ>\\tools\\ffmpeg\\bin\\ に ffmpeg.exe を配置、または「設定 -> AI・MIDI 環境」でパスを指定してください。",
+    },
     "FFmpeg 已就绪": {"en": "FFmpeg Ready", "ko": "FFmpeg 준비됨", "ja": "FFmpeg 準備完了"},
     "FFmpeg 未发现 (WAV 可直接分析)": {
-        "en": "FFmpeg not found (WAV still supported)",
-        "ko": "FFmpeg 없음 (WAV 직접 분석 가능)",
-        "ja": "FFmpeg 未検出 (WAV は直接解析可能)",
+        "en": "FFmpeg not found (spectrum & analysis still work; AI stem separation unavailable)",
+        "ko": "FFmpeg 없음 (스펙트럼 등 분석은 사용 가능, AI 스템 분리 불가)",
+        "ja": "FFmpeg 未検出（スペクトル等の解析は利用可能・AI ステム分離は不可）",
+    },
+    "FFmpeg 未发现（频谱等分析仍可使用，AI 分轨不可用）": {
+        "en": "FFmpeg not found (spectrum & analysis still work; AI stem separation unavailable)",
+        "ko": "FFmpeg 없음 (스펙트럼 등 분석은 사용 가능, AI 스템 분리 불가)",
+        "ja": "FFmpeg 未検出（スペクトル等の解析は利用可能・AI ステム分離は不可）",
     },
     "HTDemucs 内部模型分段": {"en": "HTDemucs Internal Segment", "ko": "HTDemucs 내부 세그먼트", "ja": "HTDemucs 内部セグメント"},
     "LISTENSCOPE · 实时频谱": {"en": "LISTENSCOPE · LIVE SPECTRUM", "ko": "LISTENSCOPE · 실시간 스펙트럼", "ja": "LISTENSCOPE · リアルタイムスペクトル"},
     "ListenScope AI 分轨": {"en": "ListenScope AI Stems", "ko": "ListenScope AI 스템 분리", "ja": "ListenScope AI ステム分離"},
     "MIDI 文件 (*.mid *.midi)": {"en": "MIDI Files (*.mid *.midi)", "ko": "MIDI 파일 (*.mid *.midi)", "ja": "MIDI ファイル (*.mid *.midi)"},
-    "MISS (仅 WAV 可直读)": {"en": "MISS (WAV only)", "ko": "없음 (WAV만 지원)", "ja": "未検出 (WAV のみ対応)"},
+    "MISS (仅 WAV 可直读)": {
+        "en": "Missing (analysis available; AI separation unavailable)",
+        "ko": "없음 (분석 가능, AI 분리 불가)",
+        "ja": "未検出（解析は利用可能・AI 分離不可）",
+    },
+    "缺失（频谱等分析可用，AI 分轨不可用）": {
+        "en": "Missing (analysis available; AI separation unavailable)",
+        "ko": "없음 (분석 가능, AI 분리 불가)",
+        "ja": "未検出（解析は利用可能・AI 分離不可）",
+    },
     "Markdown 报告 (*.md);;CSV 明细表 (*.csv)": {
         "en": "Markdown Report (*.md);;CSV Table (*.csv)",
         "ko": "Markdown 보고서 (*.md);;CSV 표 (*.csv)",
@@ -1544,6 +1563,14 @@ P2I_DYNAMIC_REGEX_RULES: tuple[tuple[_re.Pattern[str], dict[str, str]], ...] = (
             "en": "Concert ",
             "ko": "실음 ",
             "ja": "実音 ",
+        },
+    ),
+    (
+        _re.compile(r"^FFmpeg 已就绪:\s*(.+?)（频谱等分析与 AI 分轨均可使用）$"),
+        {
+            "en": r"FFmpeg Ready: \1 (analysis and AI stem separation enabled)",
+            "ko": r"FFmpeg 준비됨: \1 (분석 및 AI 스템 분리 사용 가능)",
+            "ja": r"FFmpeg 準備完了: \1 (解析・AI ステム分離ともに利用可能)",
         },
     ),
 )

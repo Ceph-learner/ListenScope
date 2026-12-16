@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Lock
+import traceback
 from typing import Any, Optional
 
 _logger = logging.getLogger(__name__)
@@ -527,8 +528,64 @@ def default_export_dir() -> Path:
     return Path.home() / ".listenscope" / "exports"
 
 
-def find_ffmpeg_executable() -> Optional[str]:
-    """Locate ffmpeg binary across PATH, current working dir, app dir, and bundle root."""
+_FFMPEG_MISSING_ZH_FALLBACK = (
+    "AI 分轨需要 FFmpeg，但当前未检测到。"
+    "请安装 FFmpeg 并加入系统 PATH，将 ffmpeg.exe 放到 <程序目录>\\tools\\ffmpeg\\bin\\，"
+    "或在「设置 -> AI 与 MIDI 环境」中手动指定 FFmpeg 路径。"
+)
+_configured_ffmpeg_executable: Optional[str] = None
+
+
+def set_configured_ffmpeg_executable(path: Optional[str]) -> None:
+    """Register optional user-configured FFmpeg executable or directory path."""
+    global _configured_ffmpeg_executable
+    cleaned = str(path or "").strip()
+    _configured_ffmpeg_executable = cleaned or None
+    if cleaned:
+        os.environ["LISTENSCOPE_FFMPEG_PATH"] = cleaned
+    else:
+        os.environ.pop("LISTENSCOPE_FFMPEG_PATH", None)
+
+
+def get_configured_ffmpeg_executable() -> str:
+    """Return user-configured FFmpeg path override, if any."""
+    if _configured_ffmpeg_executable:
+        return _configured_ffmpeg_executable
+    return str(os.environ.get("LISTENSCOPE_FFMPEG_PATH", "") or "").strip()
+
+
+def _resolve_ffmpeg_candidate(raw_path: str | Path) -> Optional[str]:
+    text = str(raw_path or "").strip().strip('"')
+    if not text:
+        return None
+    cand_path = Path(text).expanduser()
+    try:
+        if cand_path.is_file():
+            return str(cand_path.resolve())
+        if cand_path.is_dir():
+            exe_names = ("ffmpeg.exe", "ffmpeg") if sys.platform == "win32" else ("ffmpeg", "ffmpeg.exe")
+            for base in (cand_path, cand_path / "bin", cand_path / "ffmpeg" / "bin", cand_path / "tools" / "ffmpeg" / "bin"):
+                for name in exe_names:
+                    hit = base / name
+                    if hit.is_file():
+                        return str(hit.resolve())
+    except OSError:
+        return None
+    return None
+
+
+def find_ffmpeg_executable(configured_path: Optional[str] = None) -> Optional[str]:
+    """Locate ffmpeg binary prioritizing user-configured path, then PATH, app dir, and bundle root."""
+    if configured_path is not None:
+        overrides: tuple[Optional[str], ...] = (configured_path,)
+    else:
+        overrides = (_configured_ffmpeg_executable, os.environ.get("LISTENSCOPE_FFMPEG_PATH"))
+
+    for raw_override in overrides:
+        resolved = _resolve_ffmpeg_candidate(raw_override or "")
+        if resolved:
+            return resolved
+
     found = shutil.which("ffmpeg")
     if found:
         return str(Path(found).resolve())
@@ -536,9 +593,10 @@ def find_ffmpeg_executable() -> Optional[str]:
     exe_names = ("ffmpeg.exe", "ffmpeg") if sys.platform == "win32" else ("ffmpeg", "ffmpeg.exe")
     search_bases: list[Path] = []
     for base in (
-        Path.cwd(),
+        get_app_root(),
         Path(sys.executable).resolve().parent,
         get_bundle_root(),
+        Path.cwd(),
     ):
         for rel in (
             base,
@@ -559,16 +617,64 @@ def find_ffmpeg_executable() -> Optional[str]:
     return None
 
 
-def prepend_ffmpeg_path_env(env: dict[str, str]) -> dict[str, str]:
-    """Ensure discovered local FFmpeg parent folder is visible on subprocess PATH."""
-    ff = find_ffmpeg_executable()
+def prepend_ffmpeg_path_env(
+    env: dict[str, str],
+    configured_path: Optional[str] = None,
+) -> dict[str, str]:
+    """Ensure discovered FFmpeg parent folder is first on subprocess PATH and export override."""
+    ff = find_ffmpeg_executable(configured_path)
     if ff:
         ff_dir = str(Path(ff).resolve().parent)
         existing = env.get("PATH", "")
-        parts = existing.split(os.pathsep) if existing else []
-        if ff_dir not in parts:
-            env["PATH"] = f"{ff_dir}{os.pathsep}{existing}" if existing else ff_dir
+        parts = [p for p in existing.split(os.pathsep) if p and p != ff_dir]
+        env["PATH"] = f"{ff_dir}{os.pathsep}{os.pathsep.join(parts)}" if parts else ff_dir
+        env["LISTENSCOPE_FFMPEG_PATH"] = ff
     return env
+
+
+def format_ffmpeg_missing_message() -> str:
+    """Return user-facing guidance when FFmpeg is absent, safe in headless non-Qt workers."""
+    try:
+        from .i18n import tr_key
+
+        return tr_key("ai.ffmpeg_missing_banner")
+    except ImportError:
+        return _FFMPEG_MISSING_ZH_FALLBACK
+
+
+def check_ffmpeg_for_ai_separation(configured_path: Optional[str] = None) -> tuple[bool, str]:
+    """Check whether FFmpeg is reachable before launching a non-mock AI separation worker."""
+    ff = find_ffmpeg_executable(configured_path)
+    if ff:
+        return True, ff
+    return False, format_ffmpeg_missing_message()
+
+
+def is_missing_ffmpeg_error(
+    exc: Optional[BaseException],
+    *,
+    during_separator_init: bool = False,
+) -> bool:
+    """Detect FileNotFoundError / WinError 2 caused by missing ffmpeg in audio-separator."""
+    seen: set[int] = set()
+    cur: Optional[BaseException] = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        tb_text = ""
+        if cur.__traceback__ is not None:
+            try:
+                tb_text = "".join(traceback.format_tb(cur.__traceback__)).lower()
+            except Exception:
+                tb_text = ""
+        msg = (
+            f"{cur} {getattr(cur, 'filename', '') or ''} {getattr(cur, 'filename2', '') or ''}"
+        ).lower()
+        if "ffmpeg" in msg or "check_ffmpeg" in tb_text:
+            return True
+        if isinstance(cur, FileNotFoundError) and during_separator_init and find_ffmpeg_executable() is None:
+            return True
+        cur = cur.__cause__ if cur.__cause__ is not None else cur.__context__
+    return False
 
 
 def subprocess_no_window_kwargs() -> dict[str, Any]:

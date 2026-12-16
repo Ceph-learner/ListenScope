@@ -39,6 +39,7 @@ from ai.resource_guard import (
 )
 from core.config import AIConfig, TargetHardwareSpec
 from core.models import AIJobProgress, AIJobRequest, AIJobResult, AIJobState, OOMRecoveryAction
+from core.paths import format_ffmpeg_missing_message, is_missing_ffmpeg_error
 from core.system_probe import (
     _probe_gpus_nvml,
     _probe_gpus_nvidia_smi,
@@ -401,8 +402,9 @@ def execute_worker_job(
                 recovery=list(opts),
                 error=str(exc),
             )
-        _emit(AIJobState.FAILED, 0.0, f"AI 分轨失败: {exc}")
-        return _build_abort_result(AIJobState.FAILED, error=str(exc))
+        err_msg = format_ffmpeg_missing_message() if is_missing_ffmpeg_error(exc) else str(exc)
+        _emit(AIJobState.FAILED, 0.0, f"AI 分轨失败: {err_msg}")
+        return _build_abort_result(AIJobState.FAILED, error=err_msg)
     finally:
         _cleanup_backend()
 

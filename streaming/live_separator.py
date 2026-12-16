@@ -40,7 +40,15 @@ from audio.ring_buffer import FixedRingBuffer
 from core.config import AIConfig, AudioConfig, TargetHardwareSpec
 from core.worker_lifecycle import BackgroundThreadLifecycle
 from core.models import LiveSeparationMetrics, ResourceStatus
-from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
+from core.paths import (
+    check_ffmpeg_for_ai_separation,
+    format_ffmpeg_missing_message,
+    get_bundle_root,
+    is_missing_ffmpeg_error,
+    popen_external_python,
+    prepend_ffmpeg_path_env,
+    subprocess_no_window_kwargs,
+)
 from core.pcm_transport import (
     PcmSharedBuffer,
     chunk_control_from_array,
@@ -132,8 +140,9 @@ def _live_worker_entry(
             except queue.Full:
                 pass
     except Exception as exc:
+        err_msg = format_ffmpeg_missing_message() if is_missing_ffmpeg_error(exc) else str(exc)
         try:
-            res_q.put({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
+            res_q.put({"type": "error", "error": f"实时分轨 worker 异常: {err_msg}"})
         except Exception:
             logger.debug("Failed to enqueue live worker error", exc_info=True)
     finally:
@@ -239,7 +248,8 @@ def _external_worker_cli(config_json: Path) -> int:
         _drop_held_stems()
         return 0
     except Exception as exc:
-        _send({"type": "error", "error": f"实时分轨 worker 异常: {exc}"})
+        err_msg = format_ffmpeg_missing_message() if is_missing_ffmpeg_error(exc) else str(exc)
+        _send({"type": "error", "error": f"实时分轨 worker 异常: {err_msg}"})
         return 1
     finally:
         _drop_held_stems()
@@ -711,6 +721,13 @@ class ExperimentalLiveSeparator:
                 self._status_message = msg
                 return False, msg
 
+            if not use_mock_backend:
+                ok_ff, ff_or_msg = check_ffmpeg_for_ai_separation()
+                if not ok_ff:
+                    self._status_message = ff_or_msg
+                    logger.warning("Live separation start rejected before worker launch (model=%s): %s", model_id, ff_or_msg)
+                    return False, ff_or_msg
+
             self._starting = True
             self._cancel_start_requested = False
             self._output_stream_error = None
@@ -841,6 +858,15 @@ class ExperimentalLiveSeparator:
                         break
 
             if not ready_ok:
+                if self._subproc_stderr_thread is not None and self._subproc_stderr_thread.is_alive():
+                    self._subproc_stderr_thread.join(timeout=0.3)
+                stderr_tail = list(self._subproc_stderr_tail)[-10:]
+                logger.warning(
+                    "Live separation start failed (model=%s): %s | worker_stderr_tail=%s",
+                    model_id,
+                    err_msg,
+                    " | ".join(stderr_tail) if stderr_tail else "<empty>",
+                )
                 self._cleanup_worker_only()
                 with self._lock:
                     self._active = False
@@ -869,6 +895,15 @@ class ExperimentalLiveSeparator:
                     self._feed_thread = self._feed_lifecycle.thread
 
             if not ready_ok:
+                if self._subproc_stderr_thread is not None and self._subproc_stderr_thread.is_alive():
+                    self._subproc_stderr_thread.join(timeout=0.3)
+                stderr_tail = list(self._subproc_stderr_tail)[-10:]
+                logger.warning(
+                    "Live separation start failed (model=%s): %s | worker_stderr_tail=%s",
+                    model_id,
+                    err_msg,
+                    " | ".join(stderr_tail) if stderr_tail else "<empty>",
+                )
                 self._cleanup_worker_only()
                 with self._lock:
                     self._active = False
@@ -880,6 +915,13 @@ class ExperimentalLiveSeparator:
 
             return True, self._status_message
         except Exception as exc:
+            stderr_tail = list(self._subproc_stderr_tail)[-10:]
+            logger.warning(
+                "Live separation start raised exception (model=%s): %s | worker_stderr_tail=%s",
+                model_id,
+                exc,
+                " | ".join(stderr_tail) if stderr_tail else "<empty>",
+            )
             self._cleanup_worker_only()
             with self._lock:
                 self._active = False
@@ -1039,6 +1081,12 @@ class ExperimentalLiveSeparator:
                     mtype = msg.get("type")
                     if mtype == "error":
                         err = str(msg.get("error", "Worker 异常"))
+                        stderr_tail = list(self._subproc_stderr_tail)[-10:]
+                        logger.warning(
+                            "Live separation worker reported error: %s | worker_stderr_tail=%s",
+                            err,
+                            " | ".join(stderr_tail) if stderr_tail else "<empty>",
+                        )
                         self.close_output_stream()
                         self._cleanup_worker_only()
                         with self._lock:
@@ -1125,6 +1173,12 @@ class ExperimentalLiveSeparator:
                 code = self._worker_exitcode()
                 tail = list(self._subproc_stderr_tail)[-5:]
                 detail = err or (f"worker 意外退出 (exitcode={code})" + (f" ({' | '.join(tail)})" if tail else ""))
+                logger.warning(
+                    "Live separation worker exited unexpectedly (exitcode=%s): %s | worker_stderr_tail=%s",
+                    code,
+                    detail,
+                    " | ".join(tail) if tail else "<empty>",
+                )
                 self.close_output_stream()
                 self._cleanup_worker_only()
                 with self._lock:

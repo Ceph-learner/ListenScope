@@ -15,6 +15,7 @@ from ai.models import AIModelSpec
 from ai.resource_guard import cleanup_temp_outputs, is_oom_exception, release_torch_and_memory
 from core.config import AIConfig
 from core.models import OOMRecoveryAction
+from core.paths import format_ffmpeg_missing_message, is_missing_ffmpeg_error
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +280,8 @@ class MDXSeparatorBackend(SeparationBackend):
             self._loaded = True
         except Exception as exc:
             self.unload_model()
+            if is_missing_ffmpeg_error(exc, during_separator_init=True):
+                raise RuntimeError(format_ffmpeg_missing_message()) from exc
             if is_oom_exception(exc):
                 raise SeparationOOMError(
                     f"加载 {self.model_spec.display_name} 时发生 OOM: {exc}",

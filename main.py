@@ -40,6 +40,7 @@ from core.paths import (
     launch_detached,
     prepend_ffmpeg_path_env,
     run_external_python,
+    set_configured_ffmpeg_executable,
     subprocess_no_window_kwargs,
     terminate_all_active_subprocesses,
 )
@@ -337,6 +338,8 @@ class ListenScopeController:
             else:
                 midi_python_executable = _discover_midi_python_executable()
         self._midi_python_executable: str = str(midi_python_executable or "").strip()
+        self._ffmpeg_executable: str = str(getattr(saved_settings, "ffmpeg_executable", "") or "").strip()
+        set_configured_ffmpeg_executable(self._ffmpeg_executable)
 
         # Rotating file + bounded diagnostic logging
         setup_application_file_logging(resolve_log_dir(self.work_dir))
@@ -473,6 +476,7 @@ class ListenScopeController:
             mixer_engine=self.mixer_engine,
             ai_python_executable=ai_python_executable or "",
             midi_python_executable=self._midi_python_executable,
+            ffmpeg_executable=self._ffmpeg_executable,
             appearance=saved_settings.appearance,
         )
         self.window.close_behavior = str(getattr(saved_settings, "close_behavior", "ask") or "ask")
@@ -660,7 +664,11 @@ class ListenScopeController:
         seq = self._probe_seq
 
         def _run() -> None:
-            res = probe_external_ai_environment(ai_python, timeout_sec=15.0)
+            res = probe_external_ai_environment(
+                ai_python,
+                ffmpeg_executable=self._ffmpeg_executable or None,
+                timeout_sec=15.0,
+            )
             if not getattr(self, "_shutdown_done", False):
                 self._put_latest(self._ui_hw_probe_q, (seq, res))
 
@@ -1794,6 +1802,11 @@ class ListenScopeController:
 
         ok, msg = self.ai_job_manager.submit_job(new_req)
         if not ok:
+            logging.getLogger(__name__).warning(
+                "ai OOM recovery launch rejected reason=submit_rejected stem_mode=%s detail=%s",
+                new_req.stem_mode,
+                msg,
+            )
             self.window.ai_status_badge.setText("AI: Blocked")
             self.window.mixer_widget.job_progress.setValue(0)
             from core.i18n import set_i18n_text
@@ -2373,7 +2386,10 @@ class ListenScopeController:
                     use_mock_backend=self.use_mock_ai_for_demo,
                 )
                 msg = res.message
+                if not res.can_run_realtime:
+                    logging.getLogger(__name__).warning("live benchmark failed/refused model=%s detail=%s", model_id, msg)
             except Exception as exc:
+                logging.getLogger(__name__).warning("live benchmark raised exception model=%s error=%s", model_id, exc)
                 msg = tr_key('main.L2030_j', v0=exc)
             for q in (self._ui_banner_q, self._ui_live_bench_q):
                 self._put_latest(q, msg)
@@ -2419,6 +2435,12 @@ class ListenScopeController:
                         )
                     else:
                         banner_msg = msg if not ok else f"✅ {msg}"
+                    if not ok:
+                        logging.getLogger(__name__).warning(
+                            "live separation failed to start model=%s detail=%s",
+                            model_id,
+                            msg,
+                        )
                     self._put_latest(self._ui_banner_q, banner_msg)
             finally:
                 self._put_latest(self._ui_live_pending_q, False)
@@ -2438,16 +2460,19 @@ class ListenScopeController:
         ai_cfg: Optional[AIConfig] = None,
         ai_python: Optional[str] = None,
         midi_python: Optional[str] = None,
+        ffmpeg_executable: Optional[str] = None,
     ) -> PersistedSettings:
         lim = self.resource_limits if limits is None else limits
         cfg = self.ai_config if ai_cfg is None else ai_cfg
         py = (self.ai_job_manager.ai_python_executable or "") if ai_python is None else ai_python
         mpy = self._midi_python_executable if midi_python is None else str(midi_python or "").strip()
+        ff_exe = self._ffmpeg_executable if ffmpeg_executable is None else str(ffmpeg_executable or "").strip()
         return PersistedSettings(
             resource_limits=lim,
             ai_config=cfg,
             ai_python_executable=py,
             midi_python_executable=mpy,
+            ffmpeg_executable=ff_exe,
             metronome_bpm=self.metronome.bpm,
             metronome_beats_per_bar=self.metronome.beats_per_bar,
             metronome_volume=self.metronome.volume,
@@ -2727,6 +2752,7 @@ class ListenScopeController:
         ai_cfg: AIConfig,
         ai_python: str,
         midi_python: Optional[str] = None,
+        ffmpeg_executable: Optional[str] = None,
     ) -> None:
         self.resource_limits = limits
         self.ai_config = ai_cfg
@@ -2744,6 +2770,16 @@ class ListenScopeController:
         self._midi_python_executable = resolved_midi
         if hasattr(self.window, "_midi_python_executable"):
             self.window._midi_python_executable = resolved_midi
+
+        resolved_ffmpeg = (
+            str(getattr(self.window, "_ffmpeg_executable", self._ffmpeg_executable) or "").strip()
+            if ffmpeg_executable is None
+            else str(ffmpeg_executable or "").strip()
+        )
+        self._ffmpeg_executable = resolved_ffmpeg
+        if hasattr(self.window, "_ffmpeg_executable"):
+            self.window._ffmpeg_executable = resolved_ffmpeg
+        set_configured_ffmpeg_executable(resolved_ffmpeg)
 
         verified_probe = self.window.last_verified_ai_probe
         if (
@@ -2763,7 +2799,7 @@ class ListenScopeController:
 
         try:
             saved = save_settings(
-                self._build_persisted_settings(limits, ai_cfg, ai_python, resolved_midi),
+                self._build_persisted_settings(limits, ai_cfg, ai_python, resolved_midi, resolved_ffmpeg),
                 self._settings_path,
             )
             self._practice_dirty = False
@@ -2827,6 +2863,13 @@ class ListenScopeController:
             try:
                 if self._cleared_ai_task_id and ai_res.task_id == self._cleared_ai_task_id:
                     continue
+                if ai_res.state in (AIJobState.FAILED, AIJobState.OOM_ERROR):
+                    logging.getLogger(__name__).warning(
+                        "UI received AI job %s state=%s error=%s",
+                        ai_res.task_id,
+                        ai_res.state.value,
+                        ai_res.error or "",
+                    )
                 if ai_res.state == AIJobState.COMPLETED:
                     self._stop_drum_preview()
                     self._stem_generation += 1

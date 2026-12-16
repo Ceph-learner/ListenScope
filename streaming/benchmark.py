@@ -20,7 +20,16 @@ from ai.backend import build_separation_backend
 from ai.models import MODEL_REGISTRY
 from ai.resource_guard import release_torch_and_memory
 from core.config import AIConfig, AudioConfig, TargetHardwareSpec
-from core.paths import get_bundle_root, popen_external_python, prepend_ffmpeg_path_env, subprocess_no_window_kwargs
+from core.paths import (
+    check_ffmpeg_for_ai_separation,
+    find_ffmpeg_executable,
+    format_ffmpeg_missing_message,
+    get_bundle_root,
+    is_missing_ffmpeg_error,
+    popen_external_python,
+    prepend_ffmpeg_path_env,
+    subprocess_no_window_kwargs,
+)
 from core.system_probe import (
     _probe_gpus_nvml,
     _probe_gpus_nvidia_smi,
@@ -95,6 +104,21 @@ def benchmark_live_model(
     wave_sig = (0.25 * np.sin(2.0 * np.pi * 440.0 * t)).astype(np.float32)
     chunk = np.repeat(wave_sig[:, None], aud_cfg.channels, axis=1)
 
+    device_label = "MockCPU" if use_mock_backend else ("GPU-CUDA" if use_gpu else "CPU")
+    if not use_mock_backend:
+        ok_ff, ff_or_msg = check_ffmpeg_for_ai_separation()
+        if not ok_ff:
+            logger.warning("Live benchmark rejected before model load (model=%s): %s", model_id, ff_or_msg)
+            return LiveBenchmarkResult(
+                model_id=model_id,
+                device_used=device_label,
+                test_duration_sec=playable_duration,
+                elapsed_sec=0.0,
+                rtf=0.0,
+                can_run_realtime=False,
+                message=ff_or_msg,
+            )
+
     backend = build_separation_backend(
         model_id,
         use_gpu=use_gpu,
@@ -105,9 +129,13 @@ def benchmark_live_model(
         simulate_delay_sec=simulate_delay_sec,
     )
 
-    device_label = "MockCPU" if use_mock_backend else ("GPU-CUDA" if use_gpu else "CPU")
     try:
-        backend.load_model()
+        try:
+            backend.load_model()
+        except Exception as exc:
+            if is_missing_ffmpeg_error(exc):
+                raise RuntimeError(format_ffmpeg_missing_message()) from exc
+            raise
         t0 = time.monotonic()
         for _ in range(n_chunks):
             _ = backend.separate_chunk(chunk, sr)
@@ -168,6 +196,20 @@ def benchmark_live_model_isolated(
     exe_path = Path(exe)
     if not exe_path.exists():
         raise FileNotFoundError(f"找不到 AI Python 解释器: {exe}")
+
+    if not use_mock_backend:
+        ok_ff, ff_or_msg = check_ffmpeg_for_ai_separation()
+        if not ok_ff:
+            logger.warning("Isolated live benchmark rejected before worker launch (model=%s): %s", model_id, ff_or_msg)
+            return LiveBenchmarkResult(
+                model_id=model_id,
+                device_used="GPU-CUDA" if use_gpu else "CPU",
+                test_duration_sec=float(test_duration_sec),
+                elapsed_sec=0.0,
+                rtf=0.0,
+                can_run_realtime=False,
+                message=ff_or_msg,
+            )
 
     env = prepend_ffmpeg_path_env(os.environ.copy())
 
@@ -259,9 +301,18 @@ def benchmark_live_model_isolated(
     stderr_text = "".join(stderr_chunks)
 
     if proc.returncode != 0:
-        err_tail = (stderr_text or stdout_text).strip().splitlines()[-5:]
+        err_tail = (stderr_text or stdout_text).strip().splitlines()[-10:]
+        logger.warning(
+            "RTF benchmark subprocess failed (exitcode=%s, model=%s) | worker_stderr_tail=%s",
+            proc.returncode,
+            model_id,
+            " | ".join(err_tail) if err_tail else "<empty>",
+        )
+        combined_low = f"{stderr_text}\n{stdout_text}".lower()
+        if "ffmpeg" in combined_low or ("filenotfounderror" in combined_low and find_ffmpeg_executable() is None):
+            raise RuntimeError(format_ffmpeg_missing_message())
         raise RuntimeError(
-            f"RTF 基准子进程失败 (exitcode={proc.returncode}): {' | '.join(err_tail) or '未知错误'}"
+            f"RTF 基准子进程失败 (exitcode={proc.returncode}): {' | '.join(err_tail[-5:]) or '未知错误'}"
         )
 
     raw_out = stdout_text.strip()
