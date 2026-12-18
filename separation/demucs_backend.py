@@ -105,6 +105,7 @@ class DemucsSeparatorBackend(SeparationBackend):
             return
 
         # Prefer direct demucs Python API so weights stay loaded across streaming chunks without per-chunk reload
+        model_download_attempted = False
         try:
             import torch  # type: ignore[import-not-found]
             from demucs.apply import apply_model  # type: ignore[import-not-found]
@@ -124,7 +125,8 @@ class DemucsSeparatorBackend(SeparationBackend):
             model_name = self.model_spec.separator_filename.replace(".yaml", "")
             ckpt_dir = torch_hub_dir / "checkpoints"
             cached_ckpts = list(ckpt_dir.glob("*.th")) if ckpt_dir.is_dir() else []
-            if not cached_ckpts and self._progress_cb is not None:
+            model_download_attempted = not cached_ckpts
+            if model_download_attempted and self._progress_cb is not None:
                 self._progress_cb(
                     format_model_download_start(int(getattr(self.model_spec, "approx_size_mb", 84))),
                     0.08,
@@ -145,6 +147,12 @@ class DemucsSeparatorBackend(SeparationBackend):
             logger.info("Direct `demucs` package unavailable, falling back to `audio-separator` Demucs loader.")
         except Exception as exc:
             self.unload_model()
+            if isinstance(exc, ModelDownloadError):
+                raise
+            if model_download_attempted and is_model_download_error(exc):
+                raise ModelDownloadError(
+                    format_model_download_error(self.model_spec.separator_filename, exc)
+                ) from exc
             if is_oom_exception(exc):
                 raise SeparationOOMError(
                     f"加载 HTDemucs 到显存时 OOM: {exc}",

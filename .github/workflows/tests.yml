@@ -125,6 +125,20 @@ jobs:
           assert cfg.mdx_overlap >= 0.0
           print("CLEAN_AI_SHAPE_IMPORTS_OK")
           PY
+      - name: Verify real audio-separator==0.48.0 download hook contract (no PySide6)
+        run: |
+          /tmp/venv-ai-shape/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+          /tmp/venv-ai-shape/bin/python -m pip install --prefer-binary \
+            requests tqdm pyyaml librosa pydub packaging onnxruntime resampy einops julius audioread ml_collections beartype six pytest
+          /tmp/venv-ai-shape/bin/python -m pip install --no-deps "audio-separator==0.48.0"
+          /tmp/venv-ai-shape/bin/python - <<'PY'
+          import importlib.util, inspect
+          assert importlib.util.find_spec("PySide6") is None, "PySide6 unexpectedly present in /tmp/venv-ai-shape"
+          from audio_separator.separator import Separator
+          sig = inspect.signature(Separator.download_file_if_not_exists)
+          assert "verify_checksum" in sig.parameters, f"Unexpected signature: {sig}"
+          PY
+          PYTHONPATH=. /tmp/venv-ai-shape/bin/python -m pytest -v -rs --tb=short tests/test_ai_model_cache_and_download.py -k "real_audio_separator"
       - name: Pip install dry-run
         run: python -m pip install . --dry-run
 
