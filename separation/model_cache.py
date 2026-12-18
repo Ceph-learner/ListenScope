@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 import os
 from pathlib import Path
 import shutil
 import sys
+import threading
 import time
 from typing import Any, Callable, Optional
 
@@ -16,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 ModelProgressCallback = Callable[[str, Optional[float]], None]
 _LARGE_MODEL_SUFFIXES = frozenset({".onnx", ".ckpt", ".pth", ".th", ".safetensors"})
+_TQDM_HOOK_LOCK = threading.RLock()
 
 
 class ModelDownloadError(RuntimeError):
@@ -183,9 +187,11 @@ def is_model_download_error(exc: BaseException) -> bool:
             for token in (
                 "failed to download",
                 "connectionerror",
+                "connectionreseterror",
                 "readtimeout",
                 "connecttimeout",
                 "httperror",
+                "urlerror",
                 "chunkedencodingerror",
                 "timed out",
                 "name resolution",
@@ -203,79 +209,121 @@ def _is_primary_weight_path(target: Path, model_filename: str) -> bool:
     return target.suffix.lower() in _LARGE_MODEL_SUFFIXES
 
 
-def _stream_download_with_progress(
-    url: str,
-    target: Path,
-    *,
-    model_filename: str,
-    approx_size_mb: int,
-    progress_cb: Optional[ModelProgressCallback],
-    requests_mod: Any,
-) -> None:
-    cleanup_stale_partial_downloads(target.parent, target.name)
+def _extract_output_path(orig_fn: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> Optional[Path]:
+    raw: Any = None
     try:
-        if target.is_file() and target.stat().st_size > 0:
-            return
-    except OSError:
-        pass
+        bound = inspect.signature(orig_fn).bind_partial(*args, **kwargs)
+        raw = bound.arguments.get("output_path")
+    except (TypeError, ValueError):
+        raw = None
+    if raw is None:
+        raw = kwargs.get("output_path")
+    if raw is None and len(args) >= 2 and isinstance(args[1], (str, os.PathLike)):
+        raw = args[1]
+    if raw is None:
+        return None
+    if isinstance(raw, (str, os.PathLike)):
+        text = os.fspath(raw)
+        if isinstance(text, str) and text.strip():
+            return Path(text)
+    return None
 
-    target.parent.mkdir(parents=True, exist_ok=True)
-    partial_path = target.parent / f"{target.name}.{os.getpid()}.partial"
-    is_weight = _is_primary_weight_path(target, model_filename)
-    if is_weight and progress_cb is not None:
-        progress_cb(format_model_download_start(approx_size_mb), 0.08)
 
-    try:
-        with requests_mod.get(url, stream=True, timeout=(15.0, 60.0)) as resp:
-            resp.raise_for_status()
-            raw_len = resp.headers.get("content-length") if getattr(resp, "headers", None) else None
+class _TqdmProgressProxy:
+    """Wrap upstream `tqdm` progress bars inside `orig_download` to emit throttled MB/% updates."""
+
+    def __init__(
+        self,
+        orig_tqdm: Any,
+        *,
+        is_weight: bool,
+        approx_size_mb: int,
+        progress_cb: ModelProgressCallback,
+        args: tuple[Any, ...],
+        kwargs: dict[str, Any],
+    ) -> None:
+        self._inner = orig_tqdm(*args, **kwargs)
+        raw_total = kwargs.get("total", args[2] if len(args) >= 3 else None)
+        try:
+            parsed_total = int(raw_total) if raw_total is not None else 0
+        except (TypeError, ValueError):
+            parsed_total = 0
+        self._total_bytes: Optional[int] = parsed_total if parsed_total > 0 else None
+        self._report_progress = bool(
+            is_weight or (self._total_bytes is not None and self._total_bytes >= 1_000_000)
+        )
+        self._approx_size_mb = approx_size_mb
+        self._progress_cb = progress_cb
+        self._done_bytes = 0
+        self._last_emit_bytes = 0
+        self._last_emit_ts = 0.0
+        self._emitted_final = False
+
+    def _emit(self, total_bytes: Optional[int]) -> None:
+        msg, frac = format_model_download_progress(
+            self._approx_size_mb,
+            self._done_bytes,
+            total_bytes,
+        )
+        self._progress_cb(msg, frac)
+        self._last_emit_bytes = self._done_bytes
+        self._last_emit_ts = time.monotonic()
+
+    def update(self, n: Any = 1) -> Any:
+        res = self._inner.update(n)
+        try:
+            delta = int(n) if n is not None else 0
+        except (TypeError, ValueError):
+            delta = 0
+        if delta > 0:
+            self._done_bytes += delta
+            if self._report_progress:
+                now = time.monotonic()
+                reached_end = self._total_bytes is not None and self._done_bytes >= self._total_bytes
+                if (
+                    self._last_emit_bytes == 0
+                    or (self._done_bytes - self._last_emit_bytes) >= 262_144
+                    or (now - self._last_emit_ts) >= 0.25
+                    or reached_end
+                ):
+                    self._emit(self._total_bytes)
+                    if reached_end:
+                        self._emitted_final = True
+        return res
+
+    def close(self) -> Any:
+        if self._report_progress and self._done_bytes > 0 and not self._emitted_final:
+            self._emit(self._total_bytes or self._done_bytes)
+            self._emitted_final = True
+        close_fn = getattr(self._inner, "close", None)
+        if callable(close_fn):
+            return close_fn()
+        return None
+
+    def __enter__(self) -> "_TqdmProgressProxy":
+        enter_fn = getattr(self._inner, "__enter__", None)
+        if callable(enter_fn):
+            enter_fn()
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> Any:
+        exit_fn = getattr(self._inner, "__exit__", None)
+        if callable(exit_fn):
             try:
-                total_bytes = int(raw_len) if raw_len is not None and int(raw_len) > 0 else None
-            except (TypeError, ValueError):
-                total_bytes = None
-            report_progress = bool(is_weight or (total_bytes is not None and total_bytes >= 1_000_000))
-            done_bytes = 0
-            last_emit_bytes = 0
-            last_emit_ts = 0.0
-            with open(partial_path, "wb") as fh:
-                for chunk in resp.iter_content(chunk_size=65536):
-                    if not chunk:
-                        continue
-                    fh.write(chunk)
-                    done_bytes += len(chunk)
-                    if report_progress and progress_cb is not None:
-                        now = time.monotonic()
-                        if (
-                            last_emit_bytes == 0
-                            or (done_bytes - last_emit_bytes) >= 262_144
-                            or (now - last_emit_ts) >= 0.25
-                        ):
-                            msg, frac = format_model_download_progress(approx_size_mb, done_bytes, total_bytes)
-                            progress_cb(msg, frac)
-                            last_emit_bytes = done_bytes
-                            last_emit_ts = now
-            if report_progress and progress_cb is not None:
-                msg, frac = format_model_download_progress(
-                    approx_size_mb,
-                    done_bytes,
-                    total_bytes or (done_bytes if done_bytes > 0 else None),
-                )
-                progress_cb(msg, frac)
-        os.replace(partial_path, target)
-    except InterruptedError:
-        try:
-            if partial_path.exists():
-                partial_path.unlink()
-        except Exception:
-            pass  # intentional cleanup: remove cancelled download partial file
-        raise
-    except Exception as exc:
-        try:
-            if partial_path.exists():
-                partial_path.unlink()
-        except Exception:
-            pass  # intentional cleanup: remove failed download partial file
-        raise ModelDownloadError(format_model_download_error(model_filename, exc)) from exc
+                return exit_fn(exc_type, exc, tb)
+            finally:
+                if exc_type is None and self._report_progress and self._done_bytes > 0 and not self._emitted_final:
+                    self._emit(self._total_bytes or self._done_bytes)
+                    self._emitted_final = True
+        if exc_type is None:
+            self.close()
+        return False
+
+    def __iter__(self) -> Any:
+        return iter(self._inner)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
 
 
 def install_download_progress_hook(
@@ -286,45 +334,95 @@ def install_download_progress_hook(
     approx_size_mb: int,
     progress_cb: Optional[ModelProgressCallback] = None,
 ) -> None:
-    """Wrap `separator.download_file_if_not_exists` to clean stale `.partial` files & report MB/% progress."""
+    """Wrap download methods on `separator`, forwarding all args/kwargs cleanly."""
     orig_download = getattr(separator, "download_file_if_not_exists", None)
     if not callable(orig_download):
         return
+    if getattr(orig_download, "_listenscope_download_hook", False):
+        return
 
-    mod_name = str(getattr(getattr(orig_download, "__func__", orig_download), "__module__", "") or "")
+    orig_mod_name = str(getattr(getattr(orig_download, "__func__", orig_download), "__module__", "") or "")
+    multi_url_depth = 0
 
-    def _hooked_download(url: str, output_path: str) -> Any:
-        target = Path(output_path)
-        cleanup_stale_partial_downloads(target.parent if target.parent != Path("") else model_dir, target.name)
-        try:
-            if target.is_file() and target.stat().st_size > 0:
-                return str(target)
-        except OSError:
-            pass
+    def _cleanup_for_target(target: Optional[Path]) -> None:
+        if target is None:
+            cleanup_stale_partial_downloads(model_dir, model_filename)
+            return
+        target_dir = target.parent if target.parent != Path("") else model_dir
+        cleanup_stale_partial_downloads(target_dir, target.name)
 
-        is_http = isinstance(url, str) and url.startswith(("http://", "https://"))
-        if is_http and mod_name.startswith("audio_separator"):
+    @functools.wraps(orig_download)
+    def _hooked_download(*args: Any, **kwargs: Any) -> Any:
+        target = _extract_output_path(orig_download, args, kwargs)
+        _cleanup_for_target(target)
+
+        already_present = False
+        if target is not None:
             try:
-                import requests  # type: ignore[import-untyped]
-            except ImportError:
-                requests = None
-            if requests is not None:
-                _stream_download_with_progress(
-                    url,
-                    target,
-                    model_filename=model_filename,
-                    approx_size_mb=approx_size_mb,
-                    progress_cb=progress_cb,
-                    requests_mod=requests,
-                )
-                return str(target)
+                already_present = target.is_file() and target.stat().st_size > 0
+            except OSError:
+                already_present = False
 
-        if _is_primary_weight_path(target, model_filename) and progress_cb is not None:
+        is_weight = bool(target is not None and _is_primary_weight_path(target, model_filename))
+        if not already_present and is_weight and progress_cb is not None:
             progress_cb(format_model_download_start(approx_size_mb), 0.08)
+
+        orig_mod = sys.modules.get(orig_mod_name) if orig_mod_name else None
+        prev_tqdm = getattr(orig_mod, "tqdm", None) if orig_mod is not None else None
+        patch_tqdm = progress_cb is not None and orig_mod is not None and callable(prev_tqdm)
+
         try:
-            return orig_download(url, output_path)
+            if patch_tqdm and orig_mod is not None and prev_tqdm is not None:
+                def _tqdm_proxy(*t_args: Any, **t_kwargs: Any) -> _TqdmProgressProxy:
+                    return _TqdmProgressProxy(
+                        prev_tqdm,
+                        is_weight=is_weight,
+                        approx_size_mb=approx_size_mb,
+                        progress_cb=progress_cb,
+                        args=t_args,
+                        kwargs=t_kwargs,
+                    )
+
+                with _TQDM_HOOK_LOCK:
+                    setattr(orig_mod, "tqdm", _tqdm_proxy)
+                    try:
+                        return orig_download(*args, **kwargs)
+                    finally:
+                        setattr(orig_mod, "tqdm", prev_tqdm)
+            return orig_download(*args, **kwargs)
+        except InterruptedError:
+            _cleanup_for_target(target)
+            raise
         except Exception as exc:
-            cleanup_stale_partial_downloads(target.parent if target.parent != Path("") else model_dir, target.name)
+            _cleanup_for_target(target)
+            if multi_url_depth > 0 or isinstance(exc, ModelDownloadError):
+                raise
             raise ModelDownloadError(format_model_download_error(model_filename, exc)) from exc
 
+    setattr(_hooked_download, "_listenscope_download_hook", True)
     separator.download_file_if_not_exists = _hooked_download
+
+    orig_multi = getattr(separator, "download_file_from_first_available", None)
+    if callable(orig_multi) and not getattr(orig_multi, "_listenscope_download_hook", False):
+
+        @functools.wraps(orig_multi)
+        def _hooked_multi(*args: Any, **kwargs: Any) -> Any:
+            nonlocal multi_url_depth
+            target = _extract_output_path(orig_multi, args, kwargs)
+            multi_url_depth += 1
+            try:
+                return orig_multi(*args, **kwargs)
+            except InterruptedError:
+                _cleanup_for_target(target)
+                raise
+            except ModelDownloadError:
+                _cleanup_for_target(target)
+                raise
+            except Exception as exc:
+                _cleanup_for_target(target)
+                raise ModelDownloadError(format_model_download_error(model_filename, exc)) from exc
+            finally:
+                multi_url_depth -= 1
+
+        setattr(_hooked_multi, "_listenscope_download_hook", True)
+        separator.download_file_from_first_available = _hooked_multi
