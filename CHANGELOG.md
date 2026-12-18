@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.2.0-rc.4] - 2026-12-18
+
+### 问题修复
+- **修复 `v1.2.0-rc.3` 模型下载进度钩子签名不匹配回归（PR #182）**：`v1.2.0-rc.3`（PR #180）在封装 `audio_separator` 模型下载钩子时仅声明双位置参数且绕过了原下载函数，导致首次联网下载模型被传入 `verify_checksum=True` 时立即抛出 `TypeError` 崩溃（属于 `v1.2.0-rc.3` 引入的程序回归，并非外部环境问题）。现改为以 `*args, **kwargs` 原样透传全部参数至底层下载函数，恢复上游 `verify_checksum` SHA-256 校验、多镜像回退与缓存命中零干预行为，同时通过 `tqdm` 代理保持实时 MB/% 下载进度上报；同步补齐直连 `demucs` 下载网络失败时的可读错误包装，并在 CI 中加入无 `PySide6` + 真实 `audio-separator==0.48.0` 契约回归检查。
+
 ## [1.2.0-rc.3] - 2026-12-16
 
 ### 问题修复
